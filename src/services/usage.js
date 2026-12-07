@@ -56,7 +56,7 @@ export function usageSummary(userId, days = 30) {
     let k = byKey.get(r.key_id);
     if (!k) {
       k = {
-        keyId: r.key_id,
+        keyId: r.key_id, // interne, retiré avant l'envoi
         label: key ? keyLabel(key) : `${keyLabel({ provider: r.provider, model: r.model })} (supprimé)`,
         deleted: !key,
         ...periods(),
@@ -76,9 +76,10 @@ export function usageSummary(userId, days = 30) {
   for (const key of keys.values()) {
     if (!byKey.has(key.id)) byKey.set(key.id, { keyId: key.id, label: keyLabel(key), deleted: false, ...periods() });
   }
-  const list = [...byKey.values()].map((k) => {
-    const key = keys.get(k.keyId);
-    return { ...k, price: key ? priceFor(key) : null };
+  // Identifiant public du moteur (null pour un moteur supprimé) à la place de la clé interne.
+  const list = [...byKey.values()].map(({ keyId, ...k }) => {
+    const key = keys.get(keyId);
+    return { ...k, id: key?.uuid ?? null, price: key ? priceFor(key) : null };
   });
   list.sort((a, b) => a.deleted - b.deleted || b.month.cost - a.month.cost || b.all.calls - a.all.calls);
 

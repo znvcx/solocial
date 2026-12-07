@@ -19,7 +19,7 @@ export function mePayload(userId) {
   const keys = publicKeys(userId);
   return {
     user: {
-      id: u.id,
+      id: u.uuid,
       email: u.email,
       handle: u.username,
       name: u.display_name,

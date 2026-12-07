@@ -13,7 +13,7 @@ export const personaInterests = (p) => jsonParse(p.interests, []);
 
 export function publicPersona(p) {
   return {
-    id: p.id,
+    id: p.uuid,
     type: 'persona',
     handle: p.handle,
     name: p.display_name,

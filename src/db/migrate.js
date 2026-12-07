@@ -1,6 +1,9 @@
 // Migrations des bases créées par une version précédente. Idempotent : sans effet sur une base à jour.
 import { randomTraits, spreadEchoes } from '../services/traits.js';
 
+/** Tables dont les lignes ont un identifiant public (UUID v4) : voir lib/ids.js. */
+export const PUBLIC_ID_TABLES = ['posts', 'comments', 'feeds', 'ai_keys', 'personas', 'notifications', 'users'];
+
 const columns = (db, table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
 const tableExists = (db, name) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
 
@@ -39,7 +42,8 @@ export function migrate(db) {
 
   // v0.4 : identifiants publics. Les clés entières restent internes ; l'utilisateur ne voit que des UUID v4.
   const UUID_SQL = "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))";
-  for (const table of ['posts', 'comments', 'feeds', 'ai_keys']) {
+  // v0.4 : étendu aux membres, aux notifications et aux comptes (plus aucune clé entière dans l'API).
+  for (const table of PUBLIC_ID_TABLES) {
     add(table, 'uuid', 'TEXT');
     db.exec(`UPDATE ${table} SET uuid = ${UUID_SQL} WHERE uuid IS NULL`);
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${table}_uuid ON ${table} (uuid)`);

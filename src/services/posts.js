@@ -3,7 +3,7 @@ import { jsonParse } from '../lib/util.js';
 
 const POST_SELECT = `
   SELECT p.*,
-    pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
+    pe.uuid AS pe_uuid, pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
     u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.bio AS u_bio,
     a.title AS a_title, a.link AS a_link, a.image_url AS a_image, a.summary AS a_summary,
     f.title AS f_title, f.site_url AS f_site, f.category AS f_category,
@@ -24,7 +24,7 @@ const domainOf = (url) => {
 
 function authorOf(row) {
   return row.persona_id
-    ? { type: 'persona', id: row.persona_id, handle: row.pe_handle, name: row.pe_name, avatarSeed: row.pe_seed, bio: row.pe_bio }
+    ? { type: 'persona', id: row.pe_uuid, handle: row.pe_handle, name: row.pe_name, avatarSeed: row.pe_seed, bio: row.pe_bio }
     : { type: 'user', handle: row.u_handle, name: row.u_name, avatarSeed: row.u_seed, bio: row.u_bio };
 }
 
@@ -67,7 +67,7 @@ export function listPosts(userId, { before = null, limit = 20, personaId = null,
 
 const COMMENT_SELECT = `
   SELECT c.*,
-    pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
+    pe.uuid AS pe_uuid, pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
     u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.bio AS u_bio,
     po.uuid AS post_uuid, par.uuid AS parent_uuid,
     EXISTS (SELECT 1 FROM likes l WHERE l.comment_id = c.id AND l.persona_id IS NULL) AS liked

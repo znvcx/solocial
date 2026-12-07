@@ -40,8 +40,10 @@ const api = express.Router();
 api.use('/feeds/opml', express.json({ limit: '3mb' }));
 api.use(express.json({ limit: '64kb' }));
 // Données privées : ni le navigateur ni un proxy ne doivent les garder en cache.
-api.use((_req, res, next) => {
+// Corps absent ou qui n'est pas un objet (Express 5 laisse req.body à undefined) : les routes reçoivent {}.
+api.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) req.body = {};
   next();
 });
 api.use(loadUser);
@@ -55,10 +57,16 @@ api.use('/posts', postRoutes);
 api.use('/stream', streamRoutes);
 api.use('/', socialRoutes);
 api.use((_req, _res, next) => next(Object.assign(new Error('Route inconnue.'), { status: 404 })));
+// Erreurs du lecteur de corps JSON (express.json) : messages techniques en anglais, remplacés.
+const BODY_ERRORS = {
+  'entity.parse.failed': 'Requête mal formée (JSON invalide).',
+  'entity.too.large': 'Requête trop volumineuse.',
+  'encoding.unsupported': 'Encodage de la requête non pris en charge.',
+};
 api.use((err, _req, res, _next) => {
   const status = err.status || err.statusCode || 500;
   if (status >= 500) console.error('[api]', err);
-  res.status(status).json({ error: status >= 500 ? 'Erreur interne du serveur.' : err.message });
+  res.status(status).json({ error: status >= 500 ? 'Erreur interne du serveur.' : BODY_ERRORS[err.type] || err.message });
 });
 
 app.use('/api', api);

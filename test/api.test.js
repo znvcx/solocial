@@ -89,6 +89,14 @@ test('les requêtes qui modifient exigent l’en-tête anti-CSRF', async () => {
   assert.equal(r.status, 403);
 });
 
+test('corps absent ou JSON invalide : erreur 4xx en français, jamais 500', async () => {
+  const noBody = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'x-solocial': '1' } });
+  assert.equal(noBody.status, 401);
+  const broken = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'x-solocial': '1', 'content-type': 'application/json' }, body: '{oops' });
+  assert.equal(broken.status, 400);
+  assert.equal((await broken.json()).error, 'Requête mal formée (JSON invalide).');
+});
+
 test('connexion : bon et mauvais mot de passe, cookie malformé', async () => {
   const call = client();
   const name = await signUp(call);

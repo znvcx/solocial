@@ -1,7 +1,7 @@
 import { activeSince } from '../lib/auth.js';
 import { q, now } from '../db/index.js';
 import { config } from '../config.js';
-import { work, recover, cleanup } from './jobs.js';
+import { work, recover, cleanup, drain } from './jobs.js';
 import { sweep as lifeSweep } from './life.js';
 import { fetchFeed } from '../services/rss.js';
 import './handlers.js';
@@ -34,12 +34,22 @@ function safe(fn, name) {
   };
 }
 
+const timers = [];
+
 export function startScheduler() {
   recover();
-  setInterval(safe(work, 'jobs'), 1_500);
-  setInterval(safe(feedSweep, 'feeds'), 60_000);
-  setInterval(safe(lifeSweep, 'life'), 30_000);
-  setInterval(safe(cleanup, 'cleanup'), 3600_000);
-  setTimeout(safe(feedSweep, 'feeds'), 5_000);
+  timers.push(
+    setInterval(safe(work, 'jobs'), 1_500),
+    setInterval(safe(feedSweep, 'feeds'), 60_000),
+    setInterval(safe(lifeSweep, 'life'), 30_000),
+    setInterval(safe(cleanup, 'cleanup'), 3600_000),
+    setTimeout(safe(feedSweep, 'feeds'), 5_000)
+  );
   console.log('[moteur] File de jobs, lecteur RSS et vie autonome démarrés.');
+}
+
+/** Arrête de lancer de nouveaux travaux et attend ceux en cours (borné par timeoutMs). */
+export async function stopScheduler(timeoutMs) {
+  for (const t of timers.splice(0)) clearInterval(t);
+  return drain(timeoutMs);
 }

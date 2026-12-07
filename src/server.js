@@ -2,7 +2,8 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import express from 'express';
 import { config } from './config.js';
-import './db/index.js';
+import { db } from './db/index.js';
+import { closeAll } from './lib/events.js';
 import { loadUser, requireAuth, requireJson } from './lib/auth.js';
 import { router as authRoutes } from './routes/auth.js';
 import { router as settingsRoutes } from './routes/settings.js';
@@ -10,7 +11,7 @@ import { router as feedRoutes } from './routes/feeds.js';
 import { router as postRoutes } from './routes/posts.js';
 import { router as socialRoutes } from './routes/social.js';
 import { router as streamRoutes } from './routes/stream.js';
-import { startScheduler } from './engine/scheduler.js';
+import { startScheduler, stopScheduler } from './engine/scheduler.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -68,7 +69,23 @@ app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => {
 app.use(express.static(config.publicDir, { maxAge: '1h' }));
 app.get('/{*splat}', (_req, res) => res.sendFile(path.join(config.publicDir, 'index.html')));
 
-app.listen(config.port, config.host, () => {
+const server = app.listen(config.port, config.host, () => {
   console.log(`\n  Solocial tourne sur http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}\n`);
   startScheduler();
 });
+
+// Arrêt propre (systemd, mise à jour YunoHost, Ctrl+C) : plus de nouvelles requêtes ni de nouveaux jobs,
+// les jobs en cours finissent leur appel IA, puis la base est fermée proprement.
+let stopping = false;
+async function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`[serveur] ${signal} reçu : arrêt en cours…`);
+  server.close();
+  closeAll();
+  const left = await stopScheduler(20_000);
+  if (left) console.warn(`[serveur] ${left} job(s) interrompu(s), ils reprendront au prochain démarrage.`);
+  db.close();
+  process.exit(0);
+}
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => shutdown(signal));

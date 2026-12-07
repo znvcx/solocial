@@ -29,3 +29,9 @@ export function emit(userId, type, data = {}) {
 }
 
 export const isOnline = (userId) => clients.has(userId);
+
+/** À l'arrêt du serveur : ferme tous les flux temps réel (le navigateur se reconnectera seul). */
+export function closeAll() {
+  for (const set of clients.values()) for (const res of set) res.end();
+  clients.clear();
+}

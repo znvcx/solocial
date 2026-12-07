@@ -66,6 +66,16 @@ async function run(job) {
   }
 }
 
+/**
+ * À l'arrêt : attend la fin des jobs en cours. Un job coupé en plein appel IA serait relancé
+ * au démarrage suivant, et l'appel payé deux fois. Renvoie le nombre de jobs encore en cours.
+ */
+export async function drain(timeoutMs = 20_000) {
+  const until = Date.now() + timeoutMs;
+  while (busy > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
+  return busy;
+}
+
 /** Au démarrage : les jobs interrompus par un arrêt repartent. */
 export function recover() {
   q.run("UPDATE jobs SET status = 'queued' WHERE status = 'running'");

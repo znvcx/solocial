@@ -4,7 +4,7 @@ import { truncate } from '../lib/util.js';
 
 const SELECT = `
   SELECT n.*, pe.handle, pe.display_name, pe.avatar_seed,
-    p.content AS post_content, c.content AS comment_content
+    p.uuid AS post_uuid, p.content AS post_content, c.content AS comment_content
   FROM notifications n
   LEFT JOIN personas pe ON pe.id = n.persona_id
   LEFT JOIN posts p ON p.id = n.post_id
@@ -16,7 +16,7 @@ const toNotification = (r) => ({
   read: !!r.read_at,
   createdAt: r.created_at,
   persona: r.persona_id ? { id: r.persona_id, handle: r.handle, name: r.display_name, avatarSeed: r.avatar_seed } : null,
-  postId: r.post_id,
+  postId: r.post_uuid,
   postExcerpt: truncate(r.post_content || '', 90),
   commentExcerpt: truncate(r.comment_content || '', 140),
 });

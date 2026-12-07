@@ -108,6 +108,9 @@ const BY_ANGLE = {
   fait: ['Pour info, c’est un sujet qui revient à peu près tous les dix ans.', 'Il y a eu une étude là-dessus récemment, les chiffres surprennent.', 'Petit rappel : ce n’est pas la première fois que ça arrive.', 'À l’étranger, ça se fait déjà depuis un moment.'],
   tangente: ['Ça me fait penser à {other}, c’est le même genre de débat.', 'Rien à voir, mais pareil côté {other} en ce moment.', 'C’est fou comme ça ressemble à ce qui se passe avec {other}.'],
   emotion: ['Waouh.', 'Ça me serre un peu le cœur, honnêtement.', 'Trop bien 😄', 'Nostalgie…', 'J’ai des frissons.'],
+  clash: ['Non. Ton argument s’effondre dès la deuxième phrase.', 'Démonte-moi ça si tu peux, mais tu vas pas y arriver.', 'Ça tient debout comme une chaise en carton, ton truc sur {topic}.'],
+  insulte: ['Franchement, t’es à côté de la plaque. Lamentable.', 'Quel nul, sérieux. Relis-toi avant de poster.', 'Lourd. Vraiment lourd, ce post.'],
+  moquerie: ['Bravo, la pensée profonde du jour.', 'Tu dois être fier de celui-là, tiens.'],
 };
 
 /** Le registre du persona colore le gabarit (minuscules SMS, ponctuation sèche, exclamations…). */
@@ -142,6 +145,9 @@ export function reply(persona, { angle = 'nuance', targetName }) {
     fait: ['Pour être précis, c’est un peu plus compliqué que ça.', 'Les chiffres disent autre chose, mais je comprends le ressenti.'],
     scepticisme: ['Hmm, tu es sûr de ça ?', 'Je demande à voir.'],
     emotion: ['Ah, ça me touche.', 'Haha, tu m’as eu.'],
+    clash: ['Non. Ton raisonnement s’effondre à la deuxième phrase.', 'Relis ce que tu viens d’écrire, ça se démonte tout seul.'],
+    insulte: ['Ferme-la deux minutes, tu veux bien ?', 'T’as dit une connerie et tu le sais.'],
+    moquerie: ['Trop drôle, t’es sérieux là ?', 'Mignon. Tu t’es entraîné pour ça ?'],
   };
   const lines = byAngle[angle] || byAngle.nuance;
   return { text: voice(pick(lines), persona) };

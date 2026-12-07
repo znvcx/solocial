@@ -68,7 +68,7 @@ export async function render(view, id) {
   list.addEventListener('click', (e) => {
     const b = e.target.closest('[data-action="reply"]');
     if (!b) return;
-    setReply({ id: Number(b.dataset.id), name: b.dataset.name });
+    setReply({ id: b.dataset.id, name: b.dataset.name });
     ta.focus();
     ta.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });

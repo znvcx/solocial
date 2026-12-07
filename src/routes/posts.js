@@ -5,24 +5,25 @@ import { enqueue } from '../engine/jobs.js';
 import { onUserLike } from '../engine/mirror.js';
 import { getPost, listPosts, listComments, getComment } from '../services/posts.js';
 import { hasAI } from '../services/settings.js';
+import { idOf } from '../lib/ids.js';
 
 export const router = Router();
 
-const id = (v) => {
-  const n = Number.parseInt(v, 10);
-  if (!Number.isFinite(n)) throw new HttpError(400, 'Identifiant invalide.');
-  return n;
+/** Post de l'utilisateur depuis l'UUID public (404 s'il n'existe pas ou n'est pas à lui). */
+const ownPost = (userId, uuid) => {
+  const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', idOf('posts', uuid), userId);
+  if (!post) throw new HttpError(404, "Ce post n'existe pas ou plus.");
+  return post;
 };
 
 router.get('/', (req, res) => {
-  const before = req.query.before ? id(req.query.before) : null;
+  const before = req.query.before ? idOf('posts', req.query.before) : null;
   res.json({ posts: listPosts(req.user.id, { before, limit: 20, mine: req.query.mine === '1' }) });
 });
 
 router.get('/:id', (req, res) => {
-  const post = getPost(req.user.id, id(req.params.id));
-  if (!post) throw new HttpError(404, "Ce post n'existe pas ou plus.");
-  res.json({ post, comments: listComments(req.user.id, post.id) });
+  const row = ownPost(req.user.id, req.params.id);
+  res.json({ post: getPost(req.user.id, row.id), comments: listComments(req.user.id, row.id) });
 });
 
 router.post('/', (req, res) => {
@@ -36,15 +37,14 @@ router.post('/', (req, res) => {
 });
 
 router.delete('/:id', (req, res) => {
-  const r = q.run('DELETE FROM posts WHERE id = ? AND user_id = ? AND persona_id IS NULL', id(req.params.id), req.user.id);
+  const r = q.run('DELETE FROM posts WHERE id = ? AND user_id = ? AND persona_id IS NULL', idOf('posts', req.params.id), req.user.id);
   if (!r.changes) throw new HttpError(404, 'Tu ne peux supprimer que tes propres posts.');
   res.json({ ok: true });
 });
 
 router.post('/:id/like', (req, res) => {
   const userId = req.user.id;
-  const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', id(req.params.id), userId);
-  if (!post) throw new HttpError(404, "Ce post n'existe pas ou plus.");
+  const post = ownPost(userId, req.params.id);
   const liked = tx(() => {
     const del = q.run('DELETE FROM likes WHERE user_id = ? AND post_id = ? AND persona_id IS NULL', userId, post.id);
     if (del.changes) {
@@ -61,14 +61,13 @@ router.post('/:id/like', (req, res) => {
 
 router.post('/:id/comments', (req, res) => {
   const userId = req.user.id;
-  const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', id(req.params.id), userId);
-  if (!post) throw new HttpError(404, "Ce post n'existe pas ou plus.");
+  const post = ownPost(userId, req.params.id);
   const content = String(req.body.content || '').trim();
   if (!content) throw new HttpError(400, 'Ton commentaire est vide.');
   if (content.length > 600) throw new HttpError(400, 'Un commentaire est limité à 600 caractères.');
   let parentId = null;
   if (req.body.parentId) {
-    const parent = q.one('SELECT id, parent_id FROM comments WHERE id = ? AND post_id = ?', id(req.body.parentId), post.id);
+    const parent = q.one('SELECT id, parent_id FROM comments WHERE id = ? AND post_id = ?', idOf('comments', req.body.parentId), post.id);
     if (!parent) throw new HttpError(404, 'Le commentaire auquel tu réponds a disparu.');
     parentId = parent.id;
   }
@@ -84,7 +83,7 @@ router.post('/:id/comments', (req, res) => {
 
 router.post('/comments/:id/like', (req, res) => {
   const userId = req.user.id;
-  const c = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ?', id(req.params.id), userId);
+  const c = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ?', idOf('comments', req.params.id), userId);
   if (!c) throw new HttpError(404, 'Commentaire introuvable.');
   const liked = tx(() => {
     const del = q.run('DELETE FROM likes WHERE user_id = ? AND comment_id = ? AND persona_id IS NULL', userId, c.id);

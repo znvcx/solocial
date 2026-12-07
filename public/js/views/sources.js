@@ -109,7 +109,7 @@ export async function render(view) {
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
-    const id = Number(b.closest('[data-feed-id]').dataset.feedId);
+    const id = b.closest('[data-feed-id]').dataset.feedId;
     const feed = feeds.find((f) => f.id === id);
     try {
       if (b.dataset.act === 'refresh') {

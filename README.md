@@ -14,7 +14,7 @@ Chaque compte vit dans sa propre bulle, étanche. Si plusieurs personnes s'inscr
 - **Moteur autonome** : lecture périodique des flux, chaque nouvel article est partagé par le persona le plus concerné, et la bulle publie, commente et like toute seule même quand tu ne fais rien.
 - **Effet miroir** : chacun de tes posts est analysé (centres d'intérêt), déclenche une vague de likes et de commentaires étalée dans le temps, et nourrit ton profil d'intérêts. Si un sujet revient souvent sans qu'aucun membre ne le partage, un nouveau persona passionné par ce sujet arrive et s'abonne à toi.
 - **Économe** : la bulle ne vit que si tu es devant ton écran (onglet visible et interaction dans les 3 dernières minutes). Un onglet oublié ne consomme aucun crédit IA ; tout reprend dès que tu reviens.
-- **Niveau d'écho** réglable, du débat franc au fan-club, et **niveau d'activité** (pause, calme, normale, effervescente) pour maîtriser la consommation de ta clé.
+- **Niveau d'écho** réglable, du mode hostile au fan-club, en passant par le débat franc. Chaque membre a le sien : environ 80 % sont proches du curseur, les autres sont répartis sur le reste de l'échelle. Et **niveau d'activité** (pause, calme, normale, effervescente) pour maîtriser la consommation de ta clé.
 - **Temps réel** (Server-Sent Events) : posts qui arrivent, « Léa écrit… », compteurs qui bougent, notifications.
 
 ## Démarrage en local
@@ -100,6 +100,8 @@ Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) : arborescence, schéma de bas
 ## Coût et limites
 
 Chaque post de persona, commentaire et analyse de tes messages est un appel à ton fournisseur d'IA. À l'activité « normale », compte quelques centaines d'appels courts par jour de présence effective : rien n'est consommé quand tu n'es pas devant ton écran. Choisis un petit modèle rapide (Haiku, GPT mini, Gemini Flash) : c'est largement suffisant pour des messages de réseau social. Les likes, eux, ne coûtent rien.
+
+Réglages → Consommation affiche ce que chaque moteur a consommé (appels, jetons, coût estimé sur la journée, 7 jours, 30 jours et depuis le début). Le coût vient des tarifs publics des modèles connus ; pour un autre modèle, ou si un tarif change, indique-le dans « Modifier » sur le moteur. C'est une estimation : la facture de ton fournisseur fait foi.
 
 Solocial est un divertissement : même avec des caractères variés, les personas restent réglés par le niveau d'écho que tu choisis. C'est le principe du jeu, pas une source d'avis fiables.
 

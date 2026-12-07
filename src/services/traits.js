@@ -73,18 +73,61 @@ export const ANGLES = {
   fait: { pol: 0, base: 0.8, text: "Apporte un fait, un chiffre, une référence ou une info que personne n'a encore mentionnée." },
   tangente: { pol: 0, base: 0.5, text: 'Rebondis vers un sujet voisin qui te passionne, en faisant clairement le lien.' },
   emotion: { pol: 0.5, base: 0.7, text: 'Réaction courte et émotionnelle (surprise, joie, inquiétude, nostalgie…), une seule phrase.' },
+  // Angles du mode hostile (tout à gauche du curseur d'écho).
+  clash: { pol: -1, base: 1, hostileOnly: true, text: "Attaque frontalement ce qui vient d'être dit : contredis, tacle, démonte l'argument en une ou deux phrases, sans filtre." },
+  insulte: { pol: -1, base: 0.9, hostileOnly: true, text: 'Méprise la personne ou son idée et insulte-la avec des mots crus (con, nul, ridicule, pathétique…), comme dans une engueulade de forum.' },
+  moquerie: { pol: -0.8, base: 0.9, hostileOnly: true, text: 'Tourne en ridicule ce qui vient d’être dit, avec une ironie méprisante et cinglante.' },
 };
+
+// Niveau d'écho : chaque membre a le sien. Le curseur de l'utilisateur est le centre de la distribution.
+export const ECHO_MIN = -5; // tout à gauche : hostile
+export const ECHO_MAX = 100; // fan-club
+export const HOSTILE_MAX = -2; // un membre d'écho <= -2 est hostile : il clashe et insulte
+export const HOSTILE_ANGLES = ['clash', 'insulte', 'moquerie', 'desaccord'];
+export const isHostile = (echo) => echo <= HOSTILE_MAX;
+
+const CLUSTER_SHARE = 0.8; // part des membres proches du curseur
+const CLUSTER_RADIUS = 3; // « proche » : à 3 points du curseur près
+const GAP = 10; // le reste de l'échelle : au moins 10 points du curseur
+
+const clampEcho = (v) => Math.min(ECHO_MAX, Math.max(ECHO_MIN, Math.round(v)));
+const randInt = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+
+/**
+ * Répartit n niveaux d'écho autour du curseur : ~80 % tombent près du curseur,
+ * les ~20 % restants sont étalés sur le reste de l'échelle. Renvoie des entiers mélangés.
+ */
+export function spreadEchoes(n, cursor) {
+  const c = clampEcho(cursor);
+  const lo = clampEcho(c - CLUSTER_RADIUS);
+  const hi = clampEcho(c + CLUSTER_RADIUS);
+  const nCluster = Math.round(n * CLUSTER_SHARE);
+  const rest = [];
+  for (let v = ECHO_MIN; v <= ECHO_MAX; v++) if (Math.abs(v - c) > GAP) rest.push(v);
+  const k = n - nCluster;
+  const values = Array.from({ length: nCluster }, () => randInt(lo, hi));
+  // Le reste est réparti régulièrement sur l'échelle, pas tiré au hasard.
+  for (let j = 0; j < k; j++) values.push(rest.length ? rest[Math.floor(((j + 0.5) * rest.length) / k)] : randInt(ECHO_MIN, ECHO_MAX));
+  return shuffle(values);
+}
+// Les angles hostiles n'apparaissent jamais hors mode hostile.
+const NORMAL_ANGLES = Object.keys(ANGLES).filter((a) => !ANGLES[a].hostileOnly);
 
 /**
  * Choisit l'angle d'un commentaire.
  * Sous le post de l'utilisateur, le niveau d'écho penche la balance, sans jamais la figer :
  * le caractère du persona compte autant.
  */
-export function chooseAngle(persona, { echo = 50, aboutUser = false, used = [], only = null } = {}) {
+export function chooseAngle(persona, { aboutUser = false, used = [], only = null } = {}) {
   const agree = persona.agreeableness ?? 50;
-  const t = (aboutUser ? echo * 0.55 + agree * 0.45 : agree) / 100;
-  const names = (only || Object.keys(ANGLES)).filter((a) => !used.includes(a));
-  const candidates = names.length ? names : only || Object.keys(ANGLES);
+  const hostile = isHostile(persona.echo_level ?? 50);
+  // Sous le post de l'utilisateur, le niveau d'écho du membre penche la balance (les négatifs comptent comme 0).
+  const level = Math.max(0, persona.echo_level ?? 50);
+  const t = (aboutUser ? level * 0.55 + agree * 0.45 : agree) / 100;
+  // En mode hostile, tout le monde attaque : le caractère du persona reste pris en compte dans les poids.
+  const pool = hostile ? HOSTILE_ANGLES : only || NORMAL_ANGLES;
+  const names = pool.filter((a) => !used.includes(a));
+  const candidates = names.length ? names : pool;
   const weights = candidates.map((a) => {
     const { pol, base } = ANGLES[a];
     const tilt = pol >= 0 ? 1 - pol + pol * 2 * t : 1 + pol + -pol * 2 * (1 - t);

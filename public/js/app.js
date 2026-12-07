@@ -4,6 +4,8 @@ import { avatar } from './avatar.js';
 import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ } from './ui.js';
 import { typingHtml, isMe } from './components.js';
 import { startPresence, stopPresence, onPresence } from './presence.js';
+import { drawBubble } from './bubble.js';
+import { applyAppearance } from './theme.js';
 import * as authView from './views/auth.js';
 import * as onboardingView from './views/onboarding.js';
 import * as feedView from './views/feed.js';
@@ -13,6 +15,7 @@ import * as notificationsView from './views/notifications.js';
 import * as sourcesView from './views/sources.js';
 import * as discoverView from './views/discover.js';
 import * as settingsView from './views/settings.js';
+import * as aboutView from './views/about.js';
 
 const app = document.getElementById('app');
 let cleanup = null;
@@ -21,13 +24,14 @@ let stream = null;
 // ---------------------------------------------------------------- routes
 const routes = [
   [/^#?\/?$/, feedView, 'fil'],
-  [/^#\/post\/(\d+)$/, postView, 'fil'],
+  [/^#\/post\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i, postView, 'fil'],
   [/^#\/moi$/, profileView, 'moi'],
   [/^#\/@([\w]+)$/, profileView, ''],
   [/^#\/notifications$/, notificationsView, 'notifications'],
   [/^#\/sources$/, sourcesView, 'sources'],
   [/^#\/decouvrir$/, discoverView, 'decouvrir'],
   [/^#\/reglages$/, settingsView, 'reglages'],
+  [/^#\/a-propos$/, aboutView, ''],
 ];
 
 async function route() {
@@ -101,6 +105,7 @@ function ensureShell() {
           <button class="btn btn-quiet btn-block" type="button" data-action="nudge">${icon.spark}Réveiller la bulle</button>
           <p class="aside-hint" style="margin-top:8px">Lance tout de suite une vague de posts et de commentaires.</p>
         </section>
+        <p class="aside-hint"><a class="aside-link" href="#/a-propos">À propos de Solocial</a></p>
       </aside>
     </div>`;
   setBadge(state.me.counts.unread);
@@ -125,14 +130,7 @@ function renderCloud(interests = [], grew = null) {
     return;
   }
   hint.textContent = 'Elle grandit avec ce que tu publies et ce que tu aimes.';
-  const max = Math.max(...interests.map((i) => i.weight));
-  el.innerHTML = interests
-    .map((i, idx) => {
-      const s = (0.78 + 0.62 * (i.weight / max)).toFixed(2);
-      return `<span class="bubble${idx < 3 ? ' top' : ''}${grew?.includes(i.topic) ? ' grew' : ''}" style="--s:${s}" title="Poids ${i.weight.toFixed(1)}">${esc(i.topic)}</span>`;
-    })
-    .join('');
-  if (grew) setTimeout(() => $$('.bubble.grew').forEach((b) => b.classList.remove('grew')), 700);
+  drawBubble(el, interests, grew);
 }
 
 export async function refreshPersonas() {
@@ -317,8 +315,12 @@ document.addEventListener(
 setInterval(() => $$('[data-time]').forEach((t) => (t.textContent = timeAgo(t.getAttribute('datetime')))), 60_000);
 
 // ---------------------------------------------------------------- démarrage
+// Le thème enregistré sur le compte l'emporte sur celui mémorisé par ce navigateur.
+const syncAppearance = () => state.me?.user.appearance && applyAppearance(state.me.user.appearance);
+
 export async function signedIn(me) {
   state.me = me;
+  syncAppearance();
   connectStream();
   startPresence();
   route();
@@ -347,9 +349,14 @@ window.addEventListener('hashchange', route);
 (async function boot() {
   try {
     state.me = await api.get('/auth/me');
+    syncAppearance();
     connectStream();
   } catch {
     state.me = null;
   }
   route();
 })();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}

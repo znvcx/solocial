@@ -3,24 +3,138 @@ import { state } from '../state.js';
 import { stageHead } from '../components.js';
 import { esc, toast, toastError, $, $$ } from '../ui.js';
 import { mountEngines } from './aiform.js';
+import { mountUsage } from './usage.js';
 import { signedOut } from '../app.js';
+import { THEMES, MODES, ACCENTS, appearance, applyAppearance, schemeOf } from '../theme.js';
 
+// Le curseur fixe le centre : ~80 % des membres sont proches de ce niveau, les autres sont étalés sur le reste.
 const ECHO = [
-  [80, 'Fan-club', 'Tout le monde est d’accord avec toi, avec enthousiasme.'],
-  [55, 'Complice', 'Les membres te soutiennent et posent des questions.'],
-  [30, 'Regard critique', 'Plus de nuances, quelques contradictions courtoises.'],
-  [0, 'Débat franc', 'Les membres n’hésitent pas à te contredire, avec des arguments.'],
+  [80, 'Fan-club', 'La plupart des membres sont d’accord avec toi, avec enthousiasme. Quelques-uns restent plus réservés.'],
+  [55, 'Complice', 'La plupart te soutiennent et posent des questions, avec quelques voix discordantes.'],
+  [30, 'Regard critique', 'Plus de nuances et des contradictions courtoises, avec quelques membres plus enthousiastes ou plus sévères.'],
+  [0, 'Débat franc', 'Beaucoup de membres te contredisent, avec des arguments. Certains sont plus conciliants.'],
+  // Tout à gauche : mode hostile (valeur -5, côté serveur aussi).
+  [-5, 'Hostile', 'La plupart des membres te contredisent, te clashent et t’insultent sans retenue. Ambiance brutale : tu peux revenir à tout moment.'],
 ];
 const echoLabel = (v) => ECHO.find(([min]) => v >= min);
-const ACTIVITY = [
+const VERBOSITY = [
   [0, 'Pause'],
   [1, 'Calme'],
   [2, 'Normale'],
-  [3, 'Effervescente'],
+  [3, 'Bavarde'],
 ];
+const fr = (n) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+const usd = (n) => (n === 0 ? 'gratuit' : n < 0.01 ? '< 0,01 $' : `${n.toFixed(2).replace('.', ',')} $`);
+const levelEst = (est, v) => est?.levels.find((l) => l.level === v);
+
+/** Petit libellé de coût sous chaque niveau : plus la bulle est bavarde, plus il monte. */
+function costTag(est, v) {
+  const l = levelEst(est, v);
+  if (!l) return '';
+  return l.costPerHour == null ? 'coût inconnu' : `${usd(l.costPerHour)} / h`;
+}
+
+function describeVerbosity(est, v) {
+  const l = levelEst(est, v);
+  if (!l) return '';
+  if (v === 0) return 'Pause : la bulle ne lance plus rien de son côté. Les membres réagissent encore à tes propres posts.';
+  const volume = `Par heure de présence : ~${fr(l.posts)} posts, ~${fr(l.comments)} commentaires, ~${fr(l.replies)} réponses entre membres, ~${fr(l.likes)} likes.`;
+  const cost =
+    l.costPerHour == null
+      ? 'Coût inconnu : indique le tarif de tes moteurs (Moteurs IA) pour l’estimer.'
+      : `Soit ~${fr(l.llmCalls)} appels IA, environ ${usd(l.costPerHour)} par heure.`;
+  return `${volume} ${cost}`;
+}
+
+function basisNote(est) {
+  if (!est) return '';
+  const b = est.basis;
+  const how = b.measured ? 'd’après ta consommation passée' : `hypothèse de ${b.input} jetons en entrée et ${b.output} en sortie`;
+  const unpriced = b.unpricedKeys ? ` ${b.unpricedKeys} moteur(s) sans tarif connu ne sont pas comptés.` : '';
+  return `Estimation ${how}, au tarif moyen de tes moteurs.${unpriced} Les réactions à tes posts et les articles RSS ne sont pas inclus.`;
+}
+
+/** Aperçu miniature : il porte son propre data-theme, donc ses vraies couleurs. */
+const themePreview = (id, scheme) =>
+  `<span class="theme-preview" data-theme="${id}" data-scheme="${scheme}" aria-hidden="true">
+    <span class="tp-me"></span>
+    <span class="tp-sheet"><span class="tp-line"></span><span class="tp-line short"></span><span class="tp-row"><span class="tp-link"></span><span class="tp-btn"></span></span></span>
+  </span>`;
+
+function appearanceSection() {
+  const a = appearance();
+  const scheme = schemeOf(a.mode);
+  return `<section class="section appearance" data-appearance>
+      <h2>Apparence</h2>
+      <div class="field">
+        <span id="theme-label">Thème</span>
+        <div class="themes" role="radiogroup" aria-labelledby="theme-label">
+          ${THEMES.map(
+            (t) => `<div class="theme"><input type="radio" name="theme" id="theme-${t.id}" value="${t.id}" ${a.theme === t.id ? 'checked' : ''}>
+              <label for="theme-${t.id}">${themePreview(t.id, scheme)}<span class="theme-name">${t.name}<small>${t.hint}</small></span></label></div>`
+          ).join('')}
+        </div>
+      </div>
+      <div class="field">
+        <span>Mode</span>
+        <div class="segmented" role="group" aria-label="Mode clair ou sombre" data-mode>
+          ${MODES.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${a.mode === v}">${l}</button>`).join('')}
+        </div>
+        <small class="note">Auto suit le réglage clair ou sombre de ton appareil.</small>
+      </div>
+      <div class="field">
+        <span>Couleur d’action</span>
+        <div class="accent-row" data-accents>
+          <button type="button" class="accent-auto" data-accent="" aria-pressed="${!a.accent}">Celle du thème</button>
+          ${ACCENTS.map(([c, n]) => `<button type="button" data-accent="${c}" style="--sw:${c}" aria-label="${n}" title="${n}" aria-pressed="${a.accent === c}"></button>`).join('')}
+          <label class="color-pick${a.accent && !ACCENTS.some(([c]) => c === a.accent) ? ' on' : ''}" title="Autre couleur">
+            <input type="color" value="${a.accent || '#e0336b'}" aria-label="Choisir une autre couleur" data-accent-custom>
+          </label>
+        </div>
+        <small class="note">Boutons, j’aime, badges et alertes. Le reste du thème ne change pas.</small>
+      </div>
+    </section>`;
+}
+
+function mountAppearance(root) {
+  let saveTimer = null;
+  const save = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        state.me = await api.put('/settings/appearance', appearance());
+      } catch (err) {
+        toastError(err);
+      }
+    }, 400);
+  };
+  const update = (patch) => {
+    applyAppearance({ ...appearance(), ...patch });
+    const a = appearance();
+    const scheme = schemeOf(a.mode);
+    $$('.theme-preview', root).forEach((p) => (p.dataset.scheme = scheme));
+    $$('[data-mode] button', root).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === a.mode)));
+    $$('[data-accent]', root).forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.accent || null) === a.accent)));
+    $('.color-pick', root).classList.toggle('on', !!a.accent && !ACCENTS.some(([c]) => c === a.accent));
+    save();
+  };
+  root.addEventListener('change', (e) => {
+    if (e.target.name === 'theme') update({ theme: e.target.value });
+  });
+  $('[data-mode]', root).addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-v]');
+    if (b) update({ mode: b.dataset.v });
+  });
+  $('[data-accents]', root).addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-accent]');
+    if (b) update({ accent: b.dataset.accent || null });
+  });
+  $('[data-accent-custom]', root).addEventListener('input', (e) => update({ accent: e.target.value.toLowerCase() }));
+}
 
 export async function render(view) {
   const u = state.me.user;
+  const est = await api.get('/settings/activity').catch(() => null);
   view.innerHTML = `
     ${stageHead('Réglages')}
     <form class="section" data-profile>
@@ -33,20 +147,25 @@ export async function render(view) {
       <div class="actions-row"><button class="btn btn-primary" type="submit">Enregistrer le profil</button></div>
     </form>
 
+    ${appearanceSection()}
+
     <section class="section">
       <h2>Ta bulle</h2>
       <div class="echo">
         <label class="field" for="echo"><span>Niveau d’écho : <span class="echo-now" data-echo-now></span></span></label>
-        <input id="echo" type="range" min="0" max="100" step="5" value="${u.echoLevel}" aria-describedby="echo-help">
-        <div class="echo-ends"><span>Débat franc</span><span>Fan-club</span></div>
+        <input id="echo" type="range" min="-5" max="100" step="5" value="${u.echoLevel}" aria-describedby="echo-help">
+        <div class="echo-ends"><span>Hostile</span><span>Fan-club</span></div>
         <small class="note" id="echo-help" data-echo-help></small>
+        <small class="note">Chaque membre a son propre niveau : environ 80 % sont proches du curseur, les autres sont répartis sur le reste de l’échelle.</small>
       </div>
-      <div class="field">
-        <span>Activité de la bulle</span>
-        <div class="segmented" role="group" aria-label="Activité de la bulle" data-activity>
-          ${ACTIVITY.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${u.activityLevel === v}">${l}</button>`).join('')}
+      <div class="field verbosity">
+        <span>Verbosité de la bulle</span>
+        <div class="segmented" role="group" aria-label="Verbosité de la bulle" data-activity>
+          ${VERBOSITY.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${u.activityLevel === v}"><span>${l}</span><small>${costTag(est, v)}</small></button>`).join('')}
         </div>
-        <small class="note">Plus elle est active, plus elle consomme de requêtes sur ta clé API. En pause, les membres ne réagissent plus qu’à tes propres posts.</small>
+        <p class="verbosity-detail" data-verbosity-detail></p>
+        <small class="note" data-verbosity-basis>${basisNote(est)}</small>
+        <small class="note">Plus la bulle est bavarde, plus elle consomme de jetons sur tes clés API : c’est le seul réglage qui fait monter la facture.</small>
       </div>
     </section>
 
@@ -57,15 +176,28 @@ export async function render(view) {
     </section>
 
     <section class="section">
+      <h2>Consommation</h2>
+      <div data-usage></div>
+    </section>
+
+    <section class="section">
       <h2>Compte</h2>
       <p class="lead">Connecté·e en tant que ${esc(u.email)}.</p>
       <div class="actions-row">
         <button class="btn btn-quiet" type="button" data-logout>Se déconnecter</button>
         <button class="btn btn-danger" type="button" data-delete>Supprimer mon compte</button>
       </div>
+    </section>
+
+    <section class="section">
+      <h2>À propos</h2>
+      <p class="lead">Comment fonctionne ta bulle, ce qui est envoyé à ton fournisseur d’IA, la licence et la version installée.</p>
+      <div class="actions-row"><a class="btn btn-quiet" href="#/a-propos">Lire la page À propos</a></div>
     </section>`;
 
-  await mountEngines($('[data-engines]', view));
+  mountAppearance($('[data-appearance]', view));
+  const refreshUsage = mountUsage($('[data-usage]', view));
+  await mountEngines($('[data-engines]', view), { onChange: refreshUsage });
 
   $('[data-profile]', view).addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -94,12 +226,18 @@ export async function render(view) {
     }
   });
 
+  const showVerbosity = (v) => {
+    $$('[data-activity] button', view).forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.v) === v)));
+    $('[data-verbosity-detail]', view).textContent = describeVerbosity(est, v);
+  };
+  showVerbosity(u.activityLevel);
   $('[data-activity]', view).addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-v]');
     if (!b) return;
-    $$('[data-activity] button', view).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    const v = Number(b.dataset.v);
+    showVerbosity(v);
     try {
-      state.me = await api.put('/settings/profile', { activityLevel: Number(b.dataset.v) });
+      state.me = await api.put('/settings/profile', { activityLevel: v });
     } catch (err) {
       toastError(err);
     }

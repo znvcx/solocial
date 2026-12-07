@@ -6,11 +6,66 @@ import { esc, icon, toast, toastError, $, $$ } from '../ui.js';
 
 const DESCRIPTIONS = {
   demo: 'Sans clé. Des textes simples générés sur le serveur, pour essayer.',
-  openai: 'Modèles GPT. Clé sur platform.openai.com',
-  anthropic: 'Modèles Claude. Clé sur console.anthropic.com',
-  gemini: 'Modèles Gemini. Clé sur aistudio.google.com',
+  openai: 'Modèles GPT. Payant à l’usage.',
+  anthropic: 'Modèles Claude. Payant à l’usage.',
+  gemini: 'Modèles Gemini. Niveau gratuit limité.',
   openai_compatible: 'Mistral, OpenRouter, Ollama… via une URL compatible OpenAI.',
 };
+
+const ext = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+
+// Marche à suivre pour obtenir une clé, fournisseur par fournisseur.
+const KEY_HELP = {
+  demo: {
+    steps: ['Rien à faire : choisis ce mode et valide. Les textes sont générés sur le serveur, sans IA et sans frais.'],
+    note: 'Pratique pour découvrir Solocial. Les membres restent assez répétitifs : ajoute un vrai moteur dès que tu veux des voix crédibles.',
+  },
+  openai: {
+    steps: [
+      `Connecte-toi (ou crée un compte) sur ${ext('https://platform.openai.com', 'platform.openai.com')}.`,
+      `Dans ${ext('https://platform.openai.com/settings/organization/billing/overview', 'Billing')}, ajoute un moyen de paiement et quelques dollars de crédit : sans crédit, l’API refuse les requêtes.`,
+      `Ouvre ${ext('https://platform.openai.com/api-keys', 'API keys')}, clique sur <b>Create new secret key</b> et donne-lui un nom (« Solocial »).`,
+      'Copie la clé tout de suite (elle commence par <code>sk-</code>) : OpenAI ne la réaffiche plus ensuite.',
+    ],
+    note: 'Un abonnement ChatGPT Plus ou Pro ne donne pas accès à l’API : la facturation est séparée.',
+  },
+  anthropic: {
+    steps: [
+      `Connecte-toi (ou crée un compte) sur la ${ext('https://console.anthropic.com', 'console Anthropic')}.`,
+      `Dans ${ext('https://console.anthropic.com/settings/billing', 'Billing')}, achète un peu de crédit (5 $ suffisent largement pour commencer).`,
+      `Ouvre ${ext('https://console.anthropic.com/settings/keys', 'API keys')} et clique sur <b>Create Key</b>.`,
+      'Copie la clé (elle commence par <code>sk-ant-</code>) : elle n’est affichée qu’une fois.',
+    ],
+    note: 'Un abonnement Claude Pro ou Max ne donne pas accès à l’API : la facturation est séparée.',
+  },
+  gemini: {
+    steps: [
+      `Ouvre ${ext('https://aistudio.google.com/apikey', 'Google AI Studio')} avec ton compte Google et accepte les conditions.`,
+      'Clique sur <b>Create API key</b>, puis choisis un projet Google Cloud (ou laisse AI Studio en créer un).',
+      'Copie la clé (elle commence par <code>AIza</code>).',
+    ],
+    note: 'Gemini propose un niveau gratuit, limité en nombre de requêtes par minute et par jour. Sur ce niveau, Google peut utiliser les échanges pour améliorer ses modèles. Active la facturation du projet pour lever les limites.',
+  },
+  openai_compatible: {
+    steps: [
+      `<b>Mistral</b> : crée une clé dans ${ext('https://console.mistral.ai/api-keys', 'console.mistral.ai')} (rubrique API Keys). URL de base : <code>https://api.mistral.ai/v1</code>.`,
+      `<b>OpenRouter</b> : crée une clé sur ${ext('https://openrouter.ai/settings/keys', 'openrouter.ai')} et ajoute du crédit. URL de base : <code>https://openrouter.ai/api/v1</code>. Le modèle s’écrit avec son fournisseur, par exemple <code>mistralai/mistral-small</code>.`,
+      `<b>Ollama</b>, sur ta machine : pas de clé. URL de base : <code>http://localhost:11434/v1</code>, et le nom d’un modèle installé (<code>ollama list</code>).`,
+    ],
+    note: 'Pour Ollama ou tout serveur du réseau local, l’instance Solocial doit autoriser ces adresses (variable ALLOW_PRIVATE_URLS=true). Sinon la connexion est refusée.',
+  },
+};
+
+function keyHelp(provider, { open = true } = {}) {
+  const h = KEY_HELP[provider];
+  if (!h) return '';
+  const title = provider === 'demo' ? 'Comment ça marche ?' : provider === 'openai_compatible' ? 'Où trouver l’adresse et la clé ?' : 'Comment obtenir ta clé ?';
+  return `<details class="key-help"${open ? ' open' : ''}>
+      <summary>${title}</summary>
+      <ol>${h.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+      ${h.note ? `<p class="note">${h.note}</p>` : ''}
+    </details>`;
+}
 
 async function providers() {
   if (!state.providers) state.providers = await api.get('/settings/providers');
@@ -36,6 +91,7 @@ function engineForm(key, provs) {
           .join('')}
       </div>`
     }
+    <div data-key-help>${editing && key.provider !== 'demo' ? keyHelp(key.provider, { open: false }) : ''}</div>
     <div class="grid-2" data-llm-fields>
       <label class="field"><span>Modèle</span>
         <input class="input" name="model" list="model-list-${key?.id || 'new'}" autocomplete="off" spellcheck="false" value="${esc(current.model !== 'demo' ? current.model : '')}">
@@ -53,6 +109,7 @@ function engineForm(key, provs) {
     <label class="field"><span>Nom affiché <small>(facultatif)</small></span>
       <input class="input" name="label" maxlength="40" placeholder="Ex : Claude rapide" value="${esc(current.customLabel || '')}">
     </label>
+    ${editing && key.provider !== 'demo' ? priceFields(key) : ''}
     <p class="form-error" data-error role="alert"></p>
     <div class="actions-row">
       <button class="btn btn-primary" type="submit">${editing ? 'Enregistrer' : 'Ajouter ce moteur'}</button>
@@ -61,15 +118,33 @@ function engineForm(key, provs) {
   </form>`;
 }
 
+const priceNum = (n) => String(n).replace('.', ',');
+
+/** Tarif du moteur, pour estimer les coûts. Vide = grille publique connue. */
+function priceFields(key) {
+  const custom = key.price?.source === 'custom';
+  const known = key.knownPrice;
+  const ph = (i) => (known ? priceNum(known[i]) : 'inconnu');
+  return `<fieldset class="field price-fields">
+      <legend>Tarif en dollars par million de jetons</legend>
+      <div class="grid-2">
+        <label class="field"><span>Entrée</span><input class="input" name="priceIn" inputmode="decimal" placeholder="${ph(0)}" value="${custom ? priceNum(key.price.input) : ''}"></label>
+        <label class="field"><span>Sortie</span><input class="input" name="priceOut" inputmode="decimal" placeholder="${ph(1)}" value="${custom ? priceNum(key.price.output) : ''}"></label>
+      </div>
+      <small>${known ? 'Laisse vide pour utiliser le tarif public du modèle, affiché en grisé.' : 'Solocial ne connaît pas le tarif de ce modèle : indique-le pour estimer tes coûts (0 pour un modèle local gratuit).'}</small>
+    </fieldset>`;
+}
+
 function bindEngineForm(form, provs, { onDone }) {
   const editing = !!form.dataset.id;
-  const keyRow = editing ? state.me.keys.find((k) => k.id === Number(form.dataset.id)) : null;
+  const keyRow = editing ? state.me.keys.find((k) => k.id === form.dataset.id) : null;
   const provider = () => (editing ? keyRow.provider : form.provider.value);
   const sync = () => {
     const p = provider();
     const spec = provs[p];
     $('[data-llm-fields]', form).hidden = p === 'demo';
     $('[data-base-url]', form).hidden = p !== 'openai_compatible';
+    if (!editing) $('[data-key-help]', form).innerHTML = keyHelp(p);
     form.querySelector('datalist').innerHTML = spec.models.map((m) => `<option value="${esc(m)}">`).join('');
     if (!editing && spec.models.length && !spec.models.includes(form.model.value)) form.model.value = spec.models[0];
     form.apiKey.placeholder = editing && keyRow.keyHint ? `Clé enregistrée (…${keyRow.keyHint}). Laisse vide pour la garder.` : p === 'openai_compatible' ? 'Facultative selon ton serveur' : 'Colle ta clé ici';
@@ -168,7 +243,7 @@ export async function mountEngines(root, { onChange, openAdd = false } = {}) {
       return;
     }
     const row = b.closest('[data-key]');
-    const id = Number(row.dataset.key);
+    const id = row.dataset.key;
     const k = state.me.keys.find((x) => x.id === id);
     try {
       if (act === 'test') {

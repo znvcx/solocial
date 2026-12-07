@@ -18,8 +18,11 @@ export async function complete({ apiKey, model }, { system, prompt, maxTokens })
   });
   if (!res.ok) throw await httpError('anthropic', res);
   const data = await res.json();
-  return (data.content || [])
+  const text = (data.content || [])
     .filter((b) => b.type === 'text')
     .map((b) => b.text)
     .join('');
+  const u = data.usage || {};
+  const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+  return { text, usage: { input, output: u.output_tokens || 0 } };
 }

@@ -1,11 +1,13 @@
 export class LLMError extends Error {
-  constructor(message, { status = 0, provider = '', fatal = false } = {}) {
+  constructor(message, { status = 0, provider = '', fatal = false, badOutput = false } = {}) {
     super(message);
     this.name = 'LLMError';
     this.status = status;
     this.provider = provider;
     // fatal : inutile de réessayer (clé refusée, modèle inconnu…)
     this.fatal = fatal;
+    // badOutput : l'appel a abouti (et a été facturé) mais la réponse est inutilisable.
+    this.badOutput = badOutput;
   }
 }
 

@@ -65,7 +65,7 @@ function cleanText(out, max = 600) {
     .trim()
     .replace(/^["«»“”\s]+|["«»“”\s]+$/g, '')
     .replace(/^@\w+\s*:\s*/, '');
-  if (!text) throw new LLMError('Le modèle a renvoyé un texte vide.');
+  if (!text) throw new LLMError('Le modèle a renvoyé un texte vide.', { badOutput: true });
   return truncate(text, max);
 }
 
@@ -110,7 +110,7 @@ Format : {"personas":[{"displayName":"Prénom Nom ou pseudo","handle":"identifia
     maxTokens: 420 * count + 400,
   });
   const list = Array.isArray(out) ? out : out.personas;
-  if (!Array.isArray(list) || !list.length) throw new LLMError("Le modèle n'a pas renvoyé de profils.");
+  if (!Array.isArray(list) || !list.length) throw new LLMError("Le modèle n'a pas renvoyé de profils.", { badOutput: true });
   return list.slice(0, count).map((p, i) => ({
     displayName: truncate(String(p.displayName || p.name || 'Membre'), 40),
     handle: slugHandle(p.handle || p.displayName),

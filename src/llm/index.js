@@ -49,5 +49,5 @@ export function parseJSON(text) {
       } catch {}
     }
   }
-  throw new LLMError("Le modèle a renvoyé une réponse illisible (JSON attendu).");
+  throw new LLMError("Le modèle a renvoyé une réponse illisible (JSON attendu).", { badOutput: true });
 }

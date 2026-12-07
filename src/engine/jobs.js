@@ -48,7 +48,8 @@ async function run(job) {
     await handler(job.user_id, JSON.parse(job.payload));
     q.run("UPDATE jobs SET status = 'done' WHERE id = ?", job.id);
   } catch (err) {
-    let retry = !err.fatal && job.attempts < 3;
+    // Réponse inutilisable : un seul nouvel essai, chaque essai étant un appel facturé en entier.
+    let retry = !err.fatal && job.attempts < (err.badOutput ? 2 : 3);
     if (err instanceof LLMError && err.keyId && (err.fatal || job.attempts >= 3)) {
       // Le moteur fautif passe en erreur : ses personas empruntent un autre moteur au prochain essai.
       markKeyError(job.user_id, err.keyId, err);

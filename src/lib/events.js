@@ -1,9 +1,19 @@
 // Bus d'événements temps réel : une liste de connexions SSE par utilisateur.
 const clients = new Map();
 
+// Au-delà (onglets oubliés, script qui boucle), la connexion la plus ancienne est fermée :
+// chaque flux ouvert garde une socket du serveur.
+const MAX_STREAMS_PER_USER = 8;
+
 export function subscribe(userId, res) {
   if (!clients.has(userId)) clients.set(userId, new Set());
-  clients.get(userId).add(res);
+  const set = clients.get(userId);
+  if (set.size >= MAX_STREAMS_PER_USER) {
+    const oldest = set.values().next().value;
+    set.delete(oldest);
+    oldest.end();
+  }
+  set.add(res);
   return () => {
     const set = clients.get(userId);
     set?.delete(res);

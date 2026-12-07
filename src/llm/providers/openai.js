@@ -13,15 +13,25 @@ export async function complete({ apiKey, model, baseUrl, provider }, { system, p
     response_format: { type: 'json_object' },
   };
   // Les modèles récents d'OpenAI attendent max_completion_tokens et n'acceptent pas toujours temperature.
-  if (official) body.max_completion_tokens = Math.max(maxTokens, 2000);
-  else {
+  if (official) {
+    // Réflexion au plus bas (ses jetons sont facturés comme de la sortie) : certains GPT-6 acceptent « none »,
+    // la famille GPT-5 d'origine « minimal ». Les autres gardent leur réglage par défaut.
+    const effort = /^gpt-6(\.1-terra|-luna)/.test(model) ? 'none' : /^gpt-5(-mini|-nano)?(-\d{4}-\d{2}-\d{2})?$/.test(model) ? 'minimal' : null;
+    if (effort) body.reasoning_effort = effort;
+    // Le plafond inclut la réflexion : on laisse de la marge aux modèles qui réfléchissent encore.
+    body.max_completion_tokens = effort === 'none' ? maxTokens : Math.max(maxTokens, 2000);
+  } else {
     body.max_tokens = maxTokens;
     body.temperature = 0.95;
   }
   const headers = { 'content-type': 'application/json' };
   if (apiKey) headers.authorization = `Bearer ${apiKey}`;
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
+  // Pas de redirection suivie : l'URL d'un serveur compatible a été vérifiée (pas d'adresse interne),
+  // une redirection pourrait la contourner et emporter la clé API au passage.
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(90_000) });
   if (!res.ok) throw await httpError(provider, res);
   const data = await res.json();
-  return data.choices?.[0]?.message?.content ?? '';
+  const text = data.choices?.[0]?.message?.content ?? '';
+  const u = data.usage || {};
+  return { text, usage: { input: u.prompt_tokens || 0, output: u.completion_tokens || 0 } };
 }

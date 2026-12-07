@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
-import { q, parseTime } from '../db/index.js';
+import { q, tx, parseTime } from '../db/index.js';
 import { norm, jsonParse } from '../lib/util.js';
 import { emit } from '../lib/events.js';
 import * as brain from './brain.js';
 import { topInterests, leastLoadedKey } from './settings.js';
+import { spreadEchoes } from './traits.js';
 
 export const MIN_CAST = 10;
 const MAX_CAST = 32;
@@ -26,36 +27,47 @@ export function publicPersona(p) {
   };
 }
 
+/** Redistribue les niveaux d'écho de tous les membres autour du curseur de l'utilisateur (80 % proches, 20 % étalés). */
+export function rerollEchoes(userId) {
+  const cursor = q.one('SELECT echo_level FROM users WHERE id = ?', userId)?.echo_level ?? 70;
+  const ids = q.all('SELECT id FROM personas WHERE user_id = ? ORDER BY id', userId);
+  const levels = spreadEchoes(ids.length, cursor);
+  tx(() => ids.forEach((p, i) => q.run('UPDATE personas SET echo_level = ? WHERE id = ?', levels[i], p.id)));
+}
+
 function insertPersonas(userId, list) {
-  const created = [];
-  for (const p of list) {
-    let handle = p.handle;
-    for (let i = 2; q.one('SELECT 1 FROM personas WHERE user_id = ? AND handle = ?', userId, handle); i++) handle = `${p.handle}${i}`;
-    const r = q.run(
-      `INSERT INTO personas (user_id, handle, display_name, avatar_seed, bio, tone, style, stance, interests, activity, followers,
-         archetype, worldview, agreeableness, register, length_pref, ai_key_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      userId,
-      handle,
-      p.displayName,
-      crypto.randomBytes(6).toString('hex'),
-      p.bio,
-      p.tone,
-      p.style,
-      p.stance,
-      JSON.stringify(p.interests),
-      p.activity,
-      Math.floor(40 + Math.random() * 2400),
-      p.archetype || '',
-      p.worldview || '',
-      p.agreeableness ?? 50,
-      p.register || '',
-      p.lengthPref || '',
-      leastLoadedKey(userId) // chaque nouveau membre rejoint le moteur le moins chargé
-    );
-    created.push(q.one('SELECT * FROM personas WHERE id = ?', r.lastInsertRowid));
-  }
-  return created;
+  const ids = tx(() => list.map((p) => insertPersona(userId, p)));
+  // Un nouveau membre change la répartition : on redistribue pour garder ~80 % près du curseur.
+  if (ids.length) rerollEchoes(userId);
+  return ids.map((id) => q.one('SELECT * FROM personas WHERE id = ?', id));
+}
+
+function insertPersona(userId, p) {
+  let handle = p.handle;
+  for (let i = 2; q.one('SELECT 1 FROM personas WHERE user_id = ? AND handle = ?', userId, handle); i++) handle = `${p.handle}${i}`;
+  const r = q.run(
+    `INSERT INTO personas (user_id, handle, display_name, avatar_seed, bio, tone, style, stance, interests, activity, followers,
+       archetype, worldview, agreeableness, register, length_pref, ai_key_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    userId,
+    handle,
+    p.displayName,
+    crypto.randomBytes(6).toString('hex'),
+    p.bio,
+    p.tone,
+    p.style,
+    p.stance,
+    JSON.stringify(p.interests),
+    p.activity,
+    Math.floor(40 + Math.random() * 2400),
+    p.archetype || '',
+    p.worldview || '',
+    p.agreeableness ?? 50,
+    p.register || '',
+    p.lengthPref || '',
+    leastLoadedKey(userId) // chaque nouveau membre rejoint le moteur le moins chargé
+  );
+  return r.lastInsertRowid;
 }
 
 const casting = new Map();

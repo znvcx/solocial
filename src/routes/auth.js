@@ -4,11 +4,15 @@ import { q } from '../db/index.js';
 import { config } from '../config.js';
 import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { createSession, destroySession, rateLimit, requireAuth } from '../lib/auth.js';
-import { HttpError } from '../lib/util.js';
+import { HttpError, jsonParse } from '../lib/util.js';
 import { publicKeys, topInterests } from '../services/settings.js';
 import { unreadCount } from '../services/notifications.js';
 
 export const router = Router();
+
+// Haché factice : un identifiant inconnu coûte le même calcul scrypt qu'un vrai,
+// pour que le temps de réponse ne révèle pas quels comptes existent.
+const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
 
 export function mePayload(userId) {
   const u = q.one('SELECT * FROM users WHERE id = ?', userId);
@@ -26,6 +30,7 @@ export function mePayload(userId) {
       language: u.language,
       followerCount: u.follower_count,
       createdAt: u.created_at,
+      appearance: u.appearance ? jsonParse(u.appearance, null) : null,
     },
     // ai : moteur par défaut (null tant qu'aucun n'est configuré) ; keys : tous les moteurs.
     ai: keys.find((k) => k.isDefault) || keys[0] || null,
@@ -50,7 +55,7 @@ router.post('/register', (req, res) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "L'adresse e-mail n'est pas valide.");
   if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) throw new HttpError(400, "L'identifiant doit faire 3 à 20 caractères : lettres, chiffres ou _.");
   if (name.length < 1 || name.length > 40) throw new HttpError(400, 'Ton nom affiché doit faire 1 à 40 caractères.');
-  if (password.length < 8) throw new HttpError(400, 'Le mot de passe doit faire au moins 8 caractères.');
+  if (password.length < 8 || password.length > 256) throw new HttpError(400, 'Le mot de passe doit faire entre 8 et 256 caractères.');
   if (q.one('SELECT 1 FROM users WHERE email = ?', email)) throw new HttpError(409, 'Un compte existe déjà avec cette adresse.');
   if (q.one('SELECT 1 FROM users WHERE username = ?', username)) throw new HttpError(409, 'Cet identifiant est déjà pris.');
   const r = q.run(
@@ -66,10 +71,14 @@ router.post('/register', (req, res) => {
 });
 
 router.post('/login', (req, res) => {
+  const login = String(req.body.login || '').trim().slice(0, 254);
+  const password = String(req.body.password || '');
   rateLimit(`login:${req.ip}`);
-  const login = String(req.body.login || '').trim();
+  // Aussi par compte visé : une attaque répartie sur plusieurs IP reste freinée.
+  rateLimit(`login-id:${login.toLowerCase()}`, 20);
   const user = q.one('SELECT * FROM users WHERE email = ? OR username = ?', login, login);
-  if (!user || !verifyPassword(String(req.body.password || ''), user.password_hash)) {
+  const valid = verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
+  if (!user || !valid) {
     throw new HttpError(401, 'Identifiant ou mot de passe incorrect.');
   }
   createSession(res, user.id);

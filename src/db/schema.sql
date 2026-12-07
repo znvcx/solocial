@@ -9,12 +9,13 @@ CREATE TABLE IF NOT EXISTS users (
   bio             TEXT NOT NULL DEFAULT '',
   avatar_seed     TEXT NOT NULL,
   language        TEXT NOT NULL DEFAULT 'fr',
-  echo_level      INTEGER NOT NULL DEFAULT 70,  -- 0 = débat franc, 100 = fan-club
+  echo_level      INTEGER NOT NULL DEFAULT 70,  -- curseur : -5 = hostile, 0 = débat franc, 100 = fan-club ; centre de la distribution des membres
   activity_level  INTEGER NOT NULL DEFAULT 2,   -- 0 pause, 1 calme, 2 normal, 3 effervescent
   follower_count  INTEGER NOT NULL DEFAULT 0,
   last_seen_at    TEXT,
   active_at       TEXT,
   last_life_at    TEXT,
+  appearance      TEXT,                         -- JSON { theme, mode, accent } : couleurs choisies dans les réglages
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -28,6 +29,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- Plusieurs moteurs par utilisateur : chaque persona écrit avec l'un d'eux.
 CREATE TABLE IF NOT EXISTS ai_keys (
   id             INTEGER PRIMARY KEY,
+  uuid           TEXT,              -- identifiant public (UUID v4), rempli par déclencheur
   user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   provider       TEXT NOT NULL CHECK (provider IN ('openai','anthropic','gemini','openai_compatible','demo')),
   model          TEXT NOT NULL,
@@ -39,12 +41,15 @@ CREATE TABLE IF NOT EXISTS ai_keys (
   status         TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','error')),
   last_error     TEXT,
   last_error_at  TEXT,
+  price_in       REAL,              -- tarif saisi par l'utilisateur, en dollars par million de jetons (sinon : grille connue)
+  price_out      REAL,
   created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS ai_keys_user ON ai_keys (user_id);
 
 CREATE TABLE IF NOT EXISTS feeds (
   id               INTEGER PRIMARY KEY,
+  uuid           TEXT,              -- identifiant public (UUID v4), rempli par déclencheur
   user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   url              TEXT NOT NULL,
   title            TEXT,
@@ -89,6 +94,7 @@ CREATE TABLE IF NOT EXISTS personas (
   archetype     TEXT NOT NULL DEFAULT '',     -- ex : "sceptique qui réclame des sources"
   worldview     TEXT NOT NULL DEFAULT '',     -- convictions, ce qui l'agace
   agreeableness INTEGER NOT NULL DEFAULT 50,  -- 0 = contredit presque toujours, 100 = approuve presque toujours
+  echo_level    INTEGER NOT NULL DEFAULT 70,  -- niveau d'écho propre au membre : -5 hostile, 100 fan ; tiré autour du curseur de l'utilisateur
   register      TEXT NOT NULL DEFAULT '',     -- familier, soutenu, SMS…
   length_pref   TEXT NOT NULL DEFAULT '',
   ai_key_id     INTEGER REFERENCES ai_keys(id) ON DELETE SET NULL,
@@ -99,6 +105,7 @@ CREATE TABLE IF NOT EXISTS personas (
 -- persona_id NULL : écrit par l'utilisateur lui-même.
 CREATE TABLE IF NOT EXISTS posts (
   id             INTEGER PRIMARY KEY,
+  uuid           TEXT,              -- identifiant public (UUID v4), rempli par déclencheur
   user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   persona_id     INTEGER REFERENCES personas(id) ON DELETE CASCADE,
   article_id     INTEGER REFERENCES articles(id) ON DELETE SET NULL,
@@ -112,6 +119,7 @@ CREATE INDEX IF NOT EXISTS posts_feed ON posts (user_id, id DESC);
 
 CREATE TABLE IF NOT EXISTS comments (
   id          INTEGER PRIMARY KEY,
+  uuid           TEXT,              -- identifiant public (UUID v4), rempli par déclencheur
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   parent_id   INTEGER REFERENCES comments(id) ON DELETE CASCADE,
@@ -156,6 +164,20 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, id DESC);
 
+-- Jetons consommés par jour et par moteur. Pas de clé étrangère sur key_id :
+-- l'historique survit à la suppression d'un moteur (provider et model restent pour estimer le coût).
+CREATE TABLE IF NOT EXISTS ai_usage (
+  user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key_id         INTEGER NOT NULL,
+  provider       TEXT NOT NULL,
+  model          TEXT NOT NULL,
+  day            TEXT NOT NULL,     -- AAAA-MM-JJ (UTC)
+  calls          INTEGER NOT NULL DEFAULT 0,
+  input_tokens   INTEGER NOT NULL DEFAULT 0,
+  output_tokens  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, key_id, model, day)
+);
+
 -- File de travail différée : c'est elle qui étale les réactions dans le temps.
 CREATE TABLE IF NOT EXISTS jobs (
   id          INTEGER PRIMARY KEY,
@@ -169,3 +191,17 @@ CREATE TABLE IF NOT EXISTS jobs (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS jobs_due ON jobs (status, run_at);
+-- pendingCount() est appelé à chaque battement de vie : sans cet index, il parcourt toute la file.
+CREATE INDEX IF NOT EXISTS jobs_user_type ON jobs (user_id, type, status);
+
+-- Index des clés étrangères : servent aux sous-requêtes "dernier passage d'un membre", "liké par moi",
+-- et évitent un parcours complet de table à chaque suppression en cascade (post, commentaire, membre).
+CREATE INDEX IF NOT EXISTS posts_persona ON posts (persona_id, created_at);
+CREATE INDEX IF NOT EXISTS comments_persona ON comments (persona_id, created_at);
+CREATE INDEX IF NOT EXISTS comments_user ON comments (user_id, created_at);
+CREATE INDEX IF NOT EXISTS likes_post ON likes (post_id) WHERE post_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS likes_comment ON likes (comment_id) WHERE comment_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS notifications_post ON notifications (post_id) WHERE post_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS notifications_comment ON notifications (comment_id) WHERE comment_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS articles_user_status ON articles (user_id, status);
+CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions (expires_at);

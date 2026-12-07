@@ -66,7 +66,8 @@ Chaque table porte un `user_id` : une bulle égale un utilisateur, et aucune req
 
 ```
 users ─┬─ sessions           (users.active_at : dernier signe de présence réelle)
-       ├─ ai_keys            (provider, model, label, api_key_enc, key_hint, base_url, is_default, status, last_error)
+       ├─ ai_keys            (provider, model, label, api_key_enc, key_hint, base_url, is_default, status, last_error, price_in, price_out)
+       ├─ ai_usage           (key_id, provider, model, day, calls, input_tokens, output_tokens) : coût estimé à la lecture
        ├─ feeds ── articles  (status : pending → posted | skipped)
        ├─ personas           (handle, ton, archetype, worldview, agreeableness, register, length_pref,
        │                      interests JSON, follows_user, ai_key_id → moteur qui lui prête sa voix)
@@ -106,7 +107,9 @@ Le code impose la variété au lieu de la demander au modèle. `traits.makeSlots
 
 - Un job échoué est retenté 3 fois avec un délai croissant. Un moteur qui refuse la clé passe en erreur et ses membres empruntent un autre moteur valide. Si plus aucun moteur ne fonctionne, les jobs LLM sont suspendus et repartent dès qu'un moteur est corrigé.
 - La dernière erreur du fournisseur est affichée dans l'interface (bannière et toast) avec la marche à suivre.
-- Les URL de flux et de serveurs compatibles sont vérifiées pour ne pas viser le réseau interne du serveur (SSRF), sauf si `ALLOW_PRIVATE_URLS=true`.
+- Les URL de flux et de serveurs compatibles sont vérifiées pour ne pas viser le réseau interne du serveur (SSRF), sauf si `ALLOW_PRIVATE_URLS=true`. Les flux sont téléchargés par `safeFetch` (rss.js) : chaque redirection est revérifiée et la réponse est plafonnée à 5 Mo ; les appels à un serveur compatible OpenAI ne suivent aucune redirection.
+- Connexion : temps de réponse identique pour un identifiant inconnu (haché factice), limite par IP et par compte visé. Les sessions expirées sont purgées par le nettoyage horaire.
+- Coûts IA : chaque tâche a son plafond de jetons en sortie (`OUT` dans brain.js) et la réflexion des modèles est coupée ou réduite au minimum quand le fournisseur le permet (providers/openai.js, providers/gemini.js).
 - Les requêtes qui modifient des données exigent un en-tête personnalisé : un formulaire tiers ne peut pas les forger (CSRF).
 - La CSP n'autorise que les scripts du site ; les textes générés sont échappés avant affichage.
 

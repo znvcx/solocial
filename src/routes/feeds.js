@@ -6,11 +6,12 @@ import { hasAI } from '../services/settings.js';
 import { catalog, search, parseOpml } from '../services/discover.js';
 import { enqueue } from '../engine/jobs.js';
 import { rateLimit } from '../lib/auth.js';
+import { idOf } from '../lib/ids.js';
 
 export const router = Router();
 
 const toFeed = (f) => ({
-  id: f.id,
+  id: f.uuid,
   url: f.url,
   title: f.title,
   siteUrl: f.site_url,
@@ -58,6 +59,7 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', async (req, res) => {
+  rateLimit(`add:${req.user.id}`, 60, 10 * 60_000);
   const feed = await addFeed(req.user.id, req.body);
   res.status(201).json({ feed: toFeed(feed) });
 });
@@ -89,6 +91,8 @@ router.get('/preview', async (req, res) => {
 
 /** Ajout groupé : chaque flux réussit ou échoue indépendamment. */
 router.post('/bulk', async (req, res) => {
+  // Chaque flux = plusieurs requêtes sortantes (validation, découverte) : on borne le débit.
+  rateLimit(`bulk:${req.user.id}`, 10, 10 * 60_000);
   const list = Array.isArray(req.body.feeds) ? req.body.feeds.slice(0, 40) : [];
   const results = [];
   for (const item of list) {
@@ -102,7 +106,8 @@ router.post('/bulk', async (req, res) => {
 });
 
 router.post('/opml', async (req, res) => {
-  const entries = parseOpml(req.body.opml || '');
+  rateLimit(`opml:${req.user.id}`, 6, 3600_000);
+  const entries = parseOpml(String(req.body.opml || '')).slice(0, MAX_FEEDS);
   if (!entries.length) throw new HttpError(400, "Aucun abonnement trouvé dans ce fichier. Exporte-le en OPML depuis ton ancien lecteur RSS.");
   let added = 0;
   const errors = [];
@@ -124,7 +129,7 @@ router.post('/opml', async (req, res) => {
 });
 
 router.patch('/:id', (req, res) => {
-  const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
+  const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.user.id);
   if (!feed) throw new HttpError(404, 'Flux introuvable.');
   const category = req.body.category !== undefined ? cleanCategory(req.body.category) : feed.category;
   const active = req.body.active !== undefined ? (req.body.active ? 1 : 0) : feed.active;
@@ -134,7 +139,8 @@ router.patch('/:id', (req, res) => {
 });
 
 router.post('/:id/refresh', async (req, res) => {
-  const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
+  rateLimit(`refresh:${req.user.id}`, 30, 10 * 60_000);
+  const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.user.id);
   if (!feed) throw new HttpError(404, 'Flux introuvable.');
   if (!hasAI(req.user.id)) throw new HttpError(400, 'Configure ton moteur IA avant de lire tes flux.');
   const result = await fetchFeed(feed, { initial: !feed.last_fetched_at });
@@ -142,7 +148,7 @@ router.post('/:id/refresh', async (req, res) => {
 });
 
 router.delete('/:id', (req, res) => {
-  const r = q.run('DELETE FROM feeds WHERE id = ? AND user_id = ?', req.params.id, req.user.id);
+  const r = q.run('DELETE FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.user.id);
   if (!r.changes) throw new HttpError(404, 'Flux introuvable.');
   res.json({ ok: true, at: now() });
 });

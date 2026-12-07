@@ -10,27 +10,29 @@ function readCookie(req, name) {
   const header = req.headers.cookie || '';
   for (const part of header.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(v.join('='));
+    if (k !== name) continue;
+    try {
+      return decodeURIComponent(v.join('='));
+    } catch {
+      return null; // cookie malformé : traité comme absent plutôt qu'en erreur 500
+    }
   }
   return null;
 }
 
+const cookieOptions = () => ({ httpOnly: true, sameSite: 'lax', secure: config.secureCookies, path: config.basePath });
+export const clearSessionCookie = (res) => res.clearCookie(COOKIE, cookieOptions());
+
 export function createSession(res, userId) {
   const token = randomToken();
   q.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256(token), userId, now(TTL_MS));
-  res.cookie(COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: config.secureCookies,
-    maxAge: TTL_MS,
-    path: config.basePath,
-  });
+  res.cookie(COOKIE, token, { ...cookieOptions(), maxAge: TTL_MS });
 }
 
 export function destroySession(req, res) {
   const token = readCookie(req, COOKIE);
   if (token) q.run('DELETE FROM sessions WHERE token_hash = ?', sha256(token));
-  res.clearCookie(COOKIE, { path: config.basePath });
+  clearSessionCookie(res);
 }
 
 export const markActive = (userId) => q.run('UPDATE users SET active_at = ? WHERE id = ?', now(), userId);
@@ -75,15 +77,23 @@ export function requireJson(req, _res, next) {
   next();
 }
 
-// Limiteur très simple pour la connexion.
+// Limiteur très simple (connexion, recherche…). Les fenêtres expirées sont purgées régulièrement,
+// sinon la table grossirait sans fin avec chaque IP ou identifiant essayé.
 const attempts = new Map();
 export function rateLimit(key, max = 10, windowMs = 15 * 60_000) {
   const t = Date.now();
   const entry = attempts.get(key);
-  if (!entry || t - entry.start > windowMs) {
-    attempts.set(key, { start: t, count: 1 });
+  if (!entry || t > entry.until) {
+    attempts.set(key, { until: t + windowMs, count: 1 });
     return;
   }
   entry.count += 1;
   if (entry.count > max) throw new HttpError(429, 'Trop de tentatives. Réessaie dans quelques minutes.');
 }
+setInterval(() => {
+  const t = Date.now();
+  for (const [k, e] of attempts) if (t > e.until) attempts.delete(k);
+}, 10 * 60_000).unref();
+
+/** Sessions expirées : supprimées par le nettoyage horaire du moteur. */
+export const purgeSessions = () => q.run('DELETE FROM sessions WHERE expires_at <= ?', now());

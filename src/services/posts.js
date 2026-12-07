@@ -30,7 +30,7 @@ function authorOf(row) {
 
 function toPost(row) {
   return {
-    id: row.id,
+    id: row.uuid,
     content: row.content,
     createdAt: row.created_at,
     likeCount: row.like_count,
@@ -69,16 +69,19 @@ const COMMENT_SELECT = `
   SELECT c.*,
     pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
     u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.bio AS u_bio,
+    po.uuid AS post_uuid, par.uuid AS parent_uuid,
     EXISTS (SELECT 1 FROM likes l WHERE l.comment_id = c.id AND l.persona_id IS NULL) AS liked
   FROM comments c
   JOIN users u ON u.id = c.user_id
+  JOIN posts po ON po.id = c.post_id
+  LEFT JOIN comments par ON par.id = c.parent_id
   LEFT JOIN personas pe ON pe.id = c.persona_id`;
 
 function toComment(row) {
   return {
-    id: row.id,
-    postId: row.post_id,
-    parentId: row.parent_id,
+    id: row.uuid,
+    postId: row.post_uuid,
+    parentId: row.parent_uuid,
     content: row.content,
     createdAt: row.created_at,
     likeCount: row.like_count,
@@ -97,7 +100,9 @@ export function listComments(userId, postId) {
 }
 
 /** Fil de discussion compact, pour donner du contexte au LLM. */
-export function threadForPrompt(postId, limit = 8) {
+// 6 derniers commentaires suffisent à éviter les redites ; chaque commentaire de plus est renvoyé
+// au modèle à chaque nouvel appel sur ce fil.
+export function threadForPrompt(postId, limit = 6) {
   return q
     .all(
       `SELECT c.content, COALESCE(pe.display_name, u.display_name) AS name FROM comments c

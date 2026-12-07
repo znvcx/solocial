@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import { config } from './config.js';
 import './db/index.js';
@@ -11,18 +12,25 @@ import { router as socialRoutes } from './routes/social.js';
 import { router as streamRoutes } from './routes/stream.js';
 import { startScheduler } from './engine/scheduler.js';
 
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 'loopback');
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'Content-Security-Policy':
+    "default-src 'self'; img-src 'self' https: data:; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+  // HTTPS déclaré (cookies Secure) : le navigateur n'essaiera plus jamais le HTTP en clair.
+  ...(config.secureCookies ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
+};
 app.use((_req, res, next) => {
-  res.set({
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'X-Frame-Options': 'DENY',
-    'Content-Security-Policy':
-      "default-src 'self'; img-src 'self' https: data:; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
-  });
+  res.set(SECURITY_HEADERS);
   next();
 });
 
@@ -30,8 +38,14 @@ const api = express.Router();
 // L'import OPML peut peser lourd ; le reste de l'API reste limité à 64 Ko.
 api.use('/feeds/opml', express.json({ limit: '3mb' }));
 api.use(express.json({ limit: '64kb' }));
+// Données privées : ni le navigateur ni un proxy ne doivent les garder en cache.
+api.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 api.use(loadUser);
 api.use(requireJson);
+api.get('/about', (_req, res) => res.json({ version: pkg.version }));
 api.use('/auth', authRoutes);
 api.use(requireAuth);
 api.use('/settings', settingsRoutes);
@@ -47,6 +61,10 @@ api.use((err, _req, res, _next) => {
 });
 
 app.use('/api', api);
+app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => {
+  res.set('Cache-Control', 'no-cache');
+  next();
+});
 app.use(express.static(config.publicDir, { maxAge: '1h' }));
 app.get('/{*splat}', (_req, res) => res.sendFile(path.join(config.publicDir, 'index.html')));
 

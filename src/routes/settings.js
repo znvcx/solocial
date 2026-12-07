@@ -8,6 +8,12 @@ import { assertPublicUrl } from '../services/rss.js';
 import { enqueue, pendingCount } from '../engine/jobs.js';
 import * as brain from '../services/brain.js';
 import { mePayload } from './auth.js';
+import { usageSummary } from '../services/usage.js';
+import { activityEstimates } from '../services/verbosity.js';
+import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
+import { idOf, uuidOf } from '../lib/ids.js';
+import { rerollEchoes } from '../services/personas.js';
+import { clearSessionCookie } from '../lib/auth.js';
 
 export const router = Router();
 
@@ -22,10 +28,28 @@ router.put('/profile', (req, res) => {
   const language = ['fr', 'en'].includes(req.body.language) ? req.body.language : u.language;
   if (name.length < 1 || name.length > 40) throw new HttpError(400, 'Ton nom affiché doit faire 1 à 40 caractères.');
   if (bio.length > 200) throw new HttpError(400, 'La bio est limitée à 200 caractères.');
-  if (!(echo >= 0 && echo <= 100)) throw new HttpError(400, "Le niveau d'écho va de 0 à 100.");
+  if (!(echo >= ECHO_MIN && echo <= ECHO_MAX)) throw new HttpError(400, `Le niveau d'écho va de ${ECHO_MIN} (hostile) à ${ECHO_MAX}.`);
   if (![0, 1, 2, 3].includes(activity)) throw new HttpError(400, "Niveau d'activité inconnu.");
   q.run('UPDATE users SET display_name = ?, bio = ?, echo_level = ?, activity_level = ?, language = ? WHERE id = ?', name, bio, Math.round(echo), activity, language, u.id);
+  // Le curseur a bougé : chaque membre retire son niveau d'écho autour de la nouvelle position.
+  if (Math.round(echo) !== u.echo_level) rerollEchoes(u.id);
   res.json(mePayload(u.id));
+});
+
+// ---------------------------------------------------------------- apparence
+
+const THEMES = ['bulle', 'lagune', 'prune', 'agrume', 'foret', 'klein'];
+const MODES = ['auto', 'light', 'dark'];
+
+router.put('/appearance', (req, res) => {
+  const theme = String(req.body.theme || 'bulle');
+  const mode = String(req.body.mode || 'auto');
+  const accent = req.body.accent ? String(req.body.accent).toLowerCase() : null;
+  if (!THEMES.includes(theme)) throw new HttpError(400, 'Thème inconnu.');
+  if (!MODES.includes(mode)) throw new HttpError(400, 'Mode inconnu : auto, clair ou sombre.');
+  if (accent !== null && !/^#[0-9a-f]{6}$/.test(accent)) throw new HttpError(400, 'La couleur doit être au format #rrggbb.');
+  q.run('UPDATE users SET appearance = ? WHERE id = ?', JSON.stringify({ theme, mode, accent }), req.user.id);
+  res.json(mePayload(req.user.id));
 });
 
 // ---------------------------------------------------------------- moteurs IA
@@ -62,8 +86,24 @@ function afterKeysChanged(userId) {
   }
 }
 
+/** Tarif personnalisé en $ par million de jetons ; deux champs vides reviennent à la grille connue. */
+function readPrice(body) {
+  const parse = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : Number(String(v).replace(',', '.')));
+  const pin = parse(body.priceIn);
+  const pout = parse(body.priceOut);
+  if (pin === null && pout === null) return [null, null];
+  if (pin === null || pout === null) throw new HttpError(400, 'Indique le tarif d’entrée et celui de sortie, ou laisse les deux vides.');
+  if (![pin, pout].every((n) => Number.isFinite(n) && n >= 0 && n <= 10_000)) throw new HttpError(400, 'Un tarif est un nombre de dollars par million de jetons, entre 0 et 10 000.');
+  return [pin, pout];
+}
+
+router.get('/ai/usage', (req, res) => res.json(usageSummary(req.user.id)));
+
+/** Verbosité : volumes et coût estimé par heure de présence, pour chaque niveau. */
+router.get('/activity', (req, res) => res.json(activityEstimates(req.user.id)));
+
 const ownKey = (userId, id) => {
-  const k = q.one('SELECT * FROM ai_keys WHERE id = ? AND user_id = ?', Number(id), userId);
+  const k = q.one('SELECT * FROM ai_keys WHERE id = ? AND user_id = ?', idOf('ai_keys', id), userId);
   if (!k) throw new HttpError(404, 'Moteur introuvable.');
   return k;
 };
@@ -87,7 +127,7 @@ router.post('/ai/keys', async (req, res) => {
   // Un nouveau moteur prend sa part des membres existants : la bulle gagne une voix.
   if (count > 0 && req.body.rebalance !== false) rebalance(userId);
   afterKeysChanged(userId);
-  res.status(201).json({ ...mePayload(userId), keyId: r.lastInsertRowid });
+  res.status(201).json({ ...mePayload(userId), keyId: uuidOf('ai_keys', r.lastInsertRowid) });
 });
 
 router.patch('/ai/keys/:id', async (req, res) => {
@@ -105,6 +145,10 @@ router.patch('/ai/keys/:id', async (req, res) => {
   );
   if (req.body.isDefault) {
     q.run('UPDATE ai_keys SET is_default = (id = ?) WHERE user_id = ?', key.id, userId);
+  }
+  if ('priceIn' in req.body || 'priceOut' in req.body) {
+    const [pin, pout] = readPrice(req.body);
+    q.run('UPDATE ai_keys SET price_in = ?, price_out = ? WHERE id = ?', pin, pout, key.id);
   }
   afterKeysChanged(userId);
   res.json(mePayload(userId));
@@ -142,7 +186,7 @@ router.post('/ai/rebalance', (req, res) => {
 });
 
 router.delete('/account', (req, res) => {
-  q.run('DELETE FROM users WHERE id = ?', req.user.id);
-  res.clearCookie('solocial_sid', { path: '/' });
+  q.run('DELETE FROM users WHERE id = ?', req.user.id); // sessions, posts, clés… suivent par ON DELETE CASCADE
+  clearSessionCookie(res);
   res.json({ ok: true });
 });

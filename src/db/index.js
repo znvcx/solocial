@@ -27,8 +27,12 @@ export const q = {
   run: (sql, ...p) => stmt(sql).run(...clean(p)),
 };
 
+/** Exécute fn dans une transaction. fn doit être synchrone. Un tx imbriqué rejoint simplement la transaction en cours. */
+let depth = 0;
 export function tx(fn) {
+  if (depth > 0) return fn();
   db.exec('BEGIN');
+  depth++;
   try {
     const result = fn();
     db.exec('COMMIT');
@@ -36,6 +40,8 @@ export function tx(fn) {
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
+  } finally {
+    depth--;
   }
 }
 

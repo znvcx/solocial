@@ -1,13 +1,16 @@
 // La vie autonome : même quand l'utilisateur ne fait rien, la bulle bouge.
 import { activeSince } from '../lib/auth.js';
 import { q, now, parseTime } from '../db/index.js';
-import { config } from '../config.js';
 import { rand, chance, pick } from '../lib/util.js';
 import { enqueue, pendingCount } from './jobs.js';
 import { MIN_CAST } from '../services/personas.js';
 
-// Minutes entre deux "battements" selon le niveau d'activité choisi.
-const INTERVAL_MIN = { 1: 25, 2: 9, 3: 3 };
+// Minutes entre deux "battements" selon le niveau de verbosité choisi (0 = pause, pas de battement).
+export const INTERVAL_MIN = { 1: 25, 2: 9, 3: 3 };
+// Ce que produit un battement, en parts de tirage. Le reste (1 - somme) ne fait rien.
+export const SHARE = { post: 0.22, comment: 0.36, reply: 0.14, likes: 0.28 };
+export const AVG_LIKES_PER_TICK = 3.5; // rand(2, 5) likes par pluie
+export const AMBIENT_COMMENT_CHANCE = 0.45; // un post d'un membre attire parfois un commentaire d'un autre
 
 export function sweep() {
   const users = q.all(
@@ -36,11 +39,11 @@ export function plan(userId) {
   if (pendingCount(userId, 'persona_comment') + pendingCount(userId, 'persona_post') > 6) return;
 
   const roll = Math.random();
-  if (roll < 0.22) {
+  if (roll < SHARE.post) {
     enqueue(userId, 'persona_post', {}, rand(0, 40_000));
     return;
   }
-  if (roll < 0.58) {
+  if (roll < SHARE.post + SHARE.comment) {
     // Un commentaire sur un post récent ; les posts de l'utilisateur ont leur chance aussi.
     const preferUser = chance(0.3);
     const post =
@@ -50,7 +53,7 @@ export function plan(userId) {
     if (post && persona) enqueue(userId, 'persona_comment', { postId: post.id, personaId: persona.id }, rand(0, 30_000));
     return;
   }
-  if (roll < 0.72) {
+  if (roll < SHARE.post + SHARE.comment + SHARE.reply) {
     // Deux membres discutent entre eux.
     const c = q.one(
       `SELECT id, post_id, persona_id FROM comments WHERE user_id = ? AND persona_id IS NOT NULL AND created_at >= ? ORDER BY RANDOM() LIMIT 1`,

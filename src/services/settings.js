@@ -1,7 +1,9 @@
-import { q, now } from '../db/index.js';
+import { q, tx, now } from '../db/index.js';
 import { decrypt } from '../lib/crypto.js';
 import { emit } from '../lib/events.js';
+import { uuidOf } from '../lib/ids.js';
 import { PROVIDERS } from '../llm/index.js';
+import { priceFor, knownPrice } from '../llm/pricing.js';
 
 // ---------------------------------------------------------------- moteurs IA (plusieurs par utilisateur)
 
@@ -56,7 +58,7 @@ export function contextForKey(userId, keyId) {
 
 export function publicKey(row) {
   return {
-    id: row.id,
+    id: row.uuid,
     provider: row.provider,
     model: row.model,
     label: keyLabel(row),
@@ -68,6 +70,8 @@ export function publicKey(row) {
     lastError: row.last_error,
     lastErrorAt: row.last_error_at,
     personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE ai_key_id = ?', row.id).n,
+    price: priceFor(row),
+    knownPrice: knownPrice(row.provider, row.model),
   };
 }
 
@@ -77,12 +81,12 @@ export function markKeyError(userId, keyId, err) {
   const r = q.run("UPDATE ai_keys SET status = 'error', last_error = ?, last_error_at = ? WHERE id = ? AND user_id = ?", err.message, now(), keyId, userId);
   if (!r.changes) return;
   const row = q.one('SELECT * FROM ai_keys WHERE id = ?', keyId);
-  emit(userId, 'ai:error', { keyId, label: keyLabel(row), message: err.message });
+  emit(userId, 'ai:error', { keyId: row.uuid, label: keyLabel(row), message: err.message });
 }
 
 export function markKeyOk(userId, keyId) {
   const r = q.run("UPDATE ai_keys SET status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ? AND user_id = ? AND status <> 'ok'", keyId, userId);
-  if (r.changes) emit(userId, 'ai:ok', { keyId });
+  if (r.changes) emit(userId, 'ai:ok', { keyId: uuidOf('ai_keys', keyId) });
 }
 
 /** Le moteur le moins chargé, pour un nouveau persona. */
@@ -99,7 +103,7 @@ export function rebalance(userId) {
   const keys = listKeyRows(userId).filter((k) => k.status === 'ok');
   if (!keys.length) return;
   const personas = q.all('SELECT id FROM personas WHERE user_id = ? ORDER BY RANDOM()', userId);
-  personas.forEach((p, i) => q.run('UPDATE personas SET ai_key_id = ? WHERE id = ?', keys[i % keys.length].id, p.id));
+  tx(() => personas.forEach((p, i) => q.run('UPDATE personas SET ai_key_id = ? WHERE id = ?', keys[i % keys.length].id, p.id)));
 }
 
 // ---------------------------------------------------------------- intérêts
@@ -109,18 +113,21 @@ export function topInterests(userId, limit = 8) {
 }
 
 export function bumpInterests(userId, topics, factor = 1) {
-  for (const t of topics) {
-    const topic = String(t.topic ?? t).toLowerCase().trim().slice(0, 32);
-    if (!topic) continue;
-    const w = (t.weight ?? 1) * factor;
-    q.run(
-      `INSERT INTO interests (user_id, topic, weight, mentions, updated_at) VALUES (?, ?, ?, 1, ?)
-       ON CONFLICT (user_id, topic) DO UPDATE SET weight = weight + excluded.weight, mentions = mentions + 1, updated_at = excluded.updated_at`,
-      userId,
-      topic,
-      w,
-      now()
-    );
-  }
+  if (!topics.length) return;
+  tx(() => {
+    for (const t of topics) {
+      const topic = String(t.topic ?? t).toLowerCase().trim().slice(0, 32);
+      if (!topic) continue;
+      const w = (t.weight ?? 1) * factor;
+      q.run(
+        `INSERT INTO interests (user_id, topic, weight, mentions, updated_at) VALUES (?, ?, ?, 1, ?)
+         ON CONFLICT (user_id, topic) DO UPDATE SET weight = weight + excluded.weight, mentions = mentions + 1, updated_at = excluded.updated_at`,
+        userId,
+        topic,
+        w,
+        now()
+      );
+    }
+  });
   emit(userId, 'interests', { interests: topInterests(userId, 14) });
 }

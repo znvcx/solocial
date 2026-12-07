@@ -3,19 +3,24 @@ import { completeJSON, LLMError } from '../llm/index.js';
 import * as demo from '../llm/demo.js';
 import { truncate, slugHandle } from '../lib/util.js';
 import { markKeyOk } from './settings.js';
-import { ANGLES, makeSlots } from './traits.js';
+import { recordUsage } from './usage.js';
+import { ANGLES, makeSlots, isHostile } from './traits.js';
 
 const LANG = { fr: 'en français', en: 'in English' };
 const isDemo = (ctx) => ctx.ai.provider === 'demo';
 const interestsOf = (p) => (Array.isArray(p.interests) ? p.interests : JSON.parse(p.interests || '[]'));
 
 // Tics des modèles qu'on bannit : ce sont eux qui donnaient l'impression que tout le monde parle pareil.
+// Plafonds de jetons en sortie, par tâche : un post fait 280 caractères (~100 jetons) plus l'enveloppe JSON.
+// Ils ne changent rien quand le modèle obéit, mais coupent net une réponse qui s'emballe (facturée au jeton).
+const OUT = { post: 400, comment: 300, topics: 160 };
+
 const BANNED = '« Tellement d’accord », « Je suis d’accord », « Excellent point », « Totalement », « Ça fait plaisir de lire ça », « Je plussoie », « Tu as raison », « Bien vu », « Intéressant », « Merci pour ce partage »';
 
 /** Appel au moteur du contexte ; un succès remet ce moteur au vert, un échec dit lequel a flanché. */
 async function call(ctx, opts) {
   try {
-    const out = await completeJSON(ctx.ai, opts);
+    const out = await completeJSON(ctx.ai, { ...opts, onUsage: (u) => recordUsage(ctx.user.id, ctx.ai, u) });
     if (ctx.ai.status === 'error') markKeyOk(ctx.user.id, ctx.ai.id);
     return out;
   } catch (err) {
@@ -24,8 +29,15 @@ async function call(ctx, opts) {
   }
 }
 
+// Mode hostile (curseur d'écho tout à gauche, choisi par le membre principal) : les insultes restent dans la dispute d'idées.
+const HOSTILE_RULES = [
+  "Ton caractère est hostile : tu contredis, tu clashes et tu insultes sans retenue, avec des mots crus de forum (con, nul, ridicule, pathétique…).",
+  "Interdit, même en mode hostile : insultes sur l'origine, la religion, le genre, l'orientation sexuelle, le handicap, le physique ou la santé ; menaces ; appels à la violence ; contenu sexuel ; insultes visant une personne réelle identifiable.",
+];
+
 function personaSystem(ctx, p) {
   const agree = p.agreeableness ?? 50;
+  const hostile = isHostile(p.echo_level ?? 50);
   return [
     `Tu es ${p.display_name} (@${p.handle}), membre d'un petit réseau social appelé Solocial.`,
     `Bio : ${p.bio}`,
@@ -38,6 +50,7 @@ function personaSystem(ctx, p) {
     '',
     `Règles : écris ${LANG[ctx.user.language] || LANG.fr}, comme une vraie personne sur un réseau social, à la première personne.`,
     "Tu as tes propres opinions et ta propre voix : tu ne cherches pas à plaire, tu ne ressembles pas aux autres membres.",
+    ...(hostile ? HOSTILE_RULES : []),
     `Bannis ces formules toutes faites : ${BANNED}.`,
     'Pas de liste, pas de guillemets autour de ta réponse. Au plus un hashtag et un émoji, souvent aucun.',
     'Ne mentionne jamais que tu es une IA ou un personnage. Réponds uniquement avec un objet JSON valide.',
@@ -119,11 +132,12 @@ export async function writeArticlePost(ctx, persona, article) {
     prompt: `Tu partages cet article sur ton fil.
 Titre : ${article.title}
 Source : ${article.feed_title || article.category || ''}
-Résumé : ${truncate(article.summary || '', 700)}
+Résumé : ${truncate(article.summary || '', 500)}
 
 Écris le texte qui accompagne le lien, fidèle à ton caractère et à ta longueur habituelle (280 caractères max).
 Ta réaction découle de tes convictions : elle peut être enthousiaste, critique, inquiète, moqueuse, blasée ou perplexe. Ne recopie pas le titre.
 Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
+    maxTokens: OUT.post,
   });
   return { text: cleanText(out, 400), topics: cleanTopics(out.topics) };
 }
@@ -136,16 +150,17 @@ export async function writeSpontaneousPost(ctx, persona, { topic, headlines = []
 Selon ton caractère : une humeur, une anecdote, un coup de gueule, un avis tranché, un conseil ou une question. 280 caractères max, à ta longueur habituelle.
 ${headlines.length ? `Actualités récentes, si ça t'inspire : ${headlines.map((h) => `« ${h} »`).join(' ; ')}` : ''}
 Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
+    maxTokens: OUT.post,
   });
   return { text: cleanText(out, 400), topics: cleanTopics(out.topics).length ? cleanTopics(out.topics) : [topic] };
 }
 
 function postContext(post) {
   return [
-    `Post de ${post.authorName}${post.isUserPost ? ' (le membre principal du réseau)' : ''} : « ${truncate(post.content, 600)} »`,
+    `Post de ${post.authorName}${post.isUserPost ? ' (le membre principal du réseau)' : ''} : « ${truncate(post.content, 500)} »`,
     post.articleTitle ? `Article partagé : « ${post.articleTitle} »` : '',
     post.thread?.length
-      ? `Commentaires déjà publiés (n'en reprends ni l'idée, ni la formulation, ni le premier mot) :\n${post.thread.map((c) => `- ${c.name} : ${truncate(c.content, 200)}`).join('\n')}`
+      ? `Commentaires déjà publiés (n'en reprends ni l'idée, ni la formulation, ni le premier mot) :\n${post.thread.map((c) => `- ${c.name} : ${truncate(c.content, 160)}`).join('\n')}`
       : '',
   ]
     .filter(Boolean)
@@ -165,6 +180,7 @@ Ton angle pour ce commentaire : ${ANGLES[angle]?.text || ANGLES.question.text}
 ${you}
 Écris ton commentaire, à ta longueur habituelle (220 caractères max), avec ta voix à toi.
 Format : {"text":"…"}`,
+    maxTokens: OUT.comment,
   });
   return { text: cleanText(out, 320) };
 }
@@ -179,6 +195,7 @@ ${target.name}${target.isUser ? ' (le membre principal)' : ''} a écrit en répo
 Ton angle pour ta réponse : ${ANGLES[angle]?.text || ANGLES.nuance.text}
 Réponds-lui directement, en tutoyant, à ta longueur habituelle (200 caractères max).
 Format : {"text":"…"}`,
+    maxTokens: OUT.comment,
   });
   return { text: cleanText(out, 300) };
 }
@@ -188,11 +205,11 @@ export async function extractTopics(ctx, text) {
   try {
     const out = await call(ctx, {
       system: 'Tu analyses des messages de réseau social pour en extraire les centres d’intérêt. Réponds uniquement en JSON.',
-      prompt: `Message : « ${truncate(text, 1200)} »
+      prompt: `Message : « ${truncate(text, 800)} »
 Extrais 1 à 4 centres d'intérêt, sous forme de termes courts et génériques en minuscules (ex : "formule 1", "natation", "code", "cuisine", "ia").
 weight entre 0.3 (évoqué en passant) et 1 (sujet principal).
 Format : {"topics":[{"topic":"…","weight":1}]}`,
-      maxTokens: 300,
+      maxTokens: OUT.topics,
     });
     const list = (out.topics || []).filter((t) => t?.topic);
     return list.slice(0, 4).map((t) => ({ topic: String(t.topic).toLowerCase().trim().slice(0, 32), weight: Math.min(1, Math.max(0.2, Number(t.weight) || 0.6)) }));

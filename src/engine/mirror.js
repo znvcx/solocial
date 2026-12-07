@@ -1,7 +1,7 @@
 // L'effet miroir : chaque action de l'utilisateur déclenche une vague de réactions,
 // et nourrit son profil d'intérêts pour que la bulle lui ressemble de plus en plus.
 import { q } from '../db/index.js';
-import { rand, chance } from '../lib/util.js';
+import { rand, chance, jsonParse } from '../lib/util.js';
 import { enqueue } from './jobs.js';
 import * as brain from '../services/brain.js';
 import { extractTopics as quickTopics } from '../llm/demo.js';
@@ -19,7 +19,7 @@ export async function onUserPost(userId, postId) {
   q.run('UPDATE posts SET topics = ? WHERE id = ?', JSON.stringify(names), postId);
   bumpInterests(userId, topics, 1);
 
-  const echo = ctx.user.echo_level;
+  const echo = Math.max(0, ctx.user.echo_level); // le mode hostile (négatif) ne change pas le nombre de likes
 
   // Vague de likes : rapide au début, puis ça s'étire.
   const likers = pickPersonas(userId, { topics: names, n: 3 + Math.round((echo / 100) * 7) });
@@ -77,14 +77,18 @@ export async function onUserComment(userId, commentId) {
   if (responder) enqueue(userId, 'persona_comment', { postId: post.id, personaId: responder, parentId: commentId }, rand(8_000, 35_000));
 
   // Un autre membre rebondit parfois sur ce que tu as dit.
-  const topics = comment.content.length >= 40 ? await brain.extractTopics(ctx, comment.content) : quickTopics(comment.content);
+  // Le dictionnaire local reconnaît déjà le sujet (poids 1) : inutile de payer un appel au modèle.
+  const quick = quickTopics(comment.content);
+  const recognized = quick.some((t) => t.weight >= 1);
+  const useLLM = comment.content.length >= 40 && !recognized;
+  const topics = useLLM ? await brain.extractTopics(ctx, comment.content) : quick;
   const names = topics.map((t) => t.topic);
   if (chance(0.3)) {
     const [other] = pickPersonas(userId, { topics: names, n: 1, exclude: [responder, post.persona_id].filter(Boolean) });
     if (other) enqueue(userId, 'persona_comment', { postId: post.id, personaId: other.id, parentId: commentId }, rand(40_000, 120_000));
   }
 
-  const likers = pickPersonas(userId, { topics: names, n: rand(1, 2 + Math.round(ctx.user.echo_level / 40)) });
+  const likers = pickPersonas(userId, { topics: names, n: rand(1, 2 + Math.round(Math.max(0, ctx.user.echo_level) / 40)) });
   let t = rand(3_000, 10_000);
   for (const p of likers) {
     enqueue(userId, 'persona_like', { commentId, personaId: p.id }, t);
@@ -92,11 +96,11 @@ export async function onUserComment(userId, commentId) {
   }
 
   bumpInterests(userId, topics, 0.5);
-  return ctx.ai.provider !== 'demo' && comment.content.length >= 40;
+  return ctx.ai.provider !== 'demo' && useLLM;
 }
 
 /** Un like de l'utilisateur sur le post d'un persona renforce légèrement ses intérêts. */
 export function onUserLike(userId, post) {
-  const topics = JSON.parse(post.topics || '[]');
+  const topics = jsonParse(post.topics, []);
   if (topics.length) bumpInterests(userId, topics, 0.3);
 }

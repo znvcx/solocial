@@ -3,7 +3,7 @@
 import { q, now } from '../db/index.js';
 import { LLMError } from '../llm/index.js';
 import { markKeyError } from '../services/settings.js';
-import { activeSince } from '../lib/auth.js';
+import { activeSince, purgeSessions } from '../lib/auth.js';
 
 const handlers = new Map();
 const MAX_CONCURRENCY = 3;
@@ -72,6 +72,7 @@ export function recover() {
 }
 
 export function cleanup() {
+  purgeSessions();
   q.run("DELETE FROM jobs WHERE status IN ('done','failed') AND created_at < ?", now(-2 * 24 * 3600_000));
   // Réactions périmées d'un utilisateur absent depuis plus d'une heure : on les abandonne plutôt que
   // de les déverser d'un coup à son retour. Les articles, eux, restent en attente.

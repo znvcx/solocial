@@ -185,8 +185,20 @@ export async function render(view) {
       <p class="lead">Connecté·e en tant que ${esc(u.email)}.</p>
       <div class="actions-row">
         <button class="btn btn-quiet" type="button" data-logout>Se déconnecter</button>
-        <button class="btn btn-danger" type="button" data-delete>Supprimer mon compte</button>
+        <button class="btn btn-danger" type="button" data-delete aria-expanded="false" aria-controls="delete-account">Supprimer mon compte</button>
       </div>
+      <form class="delete-account" id="delete-account" data-delete-form hidden>
+        <p class="lead">Ton compte, ta bulle, tes posts, tes sources et tes clés API seront effacés. C’est définitif.</p>
+        <label class="field">
+          <span>Ton mot de passe, pour confirmer</span>
+          <input class="input" type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <p class="form-error" data-delete-error role="alert"></p>
+        <div class="actions-row">
+          <button class="btn btn-danger" type="submit">Supprimer définitivement</button>
+          <button class="btn btn-ghost" type="button" data-delete-cancel>Annuler</button>
+        </div>
+      </form>
     </section>
 
     <section class="section">
@@ -247,13 +259,33 @@ export async function render(view) {
     await api.post('/auth/logout').catch(() => {});
     signedOut();
   });
-  $('[data-delete]', view).addEventListener('click', async () => {
-    if (!confirm('Supprimer ton compte, ta bulle, tes posts et ta clé API ? C’est définitif.')) return;
+  // Suppression du compte : le mot de passe est redemandé (une session volée ou un ordinateur
+  // laissé ouvert ne suffit pas à tout effacer).
+  const delBtn = $('[data-delete]', view);
+  const delForm = $('[data-delete-form]', view);
+  const delError = $('[data-delete-error]', delForm);
+  const toggleDelete = (open) => {
+    delForm.hidden = !open;
+    delBtn.setAttribute('aria-expanded', String(open));
+    delError.textContent = '';
+    delForm.reset();
+    if (open) delForm.password.focus();
+  };
+  delBtn.addEventListener('click', () => toggleDelete(delForm.hidden));
+  $('[data-delete-cancel]', delForm).addEventListener('click', () => toggleDelete(false));
+  delForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submit = delForm.querySelector('[type=submit]');
+    submit.disabled = true;
+    delError.textContent = '';
     try {
-      await api.del('/settings/account');
+      await api.del('/settings/account', { password: delForm.password.value });
       signedOut();
     } catch (err) {
-      toastError(err);
+      delError.textContent = err.message;
+      delForm.password.select();
+    } finally {
+      submit.disabled = false;
     }
   });
   return null;

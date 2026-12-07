@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { q, now } from '../db/index.js';
-import { encrypt } from '../lib/crypto.js';
+import { encrypt, verifyPassword } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
 import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
@@ -13,7 +13,7 @@ import { activityEstimates } from '../services/verbosity.js';
 import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
 import { idOf, uuidOf } from '../lib/ids.js';
 import { rerollEchoes } from '../services/personas.js';
-import { clearSessionCookie } from '../lib/auth.js';
+import { clearSessionCookie, rateLimit } from '../lib/auth.js';
 
 export const router = Router();
 
@@ -186,6 +186,12 @@ router.post('/ai/rebalance', (req, res) => {
 });
 
 router.delete('/account', (req, res) => {
+  // Mot de passe redemandé : une session volée ne suffit pas à tout effacer. 403 et non 401 :
+  // la session reste valide, seule la confirmation est fausse.
+  rateLimit(`delete:${req.user.id}`, 5);
+  if (!verifyPassword(String(req.body?.password || ''), req.user.password_hash)) {
+    throw new HttpError(403, 'Mot de passe incorrect.');
+  }
   q.run('DELETE FROM users WHERE id = ?', req.user.id); // sessions, posts, clés… suivent par ON DELETE CASCADE
   clearSessionCookie(res);
   res.json({ ok: true });

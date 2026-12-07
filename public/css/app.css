@@ -565,6 +565,8 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .section > p.lead { margin: -8px 0 0; color: var(--ardoise); max-width: 60ch; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .actions-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.delete-account { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1.5px solid var(--accent); border-radius: var(--r-m); max-width: 460px; }
+.delete-account[hidden] { display: none; }
 .note { font-size: var(--t-s); color: var(--ardoise); }
 .note.ok { color: var(--menthe); font-weight: 600; }
 .note.err { color: var(--accent); font-weight: 600; }

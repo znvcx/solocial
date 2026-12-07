@@ -819,15 +819,18 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 
 /* ---------- États vides & bannières ---------- */
 .empty { padding: 56px 32px; text-align: center; display: grid; justify-items: center; gap: 12px; }
-.empty h2 { margin: 0; font-size: var(--t-xl); }
-.empty p { margin: 0; color: var(--ardoise); max-width: 42ch; }
+.empty h2 { margin: 0; font-size: var(--t-xl); font-weight: 750; letter-spacing: -0.01em; text-wrap: balance; }
+/* Un cercle en pointillés, comme les orbites de l'accueil : la bulle attend d'être remplie. */
+.empty::before { content: ''; width: 52px; height: 52px; margin-bottom: 4px; border-radius: 50%; border: 1.5px dashed var(--ardoise-2); background: radial-gradient(circle, var(--papier-2) 0 9px, transparent 10px); }
+.empty p { margin: 0 0 4px; color: var(--ardoise); max-width: 42ch; text-wrap: pretty; }
 .banner { display: flex; gap: 12px; align-items: flex-start; padding: 14px 20px; border-bottom: 1px solid var(--filet); background: color-mix(in srgb, var(--accent) 8%, var(--papier)); font-size: var(--t-s); }
 .banner svg { width: 20px; height: 20px; color: var(--accent); flex: none; margin-top: 1px; }
 .banner p { margin: 0; flex: 1; }
 .banner a { font-weight: 700; text-decoration: underline; }
 .loader { display: flex; justify-content: center; padding: 28px; color: var(--ardoise); }
 .skeleton { display: flex; gap: 14px; padding: 18px 20px; border-bottom: 1px solid var(--filet); }
-.skeleton i { display: block; border-radius: 8px; background: var(--papier-2); }
+.skeleton i { display: block; border-radius: 8px; background: linear-gradient(90deg, var(--papier-2) 30%, color-mix(in srgb, var(--filet) 70%, var(--papier-2)) 50%, var(--papier-2) 70%) 0 0 / 300% 100%; animation: shimmer 1.6s ease-in-out infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 /* ---------- Toasts ---------- */
 .toasts { position: fixed; z-index: 50; left: 50%; bottom: 24px; transform: translateX(-50%); display: grid; gap: 8px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }

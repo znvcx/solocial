@@ -21,6 +21,9 @@ function hash(str) {
   return h >>> 0;
 }
 
+/** Couple fond/encre stable pour une graine : la même palette que les avatars. */
+export const pairOf = (seed) => PAIRS[hash(String(seed)) % PAIRS.length];
+
 export function initials(name = '?') {
   const parts = String(name).replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/);
   const a = parts[0]?.[0] || '?';

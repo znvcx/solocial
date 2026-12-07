@@ -693,6 +693,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .feed-row .icon-btn { opacity: 0.7; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
 .feed-row:hover .icon-btn, .feed-row .icon-btn:focus-visible { opacity: 1; }
 .feed-fav { width: 36px; height: 36px; border-radius: 10px; background: var(--papier-2); display: grid; place-items: center; flex: none; font-weight: 750; color: var(--ardoise); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--encre) 5%, transparent); }
+.feed-fav.is-letter { background: var(--fav-bg); color: var(--fav-fg); box-shadow: none; }
 .feed-fav img { width: 20px; height: 20px; }
 .feed-info { min-width: 0; flex: 1; line-height: 1.35; }
 .feed-info strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

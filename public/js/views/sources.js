@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { state } from '../state.js';
-import { stageHead, skeletons } from '../components.js';
+import { stageHead, skeletons, feedFav } from '../components.js';
 import { esc, icon, timeAgo, toast, toastError, $ } from '../ui.js';
 
 const host = (u) => {
@@ -14,7 +14,7 @@ const host = (u) => {
 function row(f) {
   const site = f.siteUrl || f.url;
   return `<div class="feed-row${f.active ? '' : ' paused'}" data-feed-id="${f.id}">
-    <span class="feed-fav" aria-hidden="true">${esc((f.title || host(site)).trim().charAt(0).toUpperCase())}</span>
+    ${feedFav(f.title || host(site), host(site))}
     <div class="feed-info">
       <strong>${esc(f.title || host(f.url))}</strong>
       <span class="meta">

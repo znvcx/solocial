@@ -2,7 +2,7 @@
 // Le même composant sert à la page « Découvrir » et à l'étape 2 de l'onboarding.
 import { api } from '../api.js';
 import { state } from '../state.js';
-import { stageHead } from '../components.js';
+import { stageHead, feedFav } from '../components.js';
 import { esc, icon, timeAgo, nf, toastError, $, $$ } from '../ui.js';
 
 const host = (u) => {
@@ -55,9 +55,8 @@ export async function mountDiscover(root, { onChange } = {}) {
       f.subscribers ? `<span>${nf(f.subscribers)} lecteurs sur Feedly</span>` : '',
       f.updatedAt ? `<span>mis à jour il y a ${timeAgo(new Date(f.updatedAt).toISOString().replace('T', ' ').slice(0, 19)).replace("à l'instant", 'un instant')}</span>` : '',
     ].join('');
-    const initial = esc((f.title || host(f.url)).trim().charAt(0).toUpperCase());
     return `<div class="disc-row" data-url="${esc(f.url)}" data-cat="${esc(f.category || group || 'Divers')}" data-title="${esc(f.title)}">
-      <span class="feed-fav" aria-hidden="true">${f.icon ? `<img src="${esc(f.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : initial}</span>
+      ${feedFav(f.title || host(f.url), host(f.site || f.url), f.icon)}
       <div class="disc-info">
         <strong>${esc(f.title)}</strong>
         ${f.description ? `<p>${esc(f.description)}</p>` : ''}

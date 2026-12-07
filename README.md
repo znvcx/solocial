@@ -30,7 +30,7 @@ npm start
 
 Ouvre <http://127.0.0.1:3000>, crée un compte, choisis **Mode démo** (ou colle ta clé), sélectionne quelques sources : les premiers posts arrivent en moins d'une minute.
 
-`npm run dev` relance le serveur à chaque modification de fichier.
+`npm run dev` relance le serveur à chaque modification de fichier. `npm test` lance les tests (base temporaire, mode démo, aucune clé API nécessaire).
 
 Au premier démarrage, un secret de chiffrement est généré dans `data/.secret` et la base dans `data/solocial.db`. Pour configurer autre chose, copie `.env.example` en `.env`.
 

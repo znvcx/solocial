@@ -1,0 +1,146 @@
+// Parcours de bout en bout sur une base neuve : le serveur tourne dans un processus à part, en mode démo.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = path.resolve(import.meta.dirname, '..');
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-test-'));
+const port = 3900 + Math.floor(Math.random() * 90);
+const base = `http://127.0.0.1:${port}/api`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+let server;
+let logs = '';
+
+function client() {
+  let cookie = '';
+  return async (method, p, body, headers = {}) => {
+    const res = await fetch(base + p, {
+      method,
+      headers: { 'content-type': 'application/json', 'x-solocial': '1', cookie, ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    return { status: res.status, headers: res.headers, data: await res.json().catch(() => null) };
+  };
+}
+
+async function signUp(call, name = `u${Math.random().toString(36).slice(2, 10)}`) {
+  const r = await call('POST', '/auth/register', { email: `${name}@example.com`, username: name, name: 'Test', password: 'motdepasse1' });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  return name;
+}
+
+/** Toutes les clés "id" ou "...Id" d'une réponse doivent être des UUID (aucune clé interne). */
+function internalIds(value, where = '') {
+  const found = [];
+  const walk = (v, p) => {
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${p}[${i}]`));
+    else if (v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) {
+        if ((k === 'id' || /Id$/.test(k)) && x !== null && !UUID.test(String(x))) found.push(`${p}.${k}=${x}`);
+        walk(x, `${p}.${k}`);
+      }
+  };
+  walk(value, where);
+  return found;
+}
+
+before(async () => {
+  server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], {
+    cwd: root,
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, APP_SECRET: 'test-secret', ALLOW_PRIVATE_URLS: 'false' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout.on('data', (d) => (logs += d));
+  server.stderr.on('data', (d) => (logs += d));
+  for (let i = 0; i < 50; i++) {
+    try {
+      if ((await fetch(`${base}/about`)).ok) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`Le serveur n'a pas démarré :\n${logs}`);
+});
+
+after(async () => {
+  if (server && server.exitCode === null) {
+    const exited = new Promise((r) => server.once('exit', r));
+    server.kill();
+    await exited;
+  }
+  // Windows libère le fichier de base avec un léger retard.
+  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test('en-têtes de sécurité et API non mise en cache', async () => {
+  const r = await client()('GET', '/about');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.match(r.headers.get('content-security-policy'), /object-src 'none'/);
+  assert.equal(r.headers.get('x-frame-options'), 'DENY');
+});
+
+test('les requêtes qui modifient exigent l’en-tête anti-CSRF', async () => {
+  const r = await client()('POST', '/auth/login', { login: 'x', password: 'y' }, { 'x-solocial': '' });
+  assert.equal(r.status, 403);
+});
+
+test('connexion : bon et mauvais mot de passe, cookie malformé', async () => {
+  const call = client();
+  const name = await signUp(call);
+  assert.equal((await call('POST', '/auth/login', { login: name, password: 'mauvais!!' })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { login: 'inconnu_zz', password: 'mauvais!!' })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 200);
+  assert.equal((await client()('GET', '/auth/me', undefined, { cookie: 'solocial_sid=%E0%A4%A' })).status, 401);
+});
+
+test('URL vers le réseau interne refusées', async () => {
+  const call = client();
+  await signUp(call);
+  for (const url of ['http://127.0.0.1/', 'http://[::1]/', 'http://[::ffff:7f00:1]/', 'http://169.254.169.254/latest/meta-data/', 'file:///etc/passwd']) {
+    const r = await call('GET', `/feeds/preview?url=${encodeURIComponent(url)}`);
+    assert.equal(r.status, 400, `${url} → ${r.status}`);
+  }
+  const k = await call('POST', '/settings/ai/keys', { provider: 'openai_compatible', model: 'm', baseUrl: 'http://127.0.0.1:11434/v1' });
+  assert.equal(k.status, 400);
+});
+
+test('parcours démo : casting, post, réactions, aucune clé interne exposée', async () => {
+  const call = client();
+  await signUp(call);
+  assert.equal((await call('POST', '/settings/ai/keys', { provider: 'demo' })).status, 201);
+  const post = await call('POST', '/posts', { content: 'Quarante longueurs de crawl à la piscine ce matin !' });
+  assert.equal(post.status, 201);
+
+  // Le moteur démo crée le casting puis réagit au post (likes, commentaires) en quelques secondes.
+  let personas = [];
+  for (let i = 0; i < 40 && personas.length < 10; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    personas = (await call('GET', '/personas')).data.personas;
+  }
+  assert.ok(personas.length >= 10, `casting incomplet (${personas.length})`);
+
+  const responses = {};
+  for (const p of ['/auth/me', '/personas', '/posts', '/notifications', '/settings/ai/usage', '/feeds', `/personas/${personas[0].handle}`, `/posts/${post.data.post.id}`]) {
+    const r = await call('GET', p);
+    assert.equal(r.status, 200, p);
+    responses[p] = r.data;
+  }
+  assert.deepEqual(internalIds(responses), []);
+});
+
+test('suppression du compte : mot de passe exigé', async () => {
+  const call = client();
+  const name = await signUp(call);
+  assert.equal((await call('DELETE', '/settings/account')).status, 403);
+  assert.equal((await call('DELETE', '/settings/account', { password: 'mauvais!!' })).status, 403);
+  const ok = await call('DELETE', '/settings/account', { password: 'motdepasse1' });
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get('set-cookie') || '', /solocial_sid=;/);
+  assert.equal((await call('GET', '/auth/me')).status, 401);
+  assert.equal((await client()('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 401);
+});

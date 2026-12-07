@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { q, now } from '../db/index.js';
 import { HttpError } from '../lib/util.js';
-import { resolveFeed, fetchFeed, previewFeed, assertPublicUrl } from '../services/rss.js';
+import { resolveFeed, fetchFeed, previewFeed } from '../services/rss.js';
+import { assertPublicUrl } from '../lib/net.js';
 import { hasAI } from '../services/settings.js';
 import { catalog, search, parseOpml } from '../services/discover.js';
 import { enqueue } from '../engine/jobs.js';

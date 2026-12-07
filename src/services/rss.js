@@ -1,17 +1,13 @@
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import Parser from 'rss-parser';
 import { q, now, tx } from '../db/index.js';
 import { config } from '../config.js';
 import { HttpError, stripHtml, truncate, rand } from '../lib/util.js';
+import { assertPublicUrl, safeGet } from '../lib/net.js';
 import { enqueue } from '../engine/jobs.js';
 
-const UA = 'Mozilla/5.0 (compatible; Solocial/0.4; lecteur RSS personnel)';
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*';
-const MAX_BYTES = 5 * 1024 * 1024; // un flux ou une page plus lourds sont refusés (mémoire du serveur)
-const MAX_REDIRECTS = 5;
 
-// Le téléchargement est fait par safeFetch (chaque redirection est vérifiée) ; rss-parser ne fait qu'analyser.
+// Le téléchargement est fait par safeGet (lib/net.js : SSRF, redirections, taille) ; rss-parser ne fait qu'analyser.
 const parser = new Parser({
   customFields: {
     item: [
@@ -22,86 +18,7 @@ const parser = new Parser({
   },
 });
 
-// --- Protection SSRF : pas d'URL vers le réseau interne du serveur -------------------
-const blocked = new net.BlockList();
-for (const [addr, prefix] of [
-  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
-  ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 4], ['240.0.0.0', 4],
-]) blocked.addSubnet(addr, prefix, 'ipv4');
-for (const [addr, prefix] of [
-  // Les IPv4 encapsulées (::ffff:7f00:1 = 127.0.0.1) sont vérifiées d'office par BlockList contre les règles IPv4.
-  ['::', 127], // :: et ::1
-  ['64:ff9b::', 96], // NAT64
-  ['2002::', 16], // 6to4
-  ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
-]) blocked.addSubnet(addr, prefix, 'ipv6');
-
-function isPrivateIp(ip) {
-  if (net.isIPv4(ip)) return blocked.check(ip, 'ipv4');
-  if (net.isIPv6(ip)) return blocked.check(ip, 'ipv6');
-  return true;
-}
-
-export async function assertPublicUrl(raw) {
-  let url;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new HttpError(400, "Cette adresse n'est pas une URL valide.");
-  }
-  if (!['http:', 'https:'].includes(url.protocol)) throw new HttpError(400, 'Seules les adresses http et https sont acceptées.');
-  if (config.allowPrivateUrls) return url;
-  let addrs;
-  try {
-    addrs = await dns.lookup(url.hostname, { all: true });
-  } catch {
-    throw new HttpError(400, `Le domaine ${url.hostname} est introuvable.`);
-  }
-  if (addrs.some((a) => isPrivateIp(a.address))) throw new HttpError(400, 'Les adresses du réseau local ne sont pas autorisées sur ce serveur.');
-  return url;
-}
-
-async function readCapped(res, max) {
-  if (Number(res.headers.get('content-length')) > max) {
-    await res.body?.cancel();
-    throw new Error('réponse trop volumineuse');
-  }
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of res.body ?? []) {
-    size += chunk.length;
-    if (size > max) throw new Error('réponse trop volumineuse');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-/**
- * GET protégé : chaque redirection est revérifiée (une URL publique ne peut pas rebondir vers
- * le réseau interne) et la réponse est plafonnée en taille.
- */
-async function safeFetch(raw, { accept = FEED_ACCEPT, timeout = 15_000 } = {}) {
-  const signal = AbortSignal.timeout(timeout);
-  let url = String(raw);
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await assertPublicUrl(url);
-    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: accept }, redirect: 'manual', signal });
-    const location = res.headers.get('location');
-    if (res.status >= 300 && res.status < 400 && location) {
-      await res.body?.cancel();
-      url = new URL(location, url).toString();
-      continue;
-    }
-    if (!res.ok) {
-      await res.body?.cancel();
-      throw new Error(`Status code ${res.status}`);
-    }
-    return readCapped(res, MAX_BYTES);
-  }
-  throw new Error('trop de redirections');
-}
-
-const parseFeedUrl = async (url) => parser.parseString(await safeFetch(url));
+const parseFeedUrl = async (url) => parser.parseString(await safeGet(url, { accept: FEED_ACCEPT }));
 
 // --- Lecture ---------------------------------------------------------------------------
 function imageOf(item) {
@@ -114,7 +31,7 @@ function imageOf(item) {
 }
 
 async function discover(url) {
-  const html = await safeFetch(url, { accept: 'text/html,application/xhtml+xml', timeout: 12_000 });
+  const html = await safeGet(url, { accept: 'text/html,application/xhtml+xml', timeout: 12_000 });
   const tag = html.match(/<link[^>]+type=["']application\/(?:rss|atom)\+xml["'][^>]*>/i)?.[0];
   const href = tag?.match(/href=["']([^"']+)["']/i)?.[1];
   return href ? new URL(href, url).toString() : null;

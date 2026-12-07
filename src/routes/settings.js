@@ -4,7 +4,7 @@ import { encrypt, verifyPassword } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
 import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
-import { assertPublicUrl } from '../services/rss.js';
+import { assertPublicUrl } from '../lib/net.js';
 import { enqueue, pendingCount } from '../engine/jobs.js';
 import * as brain from '../services/brain.js';
 import { mePayload } from './auth.js';

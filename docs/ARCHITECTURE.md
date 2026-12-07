@@ -25,6 +25,7 @@ solocial/
 │   ├── lib/
 │   │   ├── auth.js            # Sessions, protection CSRF, limiteur de tentatives
 │   │   ├── crypto.js          # AES-256-GCM (clés API), scrypt (mots de passe)
+│   │   ├── net.js             # Requêtes sortantes sûres : SSRF, redirections, taille
 │   │   ├── events.js          # Bus SSE par utilisateur
 │   │   └── util.js
 │   ├── llm/
@@ -37,7 +38,7 @@ solocial/
 │   │   ├── traits.js          # Caractères, registres, angles de commentaire (diversité imposée par le code)
 │   │   ├── discover.js        # Annuaire intégré, recherche Feedly, lecture OPML
 │   │   ├── personas.js        # Casting, choix du persona le plus pertinent, persona miroir
-│   │   ├── rss.js             # Lecture des flux, découverte, protection SSRF
+│   │   ├── rss.js             # Lecture des flux, découverte
 │   │   ├── posts.js           # Sérialisation des posts et commentaires
 │   │   ├── notifications.js
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
@@ -107,7 +108,7 @@ Le code impose la variété au lieu de la demander au modèle. `traits.makeSlots
 
 - Un job échoué est retenté 3 fois avec un délai croissant. Un moteur qui refuse la clé passe en erreur et ses membres empruntent un autre moteur valide. Si plus aucun moteur ne fonctionne, les jobs LLM sont suspendus et repartent dès qu'un moteur est corrigé.
 - La dernière erreur du fournisseur est affichée dans l'interface (bannière et toast) avec la marche à suivre.
-- Les URL de flux et de serveurs compatibles sont vérifiées pour ne pas viser le réseau interne du serveur (SSRF), sauf si `ALLOW_PRIVATE_URLS=true`. Les flux sont téléchargés par `safeFetch` (rss.js) : chaque redirection est revérifiée et la réponse est plafonnée à 5 Mo ; les appels à un serveur compatible OpenAI ne suivent aucune redirection.
+- Les URL de flux et de serveurs compatibles sont vérifiées pour ne pas viser le réseau interne du serveur (SSRF), sauf si `ALLOW_PRIVATE_URLS=true`. Les flux et pages sont téléchargés par `safeGet` (lib/net.js) : chaque redirection est revérifiée, l'adresse est recontrôlée au moment de la connexion (pas de rebinding DNS) et la réponse décompressée est plafonnée à 5 Mo ; les appels à un serveur compatible OpenAI ne suivent aucune redirection.
 - Connexion : temps de réponse identique pour un identifiant inconnu (haché factice), limite par IP et par compte visé. Les sessions expirées sont purgées par le nettoyage horaire.
 - Coûts IA : chaque tâche a son plafond de jetons en sortie (`OUT` dans brain.js) et la réflexion des modèles est coupée ou réduite au minimum quand le fournisseur le permet (providers/openai.js, providers/gemini.js).
 - Les requêtes qui modifient des données exigent un en-tête personnalisé : un formulaire tiers ne peut pas les forger (CSRF).

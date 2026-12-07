@@ -84,6 +84,8 @@ export function recover() {
 
 export function cleanup() {
   purgeSessions();
+  // L'interface n'affiche que les 80 dernières notifications : les vieilles déjà lues ne servent plus.
+  q.run('DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?', now(-60 * 24 * 3600_000));
   q.run("DELETE FROM jobs WHERE status IN ('done','failed') AND created_at < ?", now(-2 * 24 * 3600_000));
   // Réactions périmées d'un utilisateur absent depuis plus d'une heure : on les abandonne plutôt que
   // de les déverser d'un coup à son retour. Les articles, eux, restent en attente.

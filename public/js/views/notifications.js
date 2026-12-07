@@ -43,9 +43,8 @@ function item(n) {
     <span class="notif-icon ${CLASS[n.type]}">${ICONS[n.type]}</span>
     <span class="notif-body">
       <span class="notif-faces">${n.people.slice(0, 6).map((p) => avatar(p, 30)).join('')}</span>
-      <p>${text}</p>
+      <p>${text} <time datetime="${esc(n.createdAt)}" data-time>${timeAgo(n.createdAt)}</time></p>
       ${excerpt ? `<p class="excerpt">${esc(excerpt)}</p>` : ''}
-      <time>${timeAgo(n.createdAt)}</time>
     </span>
   </a>`;
 }

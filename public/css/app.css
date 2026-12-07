@@ -471,21 +471,22 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
   border-radius: var(--r-m);
   overflow: hidden;
   background: var(--papier);
-  transition: border-color 0.15s;
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
-.article:hover { border-color: var(--ardoise-2); }
+.article:hover { border-color: color-mix(in srgb, var(--ardoise-2) 70%, var(--filet)); box-shadow: 0 6px 20px -14px color-mix(in srgb, var(--encre) 40%, transparent); }
 .article.no-img { grid-template-columns: 1fr; }
 .article-txt { padding: 12px 14px; min-width: 0; display: grid; gap: 3px; align-content: start; }
 .article-src { color: var(--ardoise); font-size: var(--t-xs); display: flex; gap: 6px; align-items: center; }
 .article-src svg { width: 13px; height: 13px; }
 .article strong { font-size: var(--t-m); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .article p { margin: 0; color: var(--ardoise); font-size: var(--t-s); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.article img { width: 100%; height: 100%; object-fit: cover; background: var(--papier-2); }
+.article img { width: 100%; height: 100%; object-fit: cover; background: var(--papier-2); transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.article:hover img { transform: scale(1.04); }
 .is-detail .article { grid-template-columns: 1fr; }
 .is-detail .article img { order: -1; height: auto; max-height: 320px; aspect-ratio: 16 / 9; }
 .is-detail .article p { -webkit-line-clamp: 4; }
 
-.post-actions { display: flex; gap: 22px; margin: 8px 0 0 -8px; }
+.post-actions { display: flex; gap: 18px; margin: 6px 0 0 -8px; }
 .act {
   display: inline-flex;
   align-items: center;
@@ -502,6 +503,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .act:hover { color: var(--encre); background: var(--papier-2); }
 .act.like:hover, .act.like[aria-pressed='true'] { color: var(--accent); }
 .act.like:hover { background: var(--accent-voile); }
+.act-comment:hover { color: var(--lien); background: color-mix(in srgb, var(--lien) 10%, var(--papier)); }
 .act.like[aria-pressed='true'] svg { fill: currentColor; }
 .act.pop svg { animation: pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.6); }
 .count.tick { animation: tick 0.5s ease-out; }
@@ -559,8 +561,9 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 
 /* ---------- Notifications ---------- */
-.notif { display: flex; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--filet); }
-.notif.unread { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%); }
+.notif { position: relative; display: flex; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--filet); }
+.notif.unread { background: color-mix(in srgb, var(--accent) 4%, var(--papier)); }
+.notif.unread::after { content: ''; position: absolute; top: 20px; right: 20px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .notif-icon { width: 32px; flex: none; display: flex; justify-content: center; padding-top: 4px; }
 .notif-icon svg { width: 24px; height: 24px; }
 .notif-icon.n-like svg { color: var(--accent); fill: currentColor; }
@@ -568,10 +571,13 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .notif-icon.n-follow svg { color: var(--menthe); }
 .notif-body { min-width: 0; flex: 1; }
 .notif-faces { display: flex; margin-bottom: 6px; }
-.notif-faces .avatar { width: 30px; height: 30px; border: 2px solid var(--papier); margin-right: -8px; }
+.notif-faces .avatar { width: 32px; height: 32px; box-shadow: 0 0 0 2px var(--papier); margin-right: -6px; }
 .notif-body p { margin: 0; }
 .notif-body .excerpt { color: var(--ardoise); margin-top: 2px; font-size: var(--t-s); }
-.notif-body time { color: var(--ardoise); font-size: var(--t-xs); }
+.notif-body time { color: var(--ardoise); font-size: var(--t-xs); white-space: nowrap; margin-left: 4px; }
+.notif-body .excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 60ch; }
+.notif { transition: background-color 0.15s; }
+.notif:hover { background: color-mix(in srgb, var(--papier-2) 60%, var(--papier)); }
 
 /* ---------- Pages de réglages / sources ---------- */
 .section { padding: 22px 20px; border-bottom: 1px solid var(--filet); display: grid; gap: 16px; }
@@ -681,15 +687,18 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 
 .feed-group { padding: 6px 0 10px; border-bottom: 1px solid var(--filet); }
 .feed-group h3 { margin: 0; padding: 14px 20px 4px; font-size: var(--t-s); color: var(--ardoise); font-weight: 650; }
-.feed-row { display: flex; align-items: center; gap: 14px; padding: 10px 20px; }
-.feed-fav { width: 36px; height: 36px; border-radius: 10px; background: var(--papier-2); display: grid; place-items: center; flex: none; font-weight: 750; color: var(--ardoise); }
+.feed-row { display: flex; align-items: center; gap: 14px; padding: 10px 20px; transition: background-color 0.15s; }
+.feed-row:hover { background: color-mix(in srgb, var(--papier-2) 60%, var(--papier)); }
+.feed-row .icon-btn { opacity: 0.7; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
+.feed-row:hover .icon-btn, .feed-row .icon-btn:focus-visible { opacity: 1; }
+.feed-fav { width: 36px; height: 36px; border-radius: 10px; background: var(--papier-2); display: grid; place-items: center; flex: none; font-weight: 750; color: var(--ardoise); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--encre) 5%, transparent); }
 .feed-fav img { width: 20px; height: 20px; }
 .feed-info { min-width: 0; flex: 1; line-height: 1.35; }
 .feed-info strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .feed-info .meta { color: var(--ardoise); font-size: var(--t-xs); display: flex; gap: 10px; flex-wrap: wrap; }
 .feed-info .meta .err { color: var(--accent); }
 .feed-row.paused .feed-info { opacity: 0.5; }
-.icon-btn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--ardoise); flex: none; }
+.icon-btn { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--ardoise); flex: none; transition: background-color 0.15s, color 0.15s; }
 .icon-btn:hover { background: var(--papier-2); color: var(--encre); }
 .icon-btn svg { width: 18px; height: 18px; }
 .icon-btn.spin svg { animation: spin 0.9s linear infinite; }

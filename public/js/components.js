@@ -41,7 +41,7 @@ export function postCard(p, { detail = false } = {}) {
       ${detail ? '' : '<div class="typing" data-typing hidden></div>'}
       <footer class="post-actions">
         <button class="act like" type="button" data-action="like-post" aria-pressed="${p.liked}" aria-label="J'aime">${icon.heart}<span class="count" data-like-count>${count(p.likeCount)}</span></button>
-        <a class="act" href="#/post/${p.id}" data-stop aria-label="Commentaires">${icon.chat}<span class="count" data-comment-count>${count(p.commentCount)}</span></a>
+        <a class="act act-comment" href="#/post/${p.id}" data-stop aria-label="Commentaires">${icon.chat}<span class="count" data-comment-count>${count(p.commentCount)}</span></a>
         ${mine ? `<button class="act delete" type="button" data-action="delete-post" aria-label="Supprimer ce post">${icon.trash}</button>` : ''}
       </footer>
     </div>

@@ -4,6 +4,8 @@ import { avatar } from '../avatar.js';
 import { postCard, commentItem, stageHead, typingHtml, skeletons } from '../components.js';
 import { esc, toastError, autosize, $ } from '../ui.js';
 
+const countLabel = (n) => (n ? `${n} commentaire${n > 1 ? 's' : ''}` : '');
+
 export async function render(view, id) {
   view.innerHTML = `${stageHead('Post', { back: true })}${skeletons(2)}`;
   const { post, comments } = await api.get(`/posts/${id}`);
@@ -15,7 +17,7 @@ export async function render(view, id) {
   };
 
   view.innerHTML = `
-    ${stageHead('Post', { back: true, sub: post.commentCount ? `${post.commentCount} commentaire${post.commentCount > 1 ? 's' : ''}` : '' })}
+    ${stageHead('Post', { back: true, sub: `<span data-ccount>${countLabel(post.commentCount)}</span>` })}
     ${postCard(post, { detail: true })}
     <div class="comment-form">
       ${avatar(state.me.user, 36, { halo: true })}
@@ -44,6 +46,8 @@ export async function render(view, id) {
     if (fresh) $(`[data-comment-id="${c.id}"]`, list)?.classList.add('fresh');
   }
   comments.forEach((c) => place(c));
+  // Le compte de l'en-tête suit les commentaires qui arrivent en direct.
+  const setCount = (n) => ($('[data-ccount]', view).textContent = countLabel(n));
   if (!comments.length) list.innerHTML = '<p class="note" data-none style="padding:18px 20px">Pas encore de commentaire. Les membres arrivent souvent vite.</p>';
 
   // Formulaire et réponses
@@ -82,6 +86,7 @@ export async function render(view, id) {
       byId.set(comment.id, comment);
       place(comment, true);
       $(`[data-post-id="${post.id}"] [data-comment-count]`, view).textContent = commentCount;
+      setCount(commentCount);
       ta.value = '';
       ta.dispatchEvent(new Event('input'));
       setReply(null);
@@ -107,6 +112,7 @@ export async function render(view, id) {
       $('[data-none]', list)?.remove();
       byId.set(data.comment.id, data.comment);
       place(data.comment, true);
+      if (data.commentCount) setCount(data.commentCount);
     }
   });
 

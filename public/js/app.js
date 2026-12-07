@@ -1,0 +1,343 @@
+import { api } from './api.js';
+import { state, go, dispatchLive } from './state.js';
+import { avatar } from './avatar.js';
+import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ } from './ui.js';
+import { typingHtml, isMe } from './components.js';
+import * as authView from './views/auth.js';
+import * as onboardingView from './views/onboarding.js';
+import * as feedView from './views/feed.js';
+import * as postView from './views/post.js';
+import * as profileView from './views/profile.js';
+import * as notificationsView from './views/notifications.js';
+import * as sourcesView from './views/sources.js';
+import * as settingsView from './views/settings.js';
+
+const app = document.getElementById('app');
+let cleanup = null;
+let stream = null;
+
+// ---------------------------------------------------------------- routes
+const routes = [
+  [/^#?\/?$/, feedView, 'fil'],
+  [/^#\/post\/(\d+)$/, postView, 'fil'],
+  [/^#\/moi$/, profileView, 'moi'],
+  [/^#\/@([\w]+)$/, profileView, ''],
+  [/^#\/notifications$/, notificationsView, 'notifications'],
+  [/^#\/sources$/, sourcesView, 'sources'],
+  [/^#\/reglages$/, settingsView, 'reglages'],
+];
+
+async function route() {
+  cleanup?.();
+  cleanup = null;
+  const hash = location.hash || '#/';
+
+  if (!state.me) {
+    app.innerHTML = '';
+    cleanup = authView.render(app);
+    return;
+  }
+  if (hash.startsWith('#/bienvenue') || !state.me.ai) {
+    if (!hash.startsWith('#/bienvenue')) return go('#/bienvenue/1');
+    app.innerHTML = '';
+    cleanup = await onboardingView.render(app, Number(hash.split('/')[2]) || 1);
+    return;
+  }
+
+  ensureShell();
+  const match = routes.find(([re]) => re.test(hash));
+  if (!match) return go('#/');
+  const [re, view, nav] = match;
+  const params = hash.match(re).slice(1);
+  $$('.nav a').forEach((a) => (a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  const view$ = $('#view');
+  view$.innerHTML = '';
+  window.scrollTo(0, 0);
+  try {
+    cleanup = (await view.render(view$, ...params)) || null;
+  } catch (err) {
+    view$.innerHTML = `<div class="empty"><h2>Cette page ne s'est pas chargée</h2><p>${esc(err.message)}</p><a class="btn btn-quiet" href="#/">Revenir au fil</a></div>`;
+  }
+}
+
+// ---------------------------------------------------------------- shell
+function ensureShell() {
+  if ($('.shell')) return;
+  const u = state.me.user;
+  app.innerHTML = `
+    <div class="topbar">${wordmark('a', '')}</div>
+    <div class="shell">
+      <nav class="rail" aria-label="Navigation principale">
+        <a href="#/" aria-label="Solocial, accueil">${wordmark()}</a>
+        <div class="nav">
+          <a href="#/" data-nav="fil">${icon.home}<span class="label">Fil</span></a>
+          <a href="#/notifications" data-nav="notifications">${icon.bell}<span class="label">Notifications</span><span class="badge" data-badge hidden></span></a>
+          <a href="#/sources" data-nav="sources">${icon.rss}<span class="label">Sources</span></a>
+          <a href="#/moi" data-nav="moi">${icon.user}<span class="label">Profil</span></a>
+          <a href="#/reglages" data-nav="reglages">${icon.cog}<span class="label">Réglages</span></a>
+        </div>
+        <a class="rail-me" href="#/moi" data-me>
+          ${avatar(u, 40, { halo: true })}
+          <span class="who"><strong>${esc(u.name)}</strong><span>@${esc(u.handle)}</span></span>
+        </a>
+      </nav>
+      <main class="stage" id="view" tabindex="-1"></main>
+      <aside class="aside" aria-label="Ta bulle">
+        <section>
+          <h2>Ta bulle</h2>
+          <div class="bubble-cloud" data-cloud></div>
+          <p class="aside-hint" data-cloud-hint></p>
+        </section>
+        <section>
+          <h2>Actifs en ce moment</h2>
+          <div class="online" data-online></div>
+        </section>
+        <section>
+          <button class="btn btn-quiet btn-block" type="button" data-action="nudge">${icon.spark}Réveiller la bulle</button>
+          <p class="aside-hint" style="margin-top:8px">Lance tout de suite une vague de posts et de commentaires.</p>
+        </section>
+      </aside>
+    </div>`;
+  setBadge(state.me.counts.unread);
+  renderCloud(state.me.interests);
+  refreshPersonas();
+}
+
+function setBadge(n) {
+  const b = $('[data-badge]');
+  if (!b) return;
+  b.hidden = !n;
+  b.textContent = n > 99 ? '99+' : n;
+}
+
+function renderCloud(interests = [], grew = null) {
+  const el = $('[data-cloud]');
+  if (!el) return;
+  const hint = $('[data-cloud-hint]');
+  if (!interests.length) {
+    el.innerHTML = '';
+    hint.textContent = 'Publie ton premier post : les sujets qui te passionnent apparaîtront ici, et les membres s’y accorderont.';
+    return;
+  }
+  hint.textContent = 'Elle grandit avec ce que tu publies et ce que tu aimes.';
+  const max = Math.max(...interests.map((i) => i.weight));
+  el.innerHTML = interests
+    .map((i, idx) => {
+      const s = (0.78 + 0.62 * (i.weight / max)).toFixed(2);
+      return `<span class="bubble${idx < 3 ? ' top' : ''}${grew?.includes(i.topic) ? ' grew' : ''}" style="--s:${s}" title="Poids ${i.weight.toFixed(1)}">${esc(i.topic)}</span>`;
+    })
+    .join('');
+  if (grew) setTimeout(() => $$('.bubble.grew').forEach((b) => b.classList.remove('grew')), 700);
+}
+
+export async function refreshPersonas() {
+  try {
+    const { personas } = await api.get('/personas');
+    state.personas = personas;
+    const el = $('[data-online]');
+    if (!el) return;
+    if (!personas.length) {
+      el.innerHTML = '<p class="aside-hint">Les membres de ta bulle arrivent…</p>';
+      return;
+    }
+    el.innerHTML = personas
+      .slice(0, 6)
+      .map((p) => {
+        const recent = Date.now() - parseTime(p.lastActiveAt).getTime() < 20 * 60_000;
+        const ago = timeAgo(p.lastActiveAt);
+        const line = recent ? (ago === "à l'instant" ? "actif à l'instant" : `actif il y a ${ago}`) : esc(p.bio);
+        return `<a href="#/@${esc(p.handle)}">${avatar(p, 36)}<span class="who"><strong>${esc(p.name)}</strong><span>${line}</span></span>${recent ? '<span class="dot-live" aria-label="actif"></span>' : ''}</a>`;
+      })
+      .join('');
+  } catch {}
+}
+
+// ---------------------------------------------------------------- temps réel
+let likeToastAt = 0;
+let personasRefreshTimer = null;
+const typingTimers = new Map();
+
+function showTyping(postId, persona) {
+  $$(`[data-post-id="${postId}"] [data-typing]`).forEach((el) => {
+    el.innerHTML = typingHtml(persona);
+    el.hidden = false;
+  });
+  clearTimeout(typingTimers.get(postId));
+  typingTimers.set(postId, setTimeout(() => hideTyping(postId), 60_000));
+}
+function hideTyping(postId) {
+  $$(`[data-post-id="${postId}"] [data-typing]`).forEach((el) => (el.hidden = true));
+}
+
+function bump(el, value) {
+  if (!el) return;
+  el.textContent = value ? nf(value) : '';
+  el.classList.remove('tick');
+  void el.offsetWidth;
+  el.classList.add('tick');
+}
+
+function connectStream() {
+  stream?.close();
+  stream = new EventSource('/api/stream');
+  const on = (type, fn) =>
+    stream.addEventListener(type, (e) => {
+      const data = JSON.parse(e.data);
+      fn?.(data);
+      dispatchLive(type, data);
+    });
+
+  on('like', (d) => {
+    const sel = d.commentId ? `[data-comment-id="${d.commentId}"] [data-like-count]` : `[data-post-id="${d.postId}"] .post-actions [data-like-count]`;
+    $$(sel).forEach((el) => bump(el, d.likeCount));
+  });
+  on('typing', (d) => showTyping(d.postId, d.persona));
+  on('comment:new', (d) => {
+    hideTyping(d.postId);
+    $$(`[data-post-id="${d.postId}"] [data-comment-count]`).forEach((el) => bump(el, d.commentCount));
+    clearTimeout(personasRefreshTimer);
+    personasRefreshTimer = setTimeout(refreshPersonas, 1500);
+  });
+  on('notification', ({ notification: n, unread }) => {
+    setBadge(location.hash === '#/notifications' ? 0 : unread);
+    const who = n.persona ? `<b>${esc(n.persona.name)}</b>` : 'Quelqu’un';
+    if (n.type === 'comment') toast(`${who} a commenté ton post`, { author: n.persona });
+    else if (n.type === 'reply') toast(`${who} t’a répondu`, { author: n.persona });
+    else if (n.type === 'follow') toast(`${who} s’est abonné·e à toi`, { author: n.persona });
+    else if (n.type === 'like' && Date.now() - likeToastAt > 12_000) {
+      likeToastAt = Date.now();
+      toast(`${who} a aimé ton post`, { author: n.persona, timeout: 3000 });
+    }
+  });
+  on('interests', ({ interests }) => {
+    const before = new Map((state.me.interests || []).map((i) => [i.topic, i.weight]));
+    const grew = interests.filter((i) => (before.get(i.topic) || 0) < i.weight).map((i) => i.topic);
+    state.me.interests = interests;
+    renderCloud(interests, grew);
+  });
+  on('persona:new', (p) => {
+    state.personas = [p, ...state.personas.filter((x) => x.id !== p.id)];
+    refreshPersonas();
+  });
+  on('me', (d) => {
+    if (d.followerCount !== undefined) state.me.user.followerCount = d.followerCount;
+  });
+  on('ai:error', ({ message }) => {
+    if (state.me.ai?.lastError !== message) toast(esc(message), { error: true, timeout: 7000 });
+    if (state.me.ai) state.me.ai.lastError = message;
+  });
+  on('ai:ok', () => {
+    if (state.me.ai) state.me.ai.lastError = null;
+    $$('[data-ai-banner]').forEach((b) => b.remove());
+  });
+  on('post:new');
+}
+
+// ---------------------------------------------------------------- actions globales
+async function toggleLike(btn, path) {
+  const pressed = btn.getAttribute('aria-pressed') === 'true';
+  btn.setAttribute('aria-pressed', String(!pressed));
+  btn.classList.toggle('pop', !pressed);
+  try {
+    const { liked, likeCount } = await api.post(path);
+    btn.setAttribute('aria-pressed', String(liked));
+    btn.querySelector('[data-like-count]').textContent = likeCount ? nf(likeCount) : '';
+  } catch (err) {
+    btn.setAttribute('aria-pressed', String(pressed));
+    toastError(err);
+  }
+}
+
+app.addEventListener('click', async (e) => {
+  const action = e.target.closest('[data-action]');
+  if (action) {
+    const postEl = action.closest('[data-post-id]');
+    const commentEl = action.closest('[data-comment-id]');
+    switch (action.dataset.action) {
+      case 'like-post':
+        e.stopPropagation();
+        return toggleLike(action, `/posts/${postEl.dataset.postId}/like`);
+      case 'like-comment':
+        return toggleLike(action, `/posts/comments/${commentEl.dataset.commentId}/like`);
+      case 'delete-post': {
+        e.stopPropagation();
+        if (!confirm('Supprimer ce post et ses commentaires ?')) return;
+        try {
+          await api.del(`/posts/${postEl.dataset.postId}`);
+          if (location.hash.startsWith('#/post/')) return go('#/');
+          $$(`[data-post-id="${postEl.dataset.postId}"]`).forEach((el) => el.remove());
+          toast('Post supprimé');
+        } catch (err) {
+          toastError(err);
+        }
+        return;
+      }
+      case 'back':
+        return history.length > 1 ? history.back() : go('#/');
+      case 'nudge':
+        try {
+          action.disabled = true;
+          await api.post('/life/nudge');
+          toast('Ta bulle se réveille. Les premières réactions arrivent dans quelques secondes.');
+        } catch (err) {
+          toastError(err);
+        } finally {
+          setTimeout(() => (action.disabled = false), 20_000);
+        }
+        return;
+    }
+  }
+  const open = e.target.closest('[data-open]');
+  if (open && !e.target.closest('a, button, [data-stop], textarea, input')) {
+    if (window.getSelection()?.toString()) return;
+    go(`#/post/${open.dataset.postId}`);
+  }
+});
+
+// Images d'articles cassées : on les retire proprement.
+document.addEventListener(
+  'error',
+  (e) => {
+    if (e.target.tagName === 'IMG' && e.target.closest('.article')) {
+      e.target.closest('.article').classList.add('no-img');
+      e.target.remove();
+    }
+  },
+  true
+);
+
+// Les "il y a 3 min" restent justes.
+setInterval(() => $$('[data-time]').forEach((t) => (t.textContent = timeAgo(t.getAttribute('datetime')))), 60_000);
+
+// ---------------------------------------------------------------- démarrage
+export async function signedIn(me) {
+  state.me = me;
+  connectStream();
+  route();
+}
+
+export function signedOut() {
+  stream?.close();
+  stream = null;
+  state.me = null;
+  app.innerHTML = '';
+  go('#/');
+}
+
+export const setMe = (me) => {
+  state.me = me;
+  setBadge(me.counts.unread);
+};
+export { setBadge, isMe };
+
+window.addEventListener('hashchange', route);
+
+(async function boot() {
+  try {
+    state.me = await api.get('/auth/me');
+    connectStream();
+  } catch {
+    state.me = null;
+  }
+  route();
+})();

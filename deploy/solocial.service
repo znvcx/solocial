@@ -1,0 +1,24 @@
+[Unit]
+Description=Solocial, réseau social IA personnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=solocial
+Group=solocial
+WorkingDirectory=/opt/solocial
+ExecStart=/usr/bin/node --env-file=/opt/solocial/.env --disable-warning=ExperimentalWarning src/server.js
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+
+# Durcissement
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/solocial/data
+
+[Install]
+WantedBy=multi-user.target

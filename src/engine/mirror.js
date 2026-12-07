@@ -1,0 +1,102 @@
+// L'effet miroir : chaque action de l'utilisateur déclenche une vague de réactions,
+// et nourrit son profil d'intérêts pour que la bulle lui ressemble de plus en plus.
+import { q } from '../db/index.js';
+import { rand, chance } from '../lib/util.js';
+import { enqueue } from './jobs.js';
+import * as brain from '../services/brain.js';
+import { extractTopics as quickTopics } from '../llm/demo.js';
+import { getContext, bumpInterests } from '../services/settings.js';
+import { ensureCast, pickPersonas, maybeSpawnMirror } from '../services/personas.js';
+
+export async function onUserPost(userId, postId) {
+  const ctx = getContext(userId);
+  const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ? AND persona_id IS NULL', postId, userId);
+  if (!ctx || !post) return false;
+  await ensureCast(ctx);
+
+  const topics = await brain.extractTopics(ctx, post.content);
+  const names = topics.map((t) => t.topic);
+  q.run('UPDATE posts SET topics = ? WHERE id = ?', JSON.stringify(names), postId);
+  bumpInterests(userId, topics, 1);
+
+  const echo = ctx.user.echo_level;
+
+  // Vague de likes : rapide au début, puis ça s'étire.
+  const likers = pickPersonas(userId, { topics: names, n: 3 + Math.round((echo / 100) * 7) });
+  let t = rand(1_500, 5_000);
+  for (const p of likers) {
+    enqueue(userId, 'persona_like', { postId, personaId: p.id }, t);
+    t += rand(3_000, 40_000);
+  }
+
+  // Commentaires : les personas qui partagent le sujet passent en premier.
+  const nComments = 1 + (echo >= 50) + (echo >= 80) + (chance(0.4) ? 1 : 0);
+  const commenters = pickPersonas(userId, { topics: names, n: nComments });
+  let c = rand(7_000, 16_000);
+  for (const p of commenters) {
+    enqueue(userId, 'persona_comment', { postId, personaId: p.id }, c);
+    c += rand(20_000, 70_000);
+  }
+  // Parfois, deux membres se répondent sous ton post.
+  if (commenters.length >= 2 && chance(0.45)) {
+    enqueue(userId, 'persona_comment', { postId, personaId: commenters[0].id, replyToLatestPersona: true }, c + rand(30_000, 90_000));
+  }
+  // Un nouvel abonné de temps en temps.
+  if (chance(0.3)) {
+    const [f] = q.all('SELECT id FROM personas WHERE user_id = ? AND follows_user = 0 ORDER BY RANDOM() LIMIT 1', userId);
+    if (f) enqueue(userId, 'persona_follow', { personaId: f.id }, rand(60_000, 5 * 60_000));
+  }
+
+  // Sujet récurrent sans spécialiste : un nouveau membre arrive, passionné par ce sujet.
+  const spawned = await maybeSpawnMirror(ctx, names);
+  if (spawned) {
+    enqueue(userId, 'persona_follow', { personaId: spawned.id }, rand(15_000, 30_000));
+    enqueue(userId, 'persona_like', { postId, personaId: spawned.id }, rand(20_000, 40_000));
+    enqueue(userId, 'persona_comment', { postId, personaId: spawned.id }, rand(45_000, 90_000));
+  }
+  return ctx.ai.provider !== 'demo';
+}
+
+export async function onUserComment(userId, commentId) {
+  const ctx = getContext(userId);
+  const comment = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ? AND persona_id IS NULL', commentId, userId);
+  if (!ctx || !comment) return false;
+  const post = q.one('SELECT * FROM posts WHERE id = ?', comment.post_id);
+  if (!post) return false;
+
+  // Qui répond ? L'auteur du commentaire visé, sinon l'auteur du post, sinon le dernier persona du fil.
+  let responder = null;
+  if (comment.parent_id) {
+    const parent = q.one('SELECT persona_id FROM comments WHERE id = ?', comment.parent_id);
+    responder = parent?.persona_id || null;
+  }
+  if (!responder && post.persona_id && chance(0.9)) responder = post.persona_id;
+  if (!responder && !post.persona_id) {
+    responder = q.one('SELECT persona_id FROM comments WHERE post_id = ? AND persona_id IS NOT NULL ORDER BY id DESC LIMIT 1', post.id)?.persona_id || null;
+  }
+  if (responder) enqueue(userId, 'persona_comment', { postId: post.id, personaId: responder, parentId: commentId }, rand(8_000, 35_000));
+
+  // Un autre membre rebondit parfois sur ce que tu as dit.
+  const topics = comment.content.length >= 40 ? await brain.extractTopics(ctx, comment.content) : quickTopics(comment.content);
+  const names = topics.map((t) => t.topic);
+  if (chance(0.3)) {
+    const [other] = pickPersonas(userId, { topics: names, n: 1, exclude: [responder, post.persona_id].filter(Boolean) });
+    if (other) enqueue(userId, 'persona_comment', { postId: post.id, personaId: other.id, parentId: commentId }, rand(40_000, 120_000));
+  }
+
+  const likers = pickPersonas(userId, { topics: names, n: rand(1, 2 + Math.round(ctx.user.echo_level / 40)) });
+  let t = rand(3_000, 10_000);
+  for (const p of likers) {
+    enqueue(userId, 'persona_like', { commentId, personaId: p.id }, t);
+    t += rand(5_000, 45_000);
+  }
+
+  bumpInterests(userId, topics, 0.5);
+  return ctx.ai.provider !== 'demo' && comment.content.length >= 40;
+}
+
+/** Un like de l'utilisateur sur le post d'un persona renforce légèrement ses intérêts. */
+export function onUserLike(userId, post) {
+  const topics = JSON.parse(post.topics || '[]');
+  if (topics.length) bumpInterests(userId, topics, 0.3);
+}

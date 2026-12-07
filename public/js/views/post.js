@@ -1,0 +1,117 @@
+import { api } from '../api.js';
+import { state, onLive } from '../state.js';
+import { avatar } from '../avatar.js';
+import { postCard, commentItem, stageHead, typingHtml, skeletons } from '../components.js';
+import { esc, toastError, autosize, $ } from '../ui.js';
+
+export async function render(view, id) {
+  view.innerHTML = `${stageHead('Post', { back: true })}${skeletons(2)}`;
+  const { post, comments } = await api.get(`/posts/${id}`);
+  const byId = new Map(comments.map((c) => [c.id, c]));
+  const rootOf = (c) => {
+    let cur = c;
+    for (let i = 0; i < 20 && cur.parentId && byId.has(cur.parentId); i++) cur = byId.get(cur.parentId);
+    return cur.id;
+  };
+
+  view.innerHTML = `
+    ${stageHead('Post', { back: true, sub: post.commentCount ? `${post.commentCount} commentaire${post.commentCount > 1 ? 's' : ''}` : '' })}
+    ${postCard(post, { detail: true })}
+    <div class="comment-form">
+      ${avatar(state.me.user, 36, { halo: true })}
+      <form data-comment-form>
+        <label class="sr-only" for="comment">Ton commentaire</label>
+        <textarea class="textarea" id="comment" rows="1" maxlength="600" placeholder="Ajoute ton grain de sel…"></textarea>
+        <div class="row">
+          <span class="replying" data-replying hidden></span>
+          <span></span>
+          <button class="btn btn-primary btn-small" type="submit" disabled>Commenter</button>
+        </div>
+      </form>
+    </div>
+    <div class="comments" data-comments></div>
+    <div class="typing comments-typing" data-thread-typing hidden></div>`;
+
+  const list = $('[data-comments]', view);
+  function place(c, fresh = false) {
+    const root = rootOf(c);
+    const html = commentItem(c, { reply: root !== c.id });
+    if (root === c.id) list.insertAdjacentHTML('beforeend', `<div class="thread" data-root="${c.id}">${html}</div>`);
+    else {
+      const thread = $(`[data-root="${root}"]`, list);
+      thread ? thread.insertAdjacentHTML('beforeend', html) : list.insertAdjacentHTML('beforeend', html);
+    }
+    if (fresh) $(`[data-comment-id="${c.id}"]`, list)?.classList.add('fresh');
+  }
+  comments.forEach((c) => place(c));
+  if (!comments.length) list.innerHTML = '<p class="note" data-none style="padding:18px 20px">Pas encore de commentaire. Les membres arrivent souvent vite.</p>';
+
+  // Formulaire et réponses
+  const form = $('[data-comment-form]', view);
+  const ta = form.querySelector('textarea');
+  const submit = form.querySelector('[type=submit]');
+  const replying = $('[data-replying]', view);
+  let replyTo = null;
+  autosize(ta);
+  ta.addEventListener('input', () => (submit.disabled = !ta.value.trim()));
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !submit.disabled) form.requestSubmit();
+  });
+
+  function setReply(target) {
+    replyTo = target;
+    replying.hidden = !target;
+    replying.innerHTML = target ? `Réponse à <b>${esc(target.name)}</b> <button type="button" data-cancel>annuler</button>` : '';
+    submit.textContent = target ? 'Répondre' : 'Commenter';
+  }
+  replying.addEventListener('click', (e) => e.target.closest('[data-cancel]') && setReply(null));
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-action="reply"]');
+    if (!b) return;
+    setReply({ id: Number(b.dataset.id), name: b.dataset.name });
+    ta.focus();
+    ta.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    try {
+      const { comment, commentCount } = await api.post(`/posts/${post.id}/comments`, { content: ta.value, parentId: replyTo?.id });
+      $('[data-none]', list)?.remove();
+      byId.set(comment.id, comment);
+      place(comment, true);
+      $(`[data-post-id="${post.id}"] [data-comment-count]`, view).textContent = commentCount;
+      ta.value = '';
+      ta.dispatchEvent(new Event('input'));
+      setReply(null);
+    } catch (err) {
+      toastError(err);
+      submit.disabled = false;
+    }
+  });
+
+  // Temps réel : les membres écrivent sous tes yeux.
+  const typing = $('[data-thread-typing]', view);
+  let typingTimer;
+  const off = onLive((type, data) => {
+    if (data.postId !== post.id) return;
+    if (type === 'typing') {
+      typing.innerHTML = typingHtml(data.persona);
+      typing.hidden = false;
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(() => (typing.hidden = true), 60_000);
+    }
+    if (type === 'comment:new' && data.comment && !byId.has(data.comment.id)) {
+      typing.hidden = true;
+      $('[data-none]', list)?.remove();
+      byId.set(data.comment.id, data.comment);
+      place(data.comment, true);
+    }
+  });
+
+  return () => {
+    off();
+    clearTimeout(typingTimer);
+  };
+}

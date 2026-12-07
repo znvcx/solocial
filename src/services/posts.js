@@ -1,0 +1,110 @@
+import { q } from '../db/index.js';
+import { jsonParse } from '../lib/util.js';
+
+const POST_SELECT = `
+  SELECT p.*,
+    pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
+    u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.bio AS u_bio,
+    a.title AS a_title, a.link AS a_link, a.image_url AS a_image, a.summary AS a_summary,
+    f.title AS f_title, f.site_url AS f_site, f.category AS f_category,
+    EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.persona_id IS NULL) AS liked
+  FROM posts p
+  JOIN users u ON u.id = p.user_id
+  LEFT JOIN personas pe ON pe.id = p.persona_id
+  LEFT JOIN articles a ON a.id = p.article_id
+  LEFT JOIN feeds f ON f.id = a.feed_id`;
+
+const domainOf = (url) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+};
+
+function authorOf(row) {
+  return row.persona_id
+    ? { type: 'persona', id: row.persona_id, handle: row.pe_handle, name: row.pe_name, avatarSeed: row.pe_seed, bio: row.pe_bio }
+    : { type: 'user', handle: row.u_handle, name: row.u_name, avatarSeed: row.u_seed, bio: row.u_bio };
+}
+
+function toPost(row) {
+  return {
+    id: row.id,
+    content: row.content,
+    createdAt: row.created_at,
+    likeCount: row.like_count,
+    commentCount: row.comment_count,
+    liked: !!row.liked,
+    topics: jsonParse(row.topics, []),
+    author: authorOf(row),
+    article: row.article_id
+      ? { title: row.a_title, link: row.a_link, image: row.a_image, summary: row.a_summary, source: row.f_title, domain: domainOf(row.a_link), category: row.f_category }
+      : null,
+  };
+}
+
+export function getPost(userId, id) {
+  const row = q.one(`${POST_SELECT} WHERE p.user_id = ? AND p.id = ?`, userId, id);
+  return row ? toPost(row) : null;
+}
+
+export function listPosts(userId, { before = null, limit = 20, personaId = null, mine = false } = {}) {
+  const where = ['p.user_id = ?'];
+  const params = [userId];
+  if (before) {
+    where.push('p.id < ?');
+    params.push(before);
+  }
+  if (personaId) {
+    where.push('p.persona_id = ?');
+    params.push(personaId);
+  }
+  if (mine) where.push('p.persona_id IS NULL');
+  params.push(Math.min(50, limit));
+  return q.all(`${POST_SELECT} WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ?`, ...params).map(toPost);
+}
+
+const COMMENT_SELECT = `
+  SELECT c.*,
+    pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
+    u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.bio AS u_bio,
+    EXISTS (SELECT 1 FROM likes l WHERE l.comment_id = c.id AND l.persona_id IS NULL) AS liked
+  FROM comments c
+  JOIN users u ON u.id = c.user_id
+  LEFT JOIN personas pe ON pe.id = c.persona_id`;
+
+function toComment(row) {
+  return {
+    id: row.id,
+    postId: row.post_id,
+    parentId: row.parent_id,
+    content: row.content,
+    createdAt: row.created_at,
+    likeCount: row.like_count,
+    liked: !!row.liked,
+    author: authorOf(row),
+  };
+}
+
+export function getComment(userId, id) {
+  const row = q.one(`${COMMENT_SELECT} WHERE c.user_id = ? AND c.id = ?`, userId, id);
+  return row ? toComment(row) : null;
+}
+
+export function listComments(userId, postId) {
+  return q.all(`${COMMENT_SELECT} WHERE c.user_id = ? AND c.post_id = ? ORDER BY c.id`, userId, postId).map(toComment);
+}
+
+/** Fil de discussion compact, pour donner du contexte au LLM. */
+export function threadForPrompt(postId, limit = 8) {
+  return q
+    .all(
+      `SELECT c.content, COALESCE(pe.display_name, u.display_name) AS name FROM comments c
+       JOIN users u ON u.id = c.user_id LEFT JOIN personas pe ON pe.id = c.persona_id
+       WHERE c.post_id = ? ORDER BY c.id DESC LIMIT ?`,
+      postId,
+      limit
+    )
+    .reverse();
+}

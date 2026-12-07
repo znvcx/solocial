@@ -1,0 +1,157 @@
+-- Solocial : chaque ligne porte un user_id. Une bulle = un utilisateur.
+
+CREATE TABLE IF NOT EXISTS users (
+  id              INTEGER PRIMARY KEY,
+  email           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  username        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  display_name    TEXT NOT NULL,
+  password_hash   TEXT NOT NULL,
+  bio             TEXT NOT NULL DEFAULT '',
+  avatar_seed     TEXT NOT NULL,
+  language        TEXT NOT NULL DEFAULT 'fr',
+  echo_level      INTEGER NOT NULL DEFAULT 70,  -- 0 = débat franc, 100 = fan-club
+  activity_level  INTEGER NOT NULL DEFAULT 2,   -- 0 pause, 1 calme, 2 normal, 3 effervescent
+  follower_count  INTEGER NOT NULL DEFAULT 0,
+  last_seen_at    TEXT,
+  last_life_at    TEXT,
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at  TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS ai_settings (
+  user_id        INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  provider       TEXT NOT NULL CHECK (provider IN ('openai','anthropic','gemini','openai_compatible','demo')),
+  model          TEXT NOT NULL,
+  api_key_enc    TEXT,              -- AES-256-GCM, jamais renvoyée au client
+  key_hint       TEXT,              -- 4 derniers caractères, pour l'affichage
+  base_url       TEXT,
+  last_error     TEXT,
+  last_error_at  TEXT,
+  updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS feeds (
+  id               INTEGER PRIMARY KEY,
+  user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  url              TEXT NOT NULL,
+  title            TEXT,
+  site_url         TEXT,
+  category         TEXT NOT NULL DEFAULT 'Divers',
+  active           INTEGER NOT NULL DEFAULT 1,
+  last_fetched_at  TEXT,
+  last_error       TEXT,
+  created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (user_id, url)
+);
+
+CREATE TABLE IF NOT EXISTS articles (
+  id            INTEGER PRIMARY KEY,
+  user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  feed_id       INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+  guid          TEXT NOT NULL,
+  title         TEXT NOT NULL,
+  link          TEXT,
+  summary       TEXT,
+  image_url     TEXT,
+  published_at  TEXT,
+  status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','posted','skipped')),
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (feed_id, guid)
+);
+
+CREATE TABLE IF NOT EXISTS personas (
+  id            INTEGER PRIMARY KEY,
+  user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  handle        TEXT NOT NULL,
+  display_name  TEXT NOT NULL,
+  avatar_seed   TEXT NOT NULL,
+  bio           TEXT NOT NULL DEFAULT '',
+  tone          TEXT NOT NULL DEFAULT '',     -- ex : "chaleureux, un peu taquin"
+  style         TEXT NOT NULL DEFAULT '',     -- ex : "phrases courtes, émojis rares"
+  stance        TEXT NOT NULL DEFAULT 'fan' CHECK (stance IN ('fan','curieux','taquin','expert')),
+  interests     TEXT NOT NULL DEFAULT '[]',   -- JSON
+  activity      INTEGER NOT NULL DEFAULT 3,   -- 1..5
+  followers     INTEGER NOT NULL DEFAULT 0,
+  follows_user  INTEGER NOT NULL DEFAULT 0,   -- ce persona est abonné à l'utilisateur
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (user_id, handle)
+);
+
+-- persona_id NULL : écrit par l'utilisateur lui-même.
+CREATE TABLE IF NOT EXISTS posts (
+  id             INTEGER PRIMARY KEY,
+  user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  persona_id     INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  article_id     INTEGER REFERENCES articles(id) ON DELETE SET NULL,
+  content        TEXT NOT NULL,
+  topics         TEXT NOT NULL DEFAULT '[]',
+  like_count     INTEGER NOT NULL DEFAULT 0,
+  comment_count  INTEGER NOT NULL DEFAULT 0,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS posts_feed ON posts (user_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS comments (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  parent_id   INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  content     TEXT NOT NULL,
+  like_count  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS comments_post ON comments (post_id, id);
+
+CREATE TABLE IF NOT EXISTS likes (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id     INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  comment_id  INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((post_id IS NULL) <> (comment_id IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS likes_unique
+  ON likes (user_id, IFNULL(post_id, 0), IFNULL(comment_id, 0), IFNULL(persona_id, 0));
+
+CREATE TABLE IF NOT EXISTS interests (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  topic       TEXT NOT NULL,
+  weight      REAL NOT NULL DEFAULT 0,
+  mentions    INTEGER NOT NULL DEFAULT 0,
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, topic)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL CHECK (type IN ('like','comment','reply','follow','comment_like')),
+  persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  post_id     INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  comment_id  INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  read_at     TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, id DESC);
+
+-- File de travail différée : c'est elle qui étale les réactions dans le temps.
+CREATE TABLE IF NOT EXISTS jobs (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL,
+  payload     TEXT NOT NULL DEFAULT '{}',
+  run_at      TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','done','failed')),
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  last_error  TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS jobs_due ON jobs (status, run_at);

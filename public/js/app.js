@@ -75,14 +75,14 @@ function ensureShell() {
     <div class="topbar">${wordmark('a', '')}</div>
     <div class="shell">
       <nav class="rail" aria-label="Navigation principale">
-        <a href="#/" aria-label="Solocial, accueil">${wordmark()}</a>
+        <a class="rail-brand" href="#/" aria-label="Solocial, accueil">${wordmark()}</a>
         <div class="nav">
-          <a href="#/" data-nav="fil">${icon.home}<span class="label">Fil</span></a>
-          <a href="#/notifications" data-nav="notifications">${icon.bell}<span class="label">Notifications</span><span class="badge" data-badge hidden></span></a>
-          <a href="#/decouvrir" data-nav="decouvrir">${icon.compass}<span class="label">Découvrir</span></a>
-          <a href="#/sources" data-nav="sources">${icon.rss}<span class="label">Sources</span></a>
-          <a href="#/moi" data-nav="moi">${icon.user}<span class="label">Profil</span></a>
-          <a href="#/reglages" data-nav="reglages">${icon.cog}<span class="label">Réglages</span></a>
+          <a href="#/" data-nav="fil" title="Fil">${icon.home}<span class="label">Fil</span></a>
+          <a href="#/notifications" data-nav="notifications" title="Notifications">${icon.bell}<span class="label">Notifications</span><span class="badge" data-badge hidden></span></a>
+          <a href="#/decouvrir" data-nav="decouvrir" title="Découvrir">${icon.compass}<span class="label">Découvrir</span></a>
+          <a href="#/sources" data-nav="sources" title="Sources">${icon.rss}<span class="label">Sources</span></a>
+          <a href="#/moi" data-nav="moi" title="Profil">${icon.user}<span class="label">Profil</span></a>
+          <a href="#/reglages" data-nav="reglages" title="Réglages">${icon.cog}<span class="label">Réglages</span></a>
         </div>
         <a class="rail-me" href="#/moi" data-me>
           ${avatar(u, 40, { halo: true })}

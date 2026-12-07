@@ -8,7 +8,7 @@ export class ApiError extends Error {
 async function request(method, path, body) {
   let res;
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`api${path}`, {
       method,
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-solocial': '1' },

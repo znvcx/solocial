@@ -1,6 +1,6 @@
 {
   "name": "solocial",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Un réseau social rien que pour toi : tes flux RSS deviennent un fil vivant animé par des personas IA (BYOK).",
   "type": "module",

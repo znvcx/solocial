@@ -26,10 +26,12 @@ export const config = {
   host: process.env.HOST || '127.0.0.1',
   port: int(process.env.PORT, 3000),
   secret: loadSecret(),
-  secureCookies: process.env.SECURE_COOKIES === 'true',
-  allowRegistration: process.env.ALLOW_REGISTRATION !== 'false',
+  secureCookies: ['true', '1', 'yes'].includes(String(process.env.SECURE_COOKIES).toLowerCase()),
+  allowRegistration: !['false', '0', 'no'].includes(String(process.env.ALLOW_REGISTRATION).toLowerCase()),
   allowPrivateUrls: process.env.ALLOW_PRIVATE_URLS === 'true',
   feedIntervalMin: int(process.env.FEED_INTERVAL_MIN, 15),
+  // Chemin public de l'application derrière le proxy (ex. /solocial). Sert à limiter le cookie de session.
+  basePath: '/' + (process.env.BASE_PATH || '').replace(/^\/+|\/+$/g, ''),
   // Minutes sans signe de présence (onglet visible + interaction) avant que la bulle ne s'endorme.
   idleMinutes: int(process.env.IDLE_MINUTES, 5),
   maxPostsPerFetch: int(process.env.MAX_POSTS_PER_FETCH, 4),

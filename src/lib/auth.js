@@ -23,14 +23,14 @@ export function createSession(res, userId) {
     sameSite: 'lax',
     secure: config.secureCookies,
     maxAge: TTL_MS,
-    path: '/',
+    path: config.basePath,
   });
 }
 
 export function destroySession(req, res) {
   const token = readCookie(req, COOKIE);
   if (token) q.run('DELETE FROM sessions WHERE token_hash = ?', sha256(token));
-  res.clearCookie(COOKIE, { path: '/' });
+  res.clearCookie(COOKIE, { path: config.basePath });
 }
 
 export const markActive = (userId) => q.run('UPDATE users SET active_at = ? WHERE id = ?', now(), userId);

@@ -27,6 +27,8 @@ app.use((_req, res, next) => {
 });
 
 const api = express.Router();
+// L'import OPML peut peser lourd ; le reste de l'API reste limité à 64 Ko.
+api.use('/feeds/opml', express.json({ limit: '3mb' }));
 api.use(express.json({ limit: '64kb' }));
 api.use(loadUser);
 api.use(requireJson);

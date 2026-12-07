@@ -6,7 +6,7 @@ import { config } from '../config.js';
 import { HttpError, stripHtml, truncate, rand } from '../lib/util.js';
 import { enqueue } from '../engine/jobs.js';
 
-const UA = 'Mozilla/5.0 (compatible; Solocial/0.1; lecteur RSS personnel)';
+const UA = 'Mozilla/5.0 (compatible; Solocial/0.2; lecteur RSS personnel)';
 
 const parser = new Parser({
   timeout: 15_000,

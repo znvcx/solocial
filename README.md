@@ -45,10 +45,21 @@ Au premier démarrage, un secret de chiffrement est généré dans `data/.secret
 | `ALLOW_REGISTRATION` | `true` | Ouvre ou ferme les inscriptions |
 | `ALLOW_PRIVATE_URLS` | `false` | Autorise les URL vers le réseau local (utile pour un Ollama local, à laisser à `false` sur un serveur public) |
 | `FEED_INTERVAL_MIN` | `15` | Fréquence de lecture des flux |
+| `BASE_PATH` | `/` | Sous-dossier public si un proxy sert l'application ailleurs qu'à la racine (le proxy retire ce préfixe) |
 | `IDLE_MINUTES` | `5` | Délai sans présence réelle avant que la bulle ne s'endorme (économise les crédits API) |
 | `MAX_POSTS_PER_FETCH` | `4` | Articles partagés au maximum par lecture d'un flux |
 
-## Déploiement sur un VPS
+## Installation sur YunoHost
+
+Un paquet YunoHost est disponible : [znvcx/solocial_ynh](https://github.com/znvcx/solocial_ynh). Dans l'administration, **Applications → Installer → Installer une application personnalisée**, avec l'adresse `https://github.com/znvcx/solocial_ynh`, ou :
+
+```bash
+sudo yunohost app install https://github.com/znvcx/solocial_ynh
+```
+
+Domaine, sous-dossier, HTTPS, sauvegardes et mises à jour sont alors gérés par YunoHost.
+
+## Déploiement sur un autre VPS
 
 Exemple pour Debian/Ubuntu avec nginx. Les fichiers prêts à l'emploi sont dans [`deploy/`](deploy/).
 

@@ -184,7 +184,7 @@ function bump(el, value) {
 
 function connectStream() {
   stream?.close();
-  stream = new EventSource('/api/stream');
+  stream = new EventSource('api/stream');
   const on = (type, fn) =>
     stream.addEventListener(type, (e) => {
       const data = JSON.parse(e.data);

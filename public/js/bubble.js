@@ -119,7 +119,9 @@ export function drawBubble(el, interests, grew = null) {
     .sort((a, b) => b.r - a.r || a.topic.localeCompare(b.topic));
   const { circles, R } = pack(items.map((i) => i.r * 40));
   const inner = SIZE / 2 - 10;
-  const k = inner / R;
+  // Plancher d'échelle : avec un ou deux sujets, la bulle reste petite au centre de la membrane
+  // au lieu de la remplir ; elle grandit à mesure que les sujets s'ajoutent.
+  const k = inner / Math.max(R, 100);
   const placed = circles.map((c, idx) => ({ ...items[idx], x: c.x * k, y: c.y * k, r: c.r * k }));
 
   let svg = el.querySelector('svg.bubble-map');

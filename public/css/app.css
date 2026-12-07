@@ -339,8 +339,8 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 32px;
-  padding: 32px 0;
+  gap: 28px;
+  padding: 28px 0;
   scrollbar-width: none;
 }
 .aside h2 { margin: 0 0 12px; font-size: var(--t-l); font-weight: 700; }
@@ -348,7 +348,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 
 /* ---------- Bulle d'intérêts ---------- */
 .bubble-cloud { display: grid; gap: 10px; }
-.bubble-map { display: block; width: 100%; max-width: 300px; aspect-ratio: 1; overflow: visible; }
+.bubble-map { display: block; width: 100%; max-width: min(260px, 32vh); margin-inline: auto; aspect-ratio: 1; overflow: visible; }
 .bubble-map .membrane { fill: color-mix(in srgb, var(--papier) 70%, transparent); stroke: url(#membrane); stroke-width: 1.5; }
 .bub { transition: transform 0.7s cubic-bezier(0.3, 0.9, 0.3, 1.08); }
 .bub circle { fill: color-mix(in srgb, var(--c) 30%, var(--papier)); stroke: color-mix(in srgb, var(--c) 80%, var(--encre) 8%); stroke-width: 1;
@@ -368,12 +368,12 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .aside-link:hover { color: var(--encre); }
 
 .online { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.online a { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 8px; margin: 0 -8px; border-radius: var(--r-m); }
+.online a { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 8px; margin: 0 -8px; border-radius: var(--r-m); transition: background-color 0.15s; }
 .online a:hover { background: var(--papier); }
 .online .who { min-width: 0; line-height: 1.3; }
 .online strong { display: block; font-size: var(--t-s); }
 .online span { display: block; color: var(--ardoise); font-size: var(--t-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--menthe); margin-left: auto; flex: none; }
+.dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--menthe); margin-left: auto; flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--menthe) 18%, transparent); }
 
 /* ---------- Composer ---------- */
 .composer { display: flex; gap: 14px; padding: 18px 20px 14px; border-bottom: 1px solid var(--filet); }

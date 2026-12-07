@@ -5,7 +5,7 @@ import { toastError, autosize, $, $$ } from '../ui.js';
 
 export async function render(view) {
   view.innerHTML = `
-    ${stageHead('Ton fil')}
+    ${stageHead('Ton fil', { brand: true })}
     ${aiBanner()}
     ${composer()}
     <div class="new-pill" data-pill hidden><button type="button"></button></div>

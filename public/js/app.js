@@ -72,7 +72,6 @@ function ensureShell() {
   if ($('.shell')) return;
   const u = state.me.user;
   app.innerHTML = `
-    <div class="topbar">${wordmark('a', '')}</div>
     <div class="shell">
       <nav class="rail" aria-label="Navigation principale">
         <a class="rail-brand" href="#/" aria-label="Solocial, accueil">${wordmark()}</a>

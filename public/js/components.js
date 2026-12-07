@@ -1,5 +1,5 @@
 import { avatar } from './avatar.js';
-import { esc, rich, timeAgo, fullDate, nf, icon } from './ui.js';
+import { esc, rich, timeAgo, fullDate, nf, icon, wordmark } from './ui.js';
 import { state } from './state.js';
 
 export const isMe = (a) => a?.type === 'user';
@@ -89,9 +89,11 @@ export const skeletons = (n = 3) =>
     () => `<div class="skeleton" aria-hidden="true"><i style="width:44px;height:44px;border-radius:50%"></i><div style="flex:1;display:grid;gap:8px"><i style="width:40%;height:12px"></i><i style="width:92%;height:12px"></i><i style="width:70%;height:12px"></i></div></div>`
   ).join('');
 
-export function stageHead(title, { sub = '', back = false, right = '' } = {}) {
-  return `<header class="stage-head">
+/** brand : sur mobile, le logo remplace le titre (gardé pour les lecteurs d'écran). Réservé au fil. */
+export function stageHead(title, { sub = '', back = false, right = '', brand = false } = {}) {
+  return `<header class="stage-head${brand ? ' has-brand' : ''}">
     ${back ? `<button class="back" type="button" data-action="back" aria-label="Retour">${icon.back}</button>` : ''}
+    ${brand ? `<span class="stage-brand" aria-hidden="true">${wordmark()}</span>` : ''}
     <div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
     <span class="spacer"></span>${right}
   </header>`;

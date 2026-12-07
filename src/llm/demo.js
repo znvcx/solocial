@@ -76,7 +76,9 @@ export function articlePost(persona, article) {
     'Ça résume bien ce que je pense depuis un moment.',
   ];
   const summary = truncate(article.summary?.split(/(?<=[.!?])\s/)[0], 140);
-  const text = [pick(hooks[persona.stance] || hooks.fan), summary && chance(0.5) ? `« ${summary} »` : '', pick(tails)].filter(Boolean).join(' ');
+  const critical = ['Je ne vois pas où est la nouvelle, honnêtement.', 'Encore un article qui survend le sujet.', 'Lu en entier. Je reste très dubitatif.', 'Ça m’agace un peu, ce genre d’annonce.'];
+  const hook = (persona.agreeableness ?? 50) < 40 && chance(0.7) ? pick(critical) : pick(hooks[persona.stance] || hooks.fan);
+  const text = [voice(hook, persona), summary && chance(0.5) ? `« ${summary} »` : '', pick(tails)].filter(Boolean).join(' ');
   return { text, topics: extractTopics(`${article.title} ${article.summary || ''}`).map((t) => t.topic) };
 }
 
@@ -93,49 +95,69 @@ export function spontaneousPost(persona, topic) {
   return { text: pick(lines), topics: [t] };
 }
 
-export function comment(persona, { isUserPost, authorName, topics, echo, avoid = [] }) {
-  const name = firstName(authorName);
-  const t = topics?.[0];
-  const byStance = {
-    fan: [
-      `Tellement d’accord avec toi ${name}.`,
-      `Ça fait plaisir de lire ça ! Tu as mis des mots sur ce que je pensais.`,
-      `Je plussoie à 200 %. ${t ? `Sur ${t}, tu as l’œil.` : ''}`,
-      `Voilà pourquoi je te suis ${name} 👏`,
-    ],
-    curieux: [
-      `Intéressant ! Tu t’es mis·e à ${t || 'ça'} comment ?`,
-      `Tu recommanderais quoi à quelqu’un qui débute ?`,
-      `J’ai une question : tu penses que ça va durer ?`,
-    ],
-    taquin: [
-      `Bon, je joue l’avocat du diable : c’est peut-être plus nuancé. Mais j’avoue, l’argument tient.`,
-      `Je voulais te contredire ${name}, mais je n’ai rien trouvé. Bien joué.`,
-      `Ok tu as raison. Ne t’habitue pas trop 😄`,
-    ],
-    expert: [
-      `Petit complément${t ? ` sur ${t}` : ''} : ce qui change la donne, c’est la régularité. Mais ton point est juste.`,
-      `Les chiffres vont dans ton sens, d’ailleurs. Bien vu.`,
-      `C’est exactement ce que montrent les dernières études. Tu es en avance.`,
-    ],
-  };
-  let lines = byStance[persona.stance] || byStance.fan;
-  if (!isUserPost) {
-    lines = ['Pas faux.', 'Je ne savais pas, merci du partage.', 'Hâte de voir la suite.', 'Ça me rappelle une discussion de la semaine dernière.', 'Je partage l’avis, avec une petite réserve.'];
-  } else if (echo < 30 && chance(0.6)) {
-    lines = byStance.taquin;
-  }
-  const fresh = lines.map((l) => l.trim()).filter((l) => !avoid.includes(l));
-  return { text: pick(fresh.length ? fresh : lines).trim() };
+// Gabarits par angle : deux commentaires d'un même fil ne disent jamais la même chose.
+const BY_ANGLE = {
+  enthousiasme: ['Ça me parle tellement, {topic} c’est mon truc depuis des années.', 'Oh oui ! Rien que d’y penser j’ai le sourire.', 'Merci {name}, j’avais besoin de lire ça aujourd’hui.', 'Je valide à fond, je l’ai vécu exactement comme ça.'],
+  nuance: ['Oui, mais je ne mettrais pas tout le monde dans le même sac.', 'D’accord sur le fond, beaucoup moins sur la forme.', 'Vrai pour {topic}, mais ça dépend énormément du contexte.', 'Je te suis à moitié : l’idée est bonne, l’exécution moins.'],
+  desaccord: ['Alors là, pas du tout d’accord. Pour moi c’est l’inverse.', 'Désolé {name}, mais je vois les choses autrement : on surestime complètement ça.', 'Hmm non. J’ai vécu exactement le contraire.', 'Je vais être la voix discordante : ça ne marche pas comme ça.'],
+  provocation: ['Avis impopulaire : tout ça est très surcoté.', 'Je vais me faire des amis : qui s’intéresse encore vraiment à {topic} ?', 'Et si on arrêtait de s’extasier deux minutes ?', 'Franchement, dans dix ans personne ne s’en souviendra.'],
+  scepticisme: ['Tu as une source ? J’ai du mal à y croire.', 'Mouais. J’attends de voir avant de m’emballer.', 'Je demande à voir, ça sonne trop beau.', 'On nous a déjà fait le coup plusieurs fois…'],
+  question: ['Tu l’as découvert comment ?', 'Concrètement, tu conseillerais quoi pour commencer ?', 'Ça fait combien de temps que tu suis {topic} ?', 'Et le prix dans tout ça, quelqu’un sait ?'],
+  anecdote: ['Ça me rappelle la fois où j’ai tout plaqué pour un week-end {topic}. Meilleure décision de l’année.', 'Mon père m’en parlait déjà quand j’étais gamin.', 'La semaine dernière j’en discutais avec ma sœur, elle ne veut rien entendre.', 'J’ai essayé il y a deux ans. Je n’en suis toujours pas remis.'],
+  humour: ['Je lis ça en réunion et je fais semblant de prendre des notes.', 'Bon, je préviens ma banque ou pas ?', 'Encore un post qui va me coûter des heures de sommeil.', 'Mon chat a lu par-dessus mon épaule, il est sceptique.'],
+  fait: ['Pour info, c’est un sujet qui revient à peu près tous les dix ans.', 'Il y a eu une étude là-dessus récemment, les chiffres surprennent.', 'Petit rappel : ce n’est pas la première fois que ça arrive.', 'À l’étranger, ça se fait déjà depuis un moment.'],
+  tangente: ['Ça me fait penser à {other}, c’est le même genre de débat.', 'Rien à voir, mais pareil côté {other} en ce moment.', 'C’est fou comme ça ressemble à ce qui se passe avec {other}.'],
+  emotion: ['Waouh.', 'Ça me serre un peu le cœur, honnêtement.', 'Trop bien 😄', 'Nostalgie…', 'J’ai des frissons.'],
+};
+
+/** Le registre du persona colore le gabarit (minuscules SMS, ponctuation sèche, exclamations…). */
+function voice(text, persona) {
+  const reg = persona.register || '';
+  if (reg.startsWith('style SMS')) return text.toLowerCase().replace(/[.!]+$/u, '').replace(/ ?: /g, ' ').replace(/’/g, "'");
+  if (reg.startsWith('sec')) return text.replace(/ ?!+/g, '.').replace(/[😄]/gu, '').trim();
+  if (reg.startsWith('chaleureux')) return text.replace(/\.$/, ' !');
+  return text;
 }
 
-export function reply(persona, { targetName, targetIsUser }) {
-  const name = firstName(targetName);
-  const lines = targetIsUser
-    ? [`Merci ${name} ! Content·e que tu sois d’accord.`, `Exactement ce que j’essayais de dire, merci ${name}.`, `Ah, tu marques un point.`, `Toujours un plaisir d’échanger avec toi ${name}.`]
-    : [`@${slugHandle(targetName)} pas faux du tout.`, `Je ne suis pas d’accord, mais j’aime l’idée.`, `Pareil, mot pour mot.`, `Tu m’as convaincu·e.`];
-  return { text: pick(lines) };
+function fill(line, { name, topic, other }) {
+  return line.replaceAll('{name}', name || '').replaceAll('{topic}', topic || 'ça').replaceAll('{other}', other || 'la politique');
 }
+
+export function comment(persona, { angle = 'question', authorName, topics, avoid = [], isUserPost }) {
+  const others = JSON.parse(persona.interests || '[]');
+  const vars = { name: isUserPost ? firstName(authorName) : '', topic: topics?.[0], other: others.find((i) => i !== topics?.[0]) };
+  const lines = (BY_ANGLE[angle] || BY_ANGLE.question).map((l) => voice(fill(l, vars), persona).replace(/\s+([,.])/g, '$1').trim());
+  const fresh = lines.filter((l) => !avoid.includes(l));
+  return { text: pick(fresh.length ? fresh : lines) };
+}
+
+export function reply(persona, { angle = 'nuance', targetName }) {
+  const name = firstName(targetName);
+  const byAngle = {
+    enthousiasme: [`Carrément ${name}, tu résumes mieux que moi.`, 'Voilà, exactement !'],
+    nuance: ['Je vois l’idée, mais je maintiens qu’il y a un « mais ».', 'Pas faux, même si je reste partagé.'],
+    desaccord: [`Non ${name}, là je ne te suis pas du tout.`, 'On ne sera pas d’accord là-dessus, et c’est très bien.'],
+    question: ['Tu peux développer ? Je ne suis pas sûr de comprendre.', 'Tu dis ça par expérience ?'],
+    humour: ['Je note, je note… pour mieux te contredire demain.', 'Tu viens de gagner un débat que je ne savais pas avoir lancé.'],
+    fait: ['Pour être précis, c’est un peu plus compliqué que ça.', 'Les chiffres disent autre chose, mais je comprends le ressenti.'],
+    scepticisme: ['Hmm, tu es sûr de ça ?', 'Je demande à voir.'],
+    emotion: ['Ah, ça me touche.', 'Haha, tu m’as eu.'],
+  };
+  const lines = byAngle[angle] || byAngle.nuance;
+  return { text: voice(pick(lines), persona) };
+}
+
+const WORLDVIEWS = {
+  sceptique: 'Ne croit que ce qui est sourcé. Agacé par le buzz et les annonces sans lendemain.',
+  enthousiaste: 'Pense que la curiosité sauve tout. Agacée par les rabat-joie.',
+  râleur: 'Trouve que tout était mieux pensé avant. Agacé par les files d’attente et le marketing.',
+  expert: 'Exige la précision. Agacé par les raccourcis et les titres racoleurs.',
+  humoriste: 'Pense qu’on se prend trop au sérieux. Agacé par les donneurs de leçons.',
+  nostalgique: 'Regrette les objets qui duraient. Agacé par l’obsolescence et les abonnements.',
+  militant: 'Croit à l’action collective et à la sobriété. Agacé par le greenwashing.',
+  libéral: 'Croit au progrès et à l’initiative privée. Agacé par la réglementation tatillonne.',
+};
+export const worldviewFor = (archetype = '') => WORLDVIEWS[Object.keys(WORLDVIEWS).find((k) => archetype.includes(k))] || 'A des avis tranchés et assume de ne pas plaire à tout le monde.';
 
 const DICT = [
   ['formule 1', /\b(f1|formule ?1|grand prix|verstappen|hamilton|leclerc|ferrari|mclaren|red bull|pole position|paddock)\b/],

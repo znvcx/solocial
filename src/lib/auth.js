@@ -33,6 +33,11 @@ export function destroySession(req, res) {
   res.clearCookie(COOKIE, { path: '/' });
 }
 
+export const markActive = (userId) => q.run('UPDATE users SET active_at = ? WHERE id = ?', now(), userId);
+
+/** Vrai si l'utilisateur a donné signe de vie dans les IDLE_MINUTES dernières minutes. */
+export const activeSince = () => now(-config.idleMinutes * 60_000);
+
 /** Attache req.user si une session valide existe. */
 export function loadUser(req, _res, next) {
   const token = readCookie(req, COOKIE);
@@ -49,6 +54,9 @@ export function loadUser(req, _res, next) {
       if (Date.now() - parseTime(row.last_seen_at) > 60_000) {
         q.run('UPDATE users SET last_seen_at = ? WHERE id = ?', now(), row.id);
       }
+      // Une action (POST, PATCH…) prouve la présence ; une simple lecture non :
+      // un onglet oublié qui recharge son fil ne doit pas tenir la bulle éveillée.
+      if (req.method !== 'GET' && Date.now() - parseTime(row.active_at) > 15_000) markActive(row.id);
     }
   }
   next();

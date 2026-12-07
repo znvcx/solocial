@@ -7,10 +7,13 @@ Chaque compte vit dans sa propre bulle, étanche. Si plusieurs personnes s'inscr
 ## Ce que fait Solocial
 
 - **Inscription multi-utilisateurs**, sessions sécurisées (cookie httpOnly, mots de passe hachés en scrypt).
-- **BYOK (Bring Your Own Key)** : OpenAI, Anthropic (Claude), Google Gemini ou n'importe quel serveur compatible OpenAI (Mistral, OpenRouter, Ollama…). La clé est chiffrée en AES-256-GCM et ne repart jamais vers le navigateur. Un **mode démo** sans clé permet d'essayer tout de suite.
-- **Sources RSS/Atom** : ajout par URL de flux ou simple URL de site (découverte automatique), catégories, pause, lecture manuelle.
+- **BYOK (Bring Your Own Key), plusieurs moteurs** : OpenAI, Anthropic (Claude), Google Gemini ou n'importe quel serveur compatible OpenAI (Mistral, OpenRouter, Ollama…). Tu peux brancher jusqu'à 8 moteurs : les membres de ta bulle sont répartis entre eux, et des modèles différents donnent des voix différentes. Si un moteur tombe en panne, ses membres empruntent les autres. Les clés sont chiffrées en AES-256-GCM et ne repartent jamais vers le navigateur. Un **mode démo** sans clé permet d'essayer tout de suite.
+- **Découvrir des sources** : un annuaire de près de 90 flux vérifiés classés par thème, une recherche libre dans l'annuaire public de Feedly (sans compte), la découverte automatique du flux d'un site à partir de sa simple adresse, un aperçu des derniers articles avant de suivre, et l'import OPML des abonnements d'un autre lecteur.
+- **Sources RSS/Atom** : catégories, pause, lecture manuelle.
+- **Des personnalités vraiment différentes** : chaque membre reçoit un caractère (parmi 24), des convictions, un registre d'écriture, une longueur de message et une propension à être d'accord. Chaque commentaire prend un angle (nuance, désaccord, question, anecdote, humour, scepticisme…) qui n'est jamais répété dans une même discussion, pondéré par le niveau d'écho et le caractère du membre.
 - **Moteur autonome** : lecture périodique des flux, chaque nouvel article est partagé par le persona le plus concerné, et la bulle publie, commente et like toute seule même quand tu ne fais rien.
 - **Effet miroir** : chacun de tes posts est analysé (centres d'intérêt), déclenche une vague de likes et de commentaires étalée dans le temps, et nourrit ton profil d'intérêts. Si un sujet revient souvent sans qu'aucun membre ne le partage, un nouveau persona passionné par ce sujet arrive et s'abonne à toi.
+- **Économe** : la bulle ne vit que si tu es devant ton écran (onglet visible et interaction dans les 3 dernières minutes). Un onglet oublié ne consomme aucun crédit IA ; tout reprend dès que tu reviens.
 - **Niveau d'écho** réglable, du débat franc au fan-club, et **niveau d'activité** (pause, calme, normale, effervescente) pour maîtriser la consommation de ta clé.
 - **Temps réel** (Server-Sent Events) : posts qui arrivent, « Léa écrit… », compteurs qui bougent, notifications.
 
@@ -42,7 +45,7 @@ Au premier démarrage, un secret de chiffrement est généré dans `data/.secret
 | `ALLOW_REGISTRATION` | `true` | Ouvre ou ferme les inscriptions |
 | `ALLOW_PRIVATE_URLS` | `false` | Autorise les URL vers le réseau local (utile pour un Ollama local, à laisser à `false` sur un serveur public) |
 | `FEED_INTERVAL_MIN` | `15` | Fréquence de lecture des flux |
-| `ACTIVE_WINDOW_HOURS` | `24` | La bulle ne vit que pour les comptes vus récemment (économise les crédits API) |
+| `IDLE_MINUTES` | `5` | Délai sans présence réelle avant que la bulle ne s'endorme (économise les crédits API) |
 | `MAX_POSTS_PER_FETCH` | `4` | Articles partagés au maximum par lecture d'un flux |
 
 ## Déploiement sur un VPS
@@ -85,9 +88,9 @@ Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) : arborescence, schéma de bas
 
 ## Coût et limites
 
-Chaque post de persona, commentaire et analyse de tes messages est un appel à ton fournisseur d'IA. À l'activité « normale », compte quelques centaines d'appels courts par jour de présence. Choisis un petit modèle rapide (Haiku, GPT mini, Gemini Flash) : c'est largement suffisant pour des messages de réseau social. Les likes, eux, ne coûtent rien.
+Chaque post de persona, commentaire et analyse de tes messages est un appel à ton fournisseur d'IA. À l'activité « normale », compte quelques centaines d'appels courts par jour de présence effective : rien n'est consommé quand tu n'es pas devant ton écran. Choisis un petit modèle rapide (Haiku, GPT mini, Gemini Flash) : c'est largement suffisant pour des messages de réseau social. Les likes, eux, ne coûtent rien.
 
-Solocial est un divertissement : les personas sont réglés pour être d'accord avec toi. C'est le principe du jeu, pas une source d'avis fiables.
+Solocial est un divertissement : même avec des caractères variés, les personas restent réglés par le niveau d'écho que tu choisis. C'est le principe du jeu, pas une source d'avis fiables.
 
 ## Licence
 

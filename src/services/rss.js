@@ -75,11 +75,17 @@ export async function resolveFeed(raw) {
     const feed = await parser.parseURL(url);
     return { url, title: feed.title?.trim() || new URL(url).hostname, siteUrl: feed.link || null };
   } catch {
-    const found = await discover(url).catch(() => null);
-    if (found) {
-      await assertPublicUrl(found);
-      const feed = await parser.parseURL(found).catch(() => null);
-      if (feed) return { url: found, title: feed.title?.trim() || new URL(found).hostname, siteUrl: feed.link || url };
+    // 1. La page annonce son flux (<link rel="alternate">) ; 2. sinon, on essaie les chemins habituels.
+    const announced = await discover(url).catch(() => null);
+    const origin = new URL(url).origin;
+    const candidates = [announced, ...['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml', '/index.xml', '/feed/'].map((p) => origin + p)].filter(Boolean);
+    for (const candidate of [...new Set(candidates)]) {
+      if (candidate === url) continue;
+      try {
+        await assertPublicUrl(candidate);
+        const feed = await parser.parseURL(candidate);
+        return { url: candidate, title: feed.title?.trim() || new URL(candidate).hostname, siteUrl: feed.link || url };
+      } catch {}
     }
     throw new HttpError(400, "Aucun flux RSS ou Atom trouvé à cette adresse. Colle l'URL du flux (souvent /feed, /rss ou .xml).");
   }
@@ -146,15 +152,20 @@ export async function fetchFeed(feed, { initial = false } = {}) {
   }
 }
 
-export const SUGGESTED_FEEDS = [
-  { category: 'Actualité', title: 'Le Monde, à la une', url: 'https://www.lemonde.fr/rss/une.xml' },
-  { category: 'Actualité', title: 'franceinfo', url: 'https://www.francetvinfo.fr/titres.rss' },
-  { category: 'Tech', title: 'Numerama', url: 'https://www.numerama.com/feed/' },
-  { category: 'Tech', title: 'Le Monde Pixels', url: 'https://www.lemonde.fr/pixels/rss_full.xml' },
-  { category: 'Tech', title: 'Hacker News', url: 'https://news.ycombinator.com/rss' },
-  { category: 'Tech', title: 'The Verge', url: 'https://www.theverge.com/rss/index.xml' },
-  { category: 'Sport', title: 'franceinfo Sport', url: 'https://www.francetvinfo.fr/sports.rss' },
-  { category: 'Formule 1', title: 'Motorsport F1', url: 'https://fr.motorsport.com/rss/f1/news/' },
-  { category: 'Sciences', title: 'Futura Sciences', url: 'https://www.futura-sciences.com/rss/actualites.xml' },
-  { category: 'Culture', title: 'Le Monde Culture', url: 'https://www.lemonde.fr/culture/rss_full.xml' },
-];
+/** Aperçu d'un flux avant de le suivre : titre, description et derniers articles. */
+export async function previewFeed(raw) {
+  const url = (await assertPublicUrl(raw)).toString();
+  const feed = await parser.parseURL(url);
+  return {
+    url,
+    title: feed.title?.trim() || new URL(url).hostname,
+    site: feed.link || null,
+    description: truncate(stripHtml(feed.description || ''), 200),
+    items: (feed.items || []).slice(0, 5).map((it) => ({
+      title: stripHtml(it.title || '').slice(0, 200),
+      link: it.link || null,
+      date: it.isoDate || null,
+      image: imageOf(it),
+    })),
+  };
+}

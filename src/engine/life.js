@@ -1,4 +1,5 @@
 // La vie autonome : même quand l'utilisateur ne fait rien, la bulle bouge.
+import { activeSince } from '../lib/auth.js';
 import { q, now, parseTime } from '../db/index.js';
 import { config } from '../config.js';
 import { rand, chance, pick } from '../lib/util.js';
@@ -10,9 +11,9 @@ const INTERVAL_MIN = { 1: 25, 2: 9, 3: 3 };
 
 export function sweep() {
   const users = q.all(
-    `SELECT u.id, u.activity_level, u.last_life_at FROM users u JOIN ai_settings s ON s.user_id = u.id
-     WHERE u.activity_level > 0 AND u.last_seen_at >= ?`,
-    now(-config.activeWindowHours * 3600_000)
+    `SELECT u.id, u.activity_level, u.last_life_at FROM users u
+     WHERE u.activity_level > 0 AND u.active_at >= ? AND EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id = u.id)`,
+    activeSince()
   );
   for (const u of users) {
     const interval = (INTERVAL_MIN[u.activity_level] || 9) * 60_000;

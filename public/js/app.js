@@ -3,6 +3,7 @@ import { state, go, dispatchLive } from './state.js';
 import { avatar } from './avatar.js';
 import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ } from './ui.js';
 import { typingHtml, isMe } from './components.js';
+import { startPresence, stopPresence, onPresence } from './presence.js';
 import * as authView from './views/auth.js';
 import * as onboardingView from './views/onboarding.js';
 import * as feedView from './views/feed.js';
@@ -10,6 +11,7 @@ import * as postView from './views/post.js';
 import * as profileView from './views/profile.js';
 import * as notificationsView from './views/notifications.js';
 import * as sourcesView from './views/sources.js';
+import * as discoverView from './views/discover.js';
 import * as settingsView from './views/settings.js';
 
 const app = document.getElementById('app');
@@ -24,6 +26,7 @@ const routes = [
   [/^#\/@([\w]+)$/, profileView, ''],
   [/^#\/notifications$/, notificationsView, 'notifications'],
   [/^#\/sources$/, sourcesView, 'sources'],
+  [/^#\/decouvrir$/, discoverView, 'decouvrir'],
   [/^#\/reglages$/, settingsView, 'reglages'],
 ];
 
@@ -72,6 +75,7 @@ function ensureShell() {
         <div class="nav">
           <a href="#/" data-nav="fil">${icon.home}<span class="label">Fil</span></a>
           <a href="#/notifications" data-nav="notifications">${icon.bell}<span class="label">Notifications</span><span class="badge" data-badge hidden></span></a>
+          <a href="#/decouvrir" data-nav="decouvrir">${icon.compass}<span class="label">Découvrir</span></a>
           <a href="#/sources" data-nav="sources">${icon.rss}<span class="label">Sources</span></a>
           <a href="#/moi" data-nav="moi">${icon.user}<span class="label">Profil</span></a>
           <a href="#/reglages" data-nav="reglages">${icon.cog}<span class="label">Réglages</span></a>
@@ -85,6 +89,7 @@ function ensureShell() {
       <aside class="aside" aria-label="Ta bulle">
         <section>
           <h2>Ta bulle</h2>
+          <p class="sleep-note" role="status">Ta bulle somnole pendant ton absence, pour ne pas consommer tes crédits IA. Elle reprend dès que tu reviens.</p>
           <div class="bubble-cloud" data-cloud></div>
           <p class="aside-hint" data-cloud-hint></p>
         </section>
@@ -222,13 +227,15 @@ function connectStream() {
   on('me', (d) => {
     if (d.followerCount !== undefined) state.me.user.followerCount = d.followerCount;
   });
-  on('ai:error', ({ message }) => {
-    if (state.me.ai?.lastError !== message) toast(esc(message), { error: true, timeout: 7000 });
-    if (state.me.ai) state.me.ai.lastError = message;
+  on('ai:error', ({ keyId, label, message }) => {
+    const k = state.me.keys?.find((x) => x.id === keyId);
+    if (k?.lastError !== message) toast(`${esc(label)} : ${esc(message)}`, { error: true, timeout: 7000 });
+    if (k) Object.assign(k, { status: 'error', lastError: message });
   });
-  on('ai:ok', () => {
-    if (state.me.ai) state.me.ai.lastError = null;
-    $$('[data-ai-banner]').forEach((b) => b.remove());
+  on('ai:ok', ({ keyId }) => {
+    const k = state.me.keys?.find((x) => x.id === keyId);
+    if (k) Object.assign(k, { status: 'ok', lastError: null });
+    if (!state.me.keys?.some((x) => x.status === 'error')) $$('[data-ai-banner]').forEach((b) => b.remove());
   });
   on('post:new');
 }
@@ -313,12 +320,17 @@ setInterval(() => $$('[data-time]').forEach((t) => (t.textContent = timeAgo(t.ge
 export async function signedIn(me) {
   state.me = me;
   connectStream();
+  startPresence();
   route();
 }
+
+onPresence((awake) => document.body.classList.toggle('is-asleep', !awake));
 
 export function signedOut() {
   stream?.close();
   stream = null;
+  stopPresence();
+  document.body.classList.remove('is-asleep');
   state.me = null;
   app.innerHTML = '';
   go('#/');

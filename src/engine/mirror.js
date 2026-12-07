@@ -6,7 +6,7 @@ import { enqueue } from './jobs.js';
 import * as brain from '../services/brain.js';
 import { extractTopics as quickTopics } from '../llm/demo.js';
 import { getContext, bumpInterests } from '../services/settings.js';
-import { ensureCast, pickPersonas, maybeSpawnMirror } from '../services/personas.js';
+import { ensureCast, pickPersonas, pickDiverse, maybeSpawnMirror } from '../services/personas.js';
 
 export async function onUserPost(userId, postId) {
   const ctx = getContext(userId);
@@ -29,9 +29,9 @@ export async function onUserPost(userId, postId) {
     t += rand(3_000, 40_000);
   }
 
-  // Commentaires : les personas qui partagent le sujet passent en premier.
-  const nComments = 1 + (echo >= 50) + (echo >= 80) + (chance(0.4) ? 1 : 0);
-  const commenters = pickPersonas(userId, { topics: names, n: nComments });
+  // Commentaires : le plus concerné par le sujet, puis des tempéraments aussi éloignés que possible.
+  const nComments = 2 + (echo >= 50) + (chance(0.5) ? 1 : 0);
+  const commenters = pickDiverse(userId, { topics: names, n: nComments });
   let c = rand(7_000, 16_000);
   for (const p of commenters) {
     enqueue(userId, 'persona_comment', { postId, personaId: p.id }, c);

@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { state } from '../state.js';
 import { stageHead } from '../components.js';
 import { esc, toast, toastError, $, $$ } from '../ui.js';
-import { aiForm, bindAiForm } from './aiform.js';
+import { mountEngines } from './aiform.js';
 import { signedOut } from '../app.js';
 
 const ECHO = [
@@ -51,9 +51,9 @@ export async function render(view) {
     </section>
 
     <section class="section">
-      <h2>Moteur IA</h2>
-      <p class="lead">Chaque texte de ta bulle est écrit avec ta clé. Elle est chiffrée sur le serveur et jamais renvoyée à ton navigateur.</p>
-      ${await aiForm()}
+      <h2>Moteurs IA</h2>
+      <p class="lead">Chaque texte de ta bulle est écrit avec tes clés. Elles sont chiffrées sur le serveur et jamais renvoyées à ton navigateur. Branche plusieurs fournisseurs ou modèles pour des membres aux voix plus variées.</p>
+      <div data-engines></div>
     </section>
 
     <section class="section">
@@ -65,7 +65,7 @@ export async function render(view) {
       </div>
     </section>`;
 
-  bindAiForm(view, { onSaved: () => toast('Moteur IA enregistré') });
+  await mountEngines($('[data-engines]', view));
 
   $('[data-profile]', view).addEventListener('submit', async (e) => {
     e.preventDefault();

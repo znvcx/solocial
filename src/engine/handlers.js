@@ -5,15 +5,14 @@ import { rand, chance, pick } from '../lib/util.js';
 import { register, enqueue } from './jobs.js';
 import * as brain from '../services/brain.js';
 import { extractTopics as quickTopics } from '../llm/demo.js';
-import { getContext, topInterests } from '../services/settings.js';
+import { getContext, contextFor, topInterests } from '../services/settings.js';
+import { chooseAngle, REPLY_ANGLES } from '../services/traits.js';
 import { ensureCast, pickPersonas, publicPersona, personaInterests } from '../services/personas.js';
 import { getPost, getComment, threadForPrompt } from '../services/posts.js';
 import { notify } from '../services/notifications.js';
 import { fetchFeed } from '../services/rss.js';
 import { onUserPost, onUserComment } from './mirror.js';
 import { plan as planLife } from './life.js';
-
-const usesLLM = (ctx) => ctx.ai.provider !== 'demo';
 
 function insertPost(userId, personaId, content, topics, articleId = null) {
   const r = q.run('INSERT INTO posts (user_id, persona_id, article_id, content, topics) VALUES (?, ?, ?, ?, ?)', userId, personaId, articleId, content, JSON.stringify(topics || []));
@@ -37,8 +36,7 @@ function scheduleAmbient(userId, postId, authorId, topics) {
 register('bootstrap_cast', async (userId) => {
   const ctx = getContext(userId);
   if (!ctx) return false;
-  const created = await ensureCast(ctx);
-  return created.length > 0 && usesLLM(ctx);
+  await ensureCast(ctx);
 });
 
 register('fetch_feed', async (userId, { feedId, initial }) => {
@@ -60,7 +58,8 @@ register('article_post', async (userId, { articleId }) => {
   const hint = [art.category, ...quickTopics(art.title).map((t) => t.topic)];
   const [persona] = pickPersonas(userId, { topics: hint, n: 1 });
   if (!persona) return false;
-  const out = await brain.writeArticlePost(ctx, persona, art);
+  // Chaque persona écrit avec son propre moteur : des voix vraiment différentes.
+  const out = await brain.writeArticlePost(contextFor(ctx, persona), persona, art);
   const postId = tx(() => {
     const id = insertPost(userId, persona.id, out.text, out.topics?.length ? out.topics : hint.slice(0, 2), art.id);
     q.run("UPDATE articles SET status = 'posted' WHERE id = ?", art.id);
@@ -68,7 +67,7 @@ register('article_post', async (userId, { articleId }) => {
   });
   emit(userId, 'post:new', { post: getPost(userId, postId) });
   scheduleAmbient(userId, postId, persona.id, out.topics || hint);
-  return usesLLM(ctx);
+  return true;
 });
 
 register('persona_post', async (userId, { personaId } = {}) => {
@@ -81,11 +80,11 @@ register('persona_post', async (userId, { personaId } = {}) => {
   if (!persona) return false;
   const topic = mirrorTopic || pick(personaInterests(persona)) || 'la vie';
   const headlines = q.all("SELECT title FROM articles WHERE user_id = ? AND status = 'posted' ORDER BY id DESC LIMIT 5", userId).map((a) => a.title);
-  const out = await brain.writeSpontaneousPost(ctx, persona, { topic, headlines });
+  const out = await brain.writeSpontaneousPost(contextFor(ctx, persona), persona, { topic, headlines });
   const postId = insertPost(userId, persona.id, out.text, out.topics);
   emit(userId, 'post:new', { post: getPost(userId, postId) });
   scheduleAmbient(userId, postId, persona.id, out.topics);
-  return usesLLM(ctx);
+  return true;
 });
 
 const commentWithName = (userId, id) =>
@@ -123,18 +122,25 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
     userInterests: topInterests(userId, 6).map((t) => t.topic),
   };
 
+  // Un angle par commentaire, jamais deux fois le même dans un fil : c'est ce qui crée la pluralité.
+  const echo = ctx.user.echo_level;
+  const used = q.all('SELECT angle FROM comments WHERE post_id = ? AND angle IS NOT NULL', postId).map((r) => r.angle);
+  const pctx = contextFor(ctx, persona);
   let text;
+  let angle;
   if (parent) {
-    ({ text } = await brain.writeReply(ctx, persona, ctxPost, { name: parent.name, content: parent.content, isUser: !parent.persona_id }));
+    angle = chooseAngle(persona, { echo, aboutUser: !parent.persona_id, only: REPLY_ANGLES });
+    ({ text } = await brain.writeReply(pctx, persona, ctxPost, { name: parent.name, content: parent.content, isUser: !parent.persona_id }, angle));
     if (parent.persona_id && parent.handle && !text.startsWith('@')) text = `@${parent.handle} ${text}`;
   } else {
-    ({ text } = await brain.writeComment(ctx, persona, ctxPost));
+    angle = chooseAngle(persona, { echo, aboutUser: !post.persona_id, used });
+    ({ text } = await brain.writeComment(pctx, persona, ctxPost, angle));
   }
 
   // On garde le parent réel ; l'interface aplatit les fils sur un niveau.
   const threadParent = parent ? parent.id : null;
   const commentId = tx(() => {
-    const r = q.run('INSERT INTO comments (user_id, post_id, parent_id, persona_id, content) VALUES (?, ?, ?, ?, ?)', userId, postId, threadParent, persona.id, text);
+    const r = q.run('INSERT INTO comments (user_id, post_id, parent_id, persona_id, content, angle) VALUES (?, ?, ?, ?, ?, ?)', userId, postId, threadParent, persona.id, text, angle);
     q.run('UPDATE posts SET comment_count = comment_count + 1 WHERE id = ?', postId);
     return r.lastInsertRowid;
   });
@@ -143,7 +149,7 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
 
   if (parent && !parent.persona_id) notify(userId, 'reply', { personaId, postId, commentId });
   else if (!post.persona_id) notify(userId, 'comment', { personaId, postId, commentId });
-  return usesLLM(ctx);
+  return true;
 });
 
 register('persona_like', async (userId, { postId = null, commentId = null, personaId }) => {

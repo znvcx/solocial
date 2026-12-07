@@ -1,0 +1,744 @@
+{
+ "Actualité": [
+  {
+   "title": "Le Monde",
+   "url": "https://www.lemonde.fr/rss/une.xml",
+   "lang": "fr",
+   "site": "https://www.lemonde.fr/rss/une.xml",
+   "description": "Le Monde.fr - 1er site d’information. Les articles du journal et toute l’actualité en continu : International, France, Société, Economie, Cu",
+   "category": "Actualité"
+  },
+  {
+   "title": "franceinfo",
+   "url": "https://www.francetvinfo.fr/titres.rss",
+   "lang": "fr",
+   "site": "https://www.franceinfo.fr/titres/",
+   "description": "franceinfo - Les Titres",
+   "category": "Actualité"
+  },
+  {
+   "title": "Libération",
+   "url": "https://www.liberation.fr/arc/outboundfeeds/rss-all/collection/accueil-une/?outputType=xml",
+   "lang": "fr",
+   "site": "https://www.liberation.fr",
+   "description": "Libération News Feed",
+   "category": "Actualité"
+  },
+  {
+   "title": "Le Figaro",
+   "url": "https://www.lefigaro.fr/rss/figaro_actualites.xml",
+   "lang": "fr",
+   "site": "http://www.lefigaro.fr",
+   "description": "A la Une : Retrouvez toute l'actualité en France, à l'international, l'actualité économique et politique avec Le Figaro",
+   "category": "Actualité"
+  },
+  {
+   "title": "20 Minutes",
+   "url": "https://www.20minutes.fr/feeds/rss-une.xml",
+   "lang": "fr",
+   "site": "https://www.20minutes.fr",
+   "description": "20 Minutes, information en continu. Actualités, Politique, Football, People, High Tech - 20minutes.fr",
+   "category": "Actualité"
+  },
+  {
+   "title": "Ouest-France",
+   "url": "https://www.ouest-france.fr/rss/une",
+   "lang": "fr",
+   "site": "https://www.ouest-france.fr/rss/une",
+   "description": "A la une de Ouest-France",
+   "category": "Actualité"
+  },
+  {
+   "title": "Mediapart",
+   "url": "https://www.mediapart.fr/articles/feed",
+   "lang": "fr",
+   "site": "https://www.mediapart.fr/",
+   "description": "Mediapart",
+   "category": "Actualité"
+  },
+  {
+   "title": "Le Temps",
+   "url": "https://www.letemps.ch/articles.rss",
+   "lang": "fr",
+   "site": "https://www.letemps.ch/articles",
+   "description": "Retrouvez sur LeTemps.ch les informations en continu, enquêtes, analyses, dossiers spéciaux, opinions, graphiques, podcasts et vidéos.",
+   "category": "Actualité"
+  }
+ ],
+ "International": [
+  {
+   "title": "Courrier international",
+   "url": "https://www.courrierinternational.com/feed/all/rss.xml",
+   "lang": "fr",
+   "site": "https://www.courrierinternational.com/feed/all/rss.xml",
+   "description": "Derniers articles parus sur Courrier international",
+   "category": "International"
+  },
+  {
+   "title": "France 24",
+   "url": "https://www.france24.com/fr/rss",
+   "lang": "fr",
+   "site": "https://www.france24.com/fr/",
+   "description": "France 24 décrypte l’actualité internationale, politique, l’économie, l’environnement, la culture, le sport, en France et à l’international ",
+   "category": "International"
+  },
+  {
+   "title": "BBC News",
+   "url": "https://feeds.bbci.co.uk/news/rss.xml",
+   "lang": "en",
+   "site": "https://www.bbc.co.uk/news",
+   "description": "BBC News - News Front Page",
+   "category": "International"
+  },
+  {
+   "title": "The New York Times",
+   "url": "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml",
+   "lang": "en",
+   "site": "https://www.nytimes.com",
+   "description": "",
+   "category": "International"
+  },
+  {
+   "title": "Le Monde International",
+   "url": "https://www.lemonde.fr/international/rss_full.xml",
+   "lang": "fr",
+   "site": "https://www.lemonde.fr/international/rss_full.xml",
+   "description": "International  - Découvrez gratuitement tous les articles, les vidéos et les infographies de la rubrique International sur Le Monde.fr.",
+   "category": "International"
+  }
+ ],
+ "Tech": [
+  {
+   "title": "Numerama",
+   "url": "https://www.numerama.com/feed/",
+   "lang": "fr",
+   "site": "https://www.numerama.com/",
+   "description": "",
+   "category": "Tech"
+  },
+  {
+   "title": "Le Monde Pixels",
+   "url": "https://www.lemonde.fr/pixels/rss_full.xml",
+   "lang": "fr",
+   "site": "https://www.lemonde.fr/pixels/rss_full.xml",
+   "description": "Pixels  - Découvrez gratuitement tous les articles, les vidéos et les infographies de la rubrique Pixels sur Le Monde.fr.",
+   "category": "Tech"
+  },
+  {
+   "title": "Frandroid",
+   "url": "https://www.frandroid.com/feed",
+   "lang": "fr",
+   "site": "https://www.frandroid.com/",
+   "description": "La référence tech pour s’informer, comparer et bien acheter",
+   "category": "Tech"
+  },
+  {
+   "title": "01net",
+   "url": "https://www.01net.com/actualites/feed/",
+   "lang": "fr",
+   "site": "https://www.01net.com/actualites/",
+   "description": "Actualité tech, tests produits, astuces & téléchargements",
+   "category": "Tech"
+  },
+  {
+   "title": "Next",
+   "url": "https://next.ink/feed/",
+   "lang": "fr",
+   "site": "https://next.ink",
+   "description": "Next - Actualités informatiques et numériques au quotidien",
+   "category": "Tech"
+  },
+  {
+   "title": "Korben",
+   "url": "https://korben.info/feed",
+   "lang": "fr",
+   "site": "https://korben.info",
+   "description": "Découvrez les dernières actualités tech, astuces et analyses sur Korben.info",
+   "category": "Tech"
+  },
+  {
+   "title": "Journal du Geek",
+   "url": "https://www.journaldugeek.com/feed/",
+   "lang": "fr",
+   "site": "https://www.journaldugeek.com/",
+   "description": "Journal du Geek - Source d'actualité High-tech : téléphone mobile, tablette, gadgets... tout l'univers Geek !",
+   "category": "Tech"
+  },
+  {
+   "title": "Presse-citron",
+   "url": "https://www.presse-citron.net/feed/",
+   "lang": "fr",
+   "site": "https://www.presse-citron.net/",
+   "description": "Connectez-vous à l'innovation",
+   "category": "Tech"
+  },
+  {
+   "title": "The Verge",
+   "url": "https://www.theverge.com/rss/index.xml",
+   "lang": "en",
+   "site": "https://www.theverge.com",
+   "description": "",
+   "category": "Tech"
+  },
+  {
+   "title": "Ars Technica",
+   "url": "https://feeds.arstechnica.com/arstechnica/index",
+   "lang": "en",
+   "site": "https://arstechnica.com",
+   "description": "Serving the Technologist since 1998. News, reviews, and analysis.",
+   "category": "Tech"
+  },
+  {
+   "title": "TechCrunch",
+   "url": "https://techcrunch.com/feed/",
+   "lang": "en",
+   "site": "https://techcrunch.com/",
+   "description": "Startup and Technology News",
+   "category": "Tech"
+  },
+  {
+   "title": "Wired",
+   "url": "https://www.wired.com/feed/rss",
+   "lang": "en",
+   "site": "https://www.wired.com",
+   "description": "The latest from www.wired.com",
+   "category": "Tech"
+  },
+  {
+   "title": "Hacker News",
+   "url": "https://news.ycombinator.com/rss",
+   "lang": "en",
+   "site": "https://news.ycombinator.com/",
+   "description": "Links for the intellectually curious, ranked by readers.",
+   "category": "Tech"
+  }
+ ],
+ "Code": [
+  {
+   "title": "Smashing Magazine",
+   "url": "https://www.smashingmagazine.com/feed/",
+   "lang": "en",
+   "site": "https://www.smashingmagazine.com/",
+   "description": "Recent content in Articles on Smashing Magazine — For Web Designers And Developers",
+   "category": "Code"
+  },
+  {
+   "title": "CSS-Tricks",
+   "url": "https://css-tricks.com/feed/",
+   "lang": "en",
+   "site": "https://css-tricks.com",
+   "description": "A learning community for front-end designers and developers",
+   "category": "Code"
+  },
+  {
+   "title": "The GitHub Blog",
+   "url": "https://github.blog/feed/",
+   "lang": "en",
+   "site": "https://blog.github.com/",
+   "description": "Updates, ideas, and inspiration from GitHub to help developers build and design software.",
+   "category": "Code"
+  },
+  {
+   "title": "DEV Community",
+   "url": "https://dev.to/feed",
+   "lang": "en",
+   "site": "https://dev.to",
+   "description": "The most recent home feed on DEV Community.",
+   "category": "Code"
+  },
+  {
+   "title": "Lobsters",
+   "url": "https://lobste.rs/rss",
+   "lang": "en",
+   "site": "https://lobste.rs/",
+   "description": "",
+   "category": "Code"
+  },
+  {
+   "title": "Simon Willison",
+   "url": "https://simonwillison.net/atom/everything/",
+   "lang": "en",
+   "site": "http://simonwillison.net/",
+   "description": "",
+   "category": "Code"
+  },
+  {
+   "title": "Grafikart",
+   "url": "https://grafikart.fr/feed.rss",
+   "lang": "fr",
+   "site": "https://grafikart.fr",
+   "description": "Grafikart.fr",
+   "category": "Code"
+  }
+ ],
+ "IA": [
+  {
+   "title": "OpenAI News",
+   "url": "https://openai.com/news/rss.xml",
+   "lang": "en",
+   "site": "https://openai.com/news",
+   "description": "The OpenAI blog",
+   "category": "IA"
+  },
+  {
+   "title": "Google AI",
+   "url": "https://blog.google/technology/ai/rss/",
+   "lang": "en",
+   "site": "https://blog.google/innovation-and-ai/technology/ai/",
+   "description": "AI",
+   "category": "IA"
+  },
+  {
+   "title": "Hugging Face",
+   "url": "https://huggingface.co/blog/feed.xml",
+   "lang": "en",
+   "site": "https://huggingface.co/blog",
+   "description": "The Hugging Face blog",
+   "category": "IA"
+  },
+  {
+   "title": "MIT Technology Review IA",
+   "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+   "lang": "en",
+   "site": "https://www.technologyreview.com",
+   "description": "",
+   "category": "IA"
+  },
+  {
+   "title": "ActuIA",
+   "url": "https://www.actuia.com/feed/",
+   "lang": "fr",
+   "site": "https://www.actuia.com/feed",
+   "description": "Actualité de l'intelligence artificielle",
+   "category": "IA"
+  }
+ ],
+ "Sciences": [
+  {
+   "title": "Futura Sciences",
+   "url": "https://www.futura-sciences.com/rss/actualites.xml",
+   "lang": "fr",
+   "site": "https://www.futura-sciences.com",
+   "description": "L'actualité des sciences et technologies.",
+   "category": "Sciences"
+  },
+  {
+   "title": "Sciences et Avenir",
+   "url": "https://www.sciencesetavenir.fr/rss.xml",
+   "lang": "fr",
+   "site": "https://www.sciencesetavenir.fr",
+   "description": "Toute l'information scientifique et les dernières découvertes",
+   "category": "Sciences"
+  },
+  {
+   "title": "The Conversation France",
+   "url": "https://theconversation.com/fr/articles.atom",
+   "lang": "fr",
+   "site": "https://theconversation.com",
+   "description": "",
+   "category": "Sciences"
+  },
+  {
+   "title": "Pour la Science",
+   "url": "https://www.pourlascience.fr/rss.xml",
+   "lang": "fr",
+   "site": "https://www.pourlascience.fr",
+   "description": "Les derniers article de \"Pour la Science\"",
+   "category": "Sciences"
+  },
+  {
+   "title": "CNRS Le journal",
+   "url": "https://lejournal.cnrs.fr/rss",
+   "lang": "fr",
+   "site": "https://lejournal.cnrs.fr/",
+   "description": "Donner du sens à la science",
+   "category": "Sciences"
+  },
+  {
+   "title": "Quanta Magazine",
+   "url": "https://www.quantamagazine.org/feed/",
+   "lang": "en",
+   "site": "https://www.quantamagazine.org",
+   "description": "Illuminating science",
+   "category": "Sciences"
+  },
+  {
+   "title": "Nature",
+   "url": "https://www.nature.com/nature.rss",
+   "lang": "en",
+   "site": "http://feeds.nature.com/nature/rss/current",
+   "description": "Nature is the foremost international weekly scientific journal in the world and is the flagship journal for Nature Portfolio. It publishes t",
+   "category": "Sciences"
+  }
+ ],
+ "Espace": [
+  {
+   "title": "NASA",
+   "url": "https://www.nasa.gov/news-release/feed/",
+   "lang": "en",
+   "site": "https://www.nasa.gov",
+   "description": "Official National Aeronautics and Space Administration Website",
+   "category": "Espace"
+  },
+  {
+   "title": "Space.com",
+   "url": "https://www.space.com/feeds/all",
+   "lang": "en",
+   "site": "https://www.space.com/feeds.xml",
+   "description": "All the latest content from the Space.com team",
+   "category": "Espace"
+  }
+ ],
+ "Jeux vidéo": [
+  {
+   "title": "Gamekult",
+   "url": "https://www.gamekult.com/feed.xml",
+   "lang": "fr",
+   "site": "https://www.gamekult.com/",
+   "description": "Dernieres actualites de jeux video par la rédaction de Gamekult.com",
+   "category": "Jeux vidéo"
+  },
+  {
+   "title": "Jeuxvideo.com",
+   "url": "https://www.jeuxvideo.com/rss/rss.xml",
+   "lang": "fr",
+   "site": "https://www.jeuxvideo.com",
+   "description": "Le m&eacute;dia de r&eacute;f&eacute;rence des gamers - Jeux Vid&eacute;o PC et Consoles",
+   "category": "Jeux vidéo"
+  },
+  {
+   "title": "Polygon",
+   "url": "https://www.polygon.com/rss/index.xml",
+   "lang": "en",
+   "site": "https://www.polygon.com ",
+   "description": "Your source for the latest in video games, sci-fi, fantasy, tabletop games, anime, horror, books, and comics.",
+   "category": "Jeux vidéo"
+  },
+  {
+   "title": "IGN",
+   "url": "https://feeds.feedburner.com/ign/all",
+   "lang": "en",
+   "site": "https://www.ign.com/articles",
+   "description": "The latest IGN news, reviews and videos about video games, movies, TV, tech and comics",
+   "category": "Jeux vidéo"
+  },
+  {
+   "title": "Rock Paper Shotgun",
+   "url": "https://www.rockpapershotgun.com/feed",
+   "lang": "en",
+   "site": "https://www.rockpapershotgun.com/feed",
+   "description": "This is a feed of the latest articles from Rock Paper Shotgun.",
+   "category": "Jeux vidéo"
+  }
+ ],
+ "Cinéma & séries": [
+  {
+   "title": "AlloCiné",
+   "url": "https://www.allocine.fr/rss/news.xml",
+   "lang": "fr",
+   "site": "https://www.allocine.fr",
+   "description": "AlloCiné, le site de référence du cinéma et des séries tv ! Découvrez notre recherche d'horaires de films, l'actualité ciné et séries, les d",
+   "category": "Cinéma & séries"
+  },
+  {
+   "title": "Écran Large",
+   "url": "https://www.ecranlarge.com/rss",
+   "lang": "fr",
+   "site": "https://www.ecranlarge.com",
+   "description": "",
+   "category": "Cinéma & séries"
+  },
+  {
+   "title": "Variety",
+   "url": "https://variety.com/feed/",
+   "lang": "en",
+   "site": "https://variety.com",
+   "description": "Entertainment news, film reviews, awards, film festivals, box office, entertainment industry conferences",
+   "category": "Cinéma & séries"
+  },
+  {
+   "title": "Le Monde Culture",
+   "url": "https://www.lemonde.fr/culture/rss_full.xml",
+   "lang": "fr",
+   "site": "https://www.lemonde.fr/culture/rss_full.xml",
+   "description": "Culture  - Découvrez gratuitement tous les articles, les vidéos et les infographies de la rubrique Culture sur Le Monde.fr.",
+   "category": "Cinéma & séries"
+  }
+ ],
+ "Musique & livres": [
+  {
+   "title": "Pitchfork",
+   "url": "https://pitchfork.com/rss/news/",
+   "lang": "en",
+   "site": "https://pitchfork.com",
+   "description": "News content RSS feed",
+   "category": "Musique & livres"
+  },
+  {
+   "title": "Stereogum",
+   "url": "https://www.stereogum.com/feed/",
+   "lang": "en",
+   "site": "https://stereogum.com/",
+   "description": "The world's best music blog.",
+   "category": "Musique & livres"
+  },
+  {
+   "title": "Le Monde des livres",
+   "url": "https://www.lemonde.fr/livres/rss_full.xml",
+   "lang": "fr",
+   "site": "https://www.lemonde.fr/livres/rss_full.xml",
+   "description": "Livres  - Découvrez gratuitement tous les articles, les vidéos et les infographies de la rubrique Livres sur Le Monde.fr.",
+   "category": "Musique & livres"
+  }
+ ],
+ "Sport": [
+  {
+   "title": "franceinfo Sport",
+   "url": "https://www.francetvinfo.fr/sports.rss",
+   "lang": "fr",
+   "site": "https://www.franceinfo.fr/sports/",
+   "description": "franceinfo- Sports",
+   "category": "Sport"
+  },
+  {
+   "title": "BBC Sport",
+   "url": "https://feeds.bbci.co.uk/sport/rss.xml",
+   "lang": "en",
+   "site": "https://www.bbc.co.uk/sport",
+   "description": "BBC Sport - Sport Front Page",
+   "category": "Sport"
+  },
+  {
+   "title": "ESPN",
+   "url": "https://www.espn.com/espn/rss/news",
+   "lang": "en",
+   "site": "https://www.espn.com",
+   "description": "Latest TOP news from www.espn.com",
+   "category": "Sport"
+  },
+  {
+   "title": "Foot Mercato",
+   "url": "https://www.footmercato.net/flux-rss",
+   "lang": "fr",
+   "site": "https://www.footmercato.net",
+   "description": "Suivez toute l'actu du football en direct : Info transfert, mercato et résultats. L'actualité des joueurs et des clubs de foot en France et ",
+   "category": "Football"
+  },
+  {
+   "title": "BBC Football",
+   "url": "https://feeds.bbci.co.uk/sport/football/rss.xml",
+   "lang": "en",
+   "site": "https://www.bbc.co.uk/sport/football",
+   "description": "BBC Sport - Football",
+   "category": "Football"
+  },
+  {
+   "title": "Velonews",
+   "url": "https://www.velonews.com/feed/",
+   "lang": "en",
+   "site": "https://velo.outsideonline.com/",
+   "description": "Competitive Cycling News, Race Results and Bike Reviews",
+   "category": "Sport"
+  },
+  {
+   "title": "Runner’s World",
+   "url": "https://www.runnersworld.com/rss/all.xml/",
+   "lang": "en",
+   "site": "https://www.runnersworld.com/",
+   "description": "RSS feed for Latest Content - Runner's World",
+   "category": "Sport"
+  }
+ ],
+ "Formule 1": [
+  {
+   "title": "Motorsport F1",
+   "url": "https://fr.motorsport.com/rss/f1/news/",
+   "lang": "fr",
+   "site": "https://fr.motorsport.com/f1/news/?utm_source=RSS&utm_medium=referral&utm_campaign=RSS-F1&utm_term=News&utm_content=fr",
+   "description": "",
+   "category": "Formule 1"
+  },
+  {
+   "title": "Autosport F1",
+   "url": "https://www.autosport.com/rss/f1/news/",
+   "lang": "en",
+   "site": "https://www.autosport.com/f1/news/?utm_source=RSS&utm_medium=referral&utm_campaign=RSS-F1&utm_term=News&utm_content=uk",
+   "description": "",
+   "category": "Formule 1"
+  }
+ ],
+ "Économie": [
+  {
+   "title": "La Tribune",
+   "url": "https://www.latribune.fr/rss/rubriques/actualite.html",
+   "lang": "fr",
+   "site": "https://www.latribune.fr/rubriques/economie-2",
+   "description": "Flux RSS de la rubrique rubriques/economie-2",
+   "category": "Économie"
+  },
+  {
+   "title": "Le Monde Économie",
+   "url": "https://www.lemonde.fr/economie/rss_full.xml",
+   "lang": "fr",
+   "site": "https://www.lemonde.fr/economie/rss_full.xml",
+   "description": "Économie  - Découvrez gratuitement tous les articles, les vidéos et les infographies de la rubrique Économie sur Le Monde.fr.",
+   "category": "Économie"
+  },
+  {
+   "title": "Alternatives économiques",
+   "url": "https://www.alternatives-economiques.fr/rss.xml",
+   "lang": "fr",
+   "site": "https://www.alternatives-economiques.fr/",
+   "description": "Analyse l’actualité économique, sociale, politique et environnementale en France, en Europe et à l’international.",
+   "category": "Économie"
+  }
+ ],
+ "Cuisine": [
+  {
+   "title": "Cuisine Addict",
+   "url": "http://cuisine-addict.com/feed/",
+   "lang": "fr",
+   "site": "https://cuisine-addict.com",
+   "description": "Blog de cuisine fun & coloré",
+   "category": "Cuisine"
+  },
+  {
+   "title": "Chocolate & Zucchini",
+   "url": "https://cnz.to/feed/",
+   "lang": "fr",
+   "site": "https://cnz.to/",
+   "description": "Simple Recipes from my Paris Kitchen",
+   "category": "Cuisine"
+  },
+  {
+   "title": "Bon Appétit",
+   "url": "https://www.bonappetit.com/feed/rss",
+   "lang": "en",
+   "site": "https://www.bonappetit.com",
+   "description": "The latest from www.bonappetit.com",
+   "category": "Cuisine"
+  }
+ ],
+ "Design": [
+  {
+   "title": "Dezeen",
+   "url": "https://www.dezeen.com/feed/",
+   "lang": "en",
+   "site": "https://www.dezeen.com/",
+   "description": "architecture and design magazine",
+   "category": "Design"
+  },
+  {
+   "title": "Colossal",
+   "url": "https://www.thisiscolossal.com/feed/",
+   "lang": "en",
+   "site": "https://www.thisiscolossal.com/",
+   "description": "The best of art, craft, and visual culture since 2010.",
+   "category": "Design"
+  },
+  {
+   "title": "designboom",
+   "url": "https://www.designboom.com/feed/",
+   "lang": "en",
+   "site": "https://www.designboom.com/",
+   "description": "designboom magazine | your first source for architecture, design & art news",
+   "category": "Design"
+  }
+ ],
+ "Écologie": [
+  {
+   "title": "Reporterre",
+   "url": "https://reporterre.net/spip.php?page=backend",
+   "lang": "fr",
+   "site": "https://reporterre.net/",
+   "description": "Reporterre est un média indépendant qui publie chaque jour des articles, enquêtes et reportages sur l\"écologie. En accès libre, sans publici",
+   "category": "Écologie"
+  },
+  {
+   "title": "Bon Pote",
+   "url": "https://bonpote.com/feed/",
+   "lang": "fr",
+   "site": "https://bonpote.com/",
+   "description": "Écologie, Démocratie, Numérique",
+   "category": "Écologie"
+  },
+  {
+   "title": "Le Monde Planète",
+   "url": "https://www.lemonde.fr/planete/rss_full.xml",
+   "lang": "fr",
+   "site": "https://www.lemonde.fr/planete/rss_full.xml",
+   "description": "Planète  - Découvrez gratuitement tous les articles, les vidéos et les infographies de la rubrique Planète sur Le Monde.fr.",
+   "category": "Écologie"
+  },
+  {
+   "title": "Vert",
+   "url": "https://vert.eco/feed",
+   "lang": "fr",
+   "site": "https://vert.eco",
+   "description": "",
+   "category": "Écologie"
+  }
+ ],
+ "Voyage & photo": [
+  {
+   "title": "Atlas Obscura",
+   "url": "https://www.atlasobscura.com/feeds/latest",
+   "lang": "en",
+   "site": "https://www.atlasobscura.com",
+   "description": "New wonders and curiosities added to the Atlas.",
+   "category": "Voyage & photo"
+  },
+  {
+   "title": "PetaPixel",
+   "url": "https://petapixel.com/feed/",
+   "lang": "en",
+   "site": "https://petapixel.com/",
+   "description": "Photography and Camera News, Reviews, and Inspiration",
+   "category": "Voyage & photo"
+  },
+  {
+   "title": "Le Monde Voyage",
+   "url": "https://www.lemonde.fr/m-voyage/rss_full.xml",
+   "lang": "fr",
+   "site": "https://www.lemonde.fr/m-voyage/rss_full.xml",
+   "description": "Voyage  - Découvrez gratuitement tous les articles, les vidéos et les infographies de la rubrique Voyage sur Le Monde.fr.",
+   "category": "Voyage & photo"
+  }
+ ],
+ "Auto & mobilité": [
+  {
+   "title": "Automobile Propre",
+   "url": "https://www.automobile-propre.com/feed/",
+   "lang": "fr",
+   "site": "https://www.bevolt.com/",
+   "description": "Les derniers contenus publiés sur Bevolt (actualités, bons plans, essais, dossiers, vidéos, podcasts, sélections, témoignages).",
+   "category": "Auto & mobilité"
+  },
+  {
+   "title": "Caradisiac",
+   "url": "https://www.caradisiac.com/rss.xml",
+   "lang": "fr",
+   "site": "http://www.caradisiac.com",
+   "description": "L'actualité automobile en continu sur Caradisiac.com",
+   "category": "Auto & mobilité"
+  }
+ ],
+ "Humour": [
+  {
+   "title": "Le Gorafi",
+   "url": "https://www.legorafi.fr/feed/",
+   "lang": "fr",
+   "site": "https://www.legorafi.fr/",
+   "description": "Toute l'information selon des sources contradictoires",
+   "category": "Humour"
+  },
+  {
+   "title": "The Onion",
+   "url": "https://theonion.com/rss",
+   "lang": "en",
+   "site": "https://theonion.com/",
+   "description": "America’s Finest News Source",
+   "category": "Humour"
+  }
+ ]
+}

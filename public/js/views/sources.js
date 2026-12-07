@@ -33,31 +33,28 @@ function row(f) {
 
 export async function render(view) {
   view.innerHTML = `${stageHead('Sources')}${skeletons(2)}`;
-  let { feeds, suggested } = await api.get('/feeds');
+  let { feeds } = await api.get('/feeds');
   // Nœud propre à cette vue : ses écouteurs disparaissent avec elle.
   const root = document.createElement('div');
   view.replaceChildren(root);
 
   function draw() {
-    const followed = new Set(feeds.map((f) => f.url));
-    const cats = [...new Set([...feeds.map((f) => f.category), ...suggested.map((s) => s.category)])];
+    const cats = [...new Set(feeds.map((f) => f.category))];
     const groups = feeds.reduce((acc, f) => ((acc[f.category] ||= []).push(f), acc), {});
-    const left = suggested.filter((s) => !followed.has(s.url));
     root.innerHTML = `
-      ${stageHead('Sources', { sub: `${feeds.length} flux suivi${feeds.length > 1 ? 's' : ''}` })}
+      ${stageHead('Sources', { sub: `${feeds.length} flux suivi${feeds.length > 1 ? 's' : ''}`, right: `<a class="btn btn-primary btn-small" href="#/decouvrir">${icon.compass}Découvrir des sources</a>` })}
       <section class="section">
         <h2>Ajouter une source</h2>
-        <p class="lead">Colle l’adresse d’un flux RSS ou Atom, ou simplement celle d’un site : Solocial cherche son flux tout seul.</p>
+        <p class="lead">Colle l’adresse d’un flux RSS ou Atom, ou simplement celle d’un site : Solocial cherche son flux tout seul. Pour parcourir les sources par thème, ouvre <a href="#/decouvrir"><b>Découvrir</b></a>.</p>
         <form data-add class="grid-2" style="grid-template-columns:2fr 1fr;align-items:end">
           <label class="field"><span>Adresse</span><input class="input" name="url" placeholder="https://exemple.fr" inputmode="url" required></label>
           <label class="field"><span>Catégorie</span><input class="input" name="category" list="cats" placeholder="Tech, F1…" maxlength="30"><datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
           <div class="actions-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Ajouter</button><span class="form-error" data-error role="alert"></span></div>
         </form>
-        ${
-          left.length
-            ? `<div class="suggest" data-suggest>${left.map((s) => `<button type="button" data-url="${esc(s.url)}" data-cat="${esc(s.category)}">${icon.plus}${esc(s.title)} <small>${esc(s.category)}</small></button>`).join('')}</div>`
-            : ''
-        }
+        <div class="actions-row">
+          <label class="btn btn-quiet btn-small file-btn">${icon.upload}Importer un fichier OPML<input type="file" accept=".opml,.xml,text/xml,application/xml" data-opml hidden></label>
+          <span class="note">Pour récupérer d’un coup tes abonnements d’un autre lecteur RSS (Feedly, Inoreader, NetNewsWire…).</span>
+        </div>
       </section>
       ${
         feeds.length
@@ -92,9 +89,24 @@ export async function render(view) {
     add(f.url.value.trim(), f.category.value.trim(), f.querySelector('[type=submit]'));
   });
 
+  root.addEventListener('change', async (e) => {
+    if (!e.target.matches('[data-opml]')) return;
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 2_000_000) return toastError(new Error('Ce fichier est trop lourd (2 Mo maximum).'));
+    try {
+      toast('Import en cours…', { timeout: 2000 });
+      const r = await api.post('/feeds/opml', { opml: await file.text() });
+      ({ feeds } = await api.get('/feeds'));
+      state.me.counts.feeds = feeds.length;
+      draw();
+      toast(`${r.added} source${r.added > 1 ? 's' : ''} importée${r.added > 1 ? 's' : ''} sur ${r.found}.${r.errors.length ? ` ${r.errors.length} ignorée${r.errors.length > 1 ? 's' : ''}.` : ''}`, { timeout: 6000 });
+    } catch (err) {
+      toastError(err);
+    }
+  });
+
   root.addEventListener('click', async (e) => {
-    const s = e.target.closest('[data-suggest] button');
-    if (s) return add(s.dataset.url, s.dataset.cat, s);
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const id = Number(b.closest('[data-feed-id]').dataset.feedId);

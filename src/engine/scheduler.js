@@ -1,3 +1,4 @@
+import { activeSince } from '../lib/auth.js';
 import { q, now } from '../db/index.js';
 import { config } from '../config.js';
 import { work, recover, cleanup } from './jobs.js';
@@ -11,10 +12,9 @@ function feedSweep() {
   const feeds = q.all(
     `SELECT f.* FROM feeds f
      JOIN users u ON u.id = f.user_id
-     JOIN ai_settings s ON s.user_id = f.user_id
-     WHERE f.active = 1 AND u.last_seen_at >= ? AND (f.last_fetched_at IS NULL OR f.last_fetched_at <= ?)
+     WHERE EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id = f.user_id) AND f.active = 1 AND u.active_at >= ? AND (f.last_fetched_at IS NULL OR f.last_fetched_at <= ?)
      ORDER BY f.last_fetched_at LIMIT 4`,
-    now(-config.activeWindowHours * 3600_000),
+    activeSince(),
     now(-config.feedIntervalMin * 60_000)
   );
   for (const feed of feeds) {

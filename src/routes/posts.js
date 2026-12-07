@@ -4,6 +4,7 @@ import { HttpError } from '../lib/util.js';
 import { enqueue } from '../engine/jobs.js';
 import { onUserLike } from '../engine/mirror.js';
 import { getPost, listPosts, listComments, getComment } from '../services/posts.js';
+import { hasAI } from '../services/settings.js';
 
 export const router = Router();
 
@@ -28,7 +29,7 @@ router.post('/', (req, res) => {
   const content = String(req.body.content || '').trim();
   if (!content) throw new HttpError(400, 'Écris quelque chose avant de publier.');
   if (content.length > 1000) throw new HttpError(400, 'Un post est limité à 1000 caractères.');
-  if (!q.one('SELECT 1 FROM ai_settings WHERE user_id = ?', req.user.id)) throw new HttpError(400, 'Configure ton moteur IA pour que ta bulle puisse te répondre.');
+  if (!hasAI(req.user.id)) throw new HttpError(400, 'Configure ton moteur IA pour que ta bulle puisse te répondre.');
   const r = q.run('INSERT INTO posts (user_id, content) VALUES (?, ?)', req.user.id, content);
   enqueue(req.user.id, 'analyze_user_post', { postId: r.lastInsertRowid });
   res.status(201).json({ post: getPost(req.user.id, r.lastInsertRowid) });

@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   activity_level  INTEGER NOT NULL DEFAULT 2,   -- 0 pause, 1 calme, 2 normal, 3 effervescent
   follower_count  INTEGER NOT NULL DEFAULT 0,
   last_seen_at    TEXT,
+  active_at       TEXT,
   last_life_at    TEXT,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -24,17 +25,23 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS ai_settings (
-  user_id        INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+-- Plusieurs moteurs par utilisateur : chaque persona écrit avec l'un d'eux.
+CREATE TABLE IF NOT EXISTS ai_keys (
+  id             INTEGER PRIMARY KEY,
+  user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   provider       TEXT NOT NULL CHECK (provider IN ('openai','anthropic','gemini','openai_compatible','demo')),
   model          TEXT NOT NULL,
+  label          TEXT,
   api_key_enc    TEXT,              -- AES-256-GCM, jamais renvoyée au client
   key_hint       TEXT,              -- 4 derniers caractères, pour l'affichage
   base_url       TEXT,
+  is_default     INTEGER NOT NULL DEFAULT 0,  -- sert aux tâches internes (analyse, casting)
+  status         TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','error')),
   last_error     TEXT,
   last_error_at  TEXT,
-  updated_at     TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE INDEX IF NOT EXISTS ai_keys_user ON ai_keys (user_id);
 
 CREATE TABLE IF NOT EXISTS feeds (
   id               INTEGER PRIMARY KEY,
@@ -79,6 +86,12 @@ CREATE TABLE IF NOT EXISTS personas (
   activity      INTEGER NOT NULL DEFAULT 3,   -- 1..5
   followers     INTEGER NOT NULL DEFAULT 0,
   follows_user  INTEGER NOT NULL DEFAULT 0,   -- ce persona est abonné à l'utilisateur
+  archetype     TEXT NOT NULL DEFAULT '',     -- ex : "sceptique qui réclame des sources"
+  worldview     TEXT NOT NULL DEFAULT '',     -- convictions, ce qui l'agace
+  agreeableness INTEGER NOT NULL DEFAULT 50,  -- 0 = contredit presque toujours, 100 = approuve presque toujours
+  register      TEXT NOT NULL DEFAULT '',     -- familier, soutenu, SMS…
+  length_pref   TEXT NOT NULL DEFAULT '',
+  ai_key_id     INTEGER REFERENCES ai_keys(id) ON DELETE SET NULL,
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, handle)
 );
@@ -104,6 +117,7 @@ CREATE TABLE IF NOT EXISTS comments (
   parent_id   INTEGER REFERENCES comments(id) ON DELETE CASCADE,
   persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
   content     TEXT NOT NULL,
+  angle       TEXT,                 -- angle choisi pour un commentaire de persona
   like_count  INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );

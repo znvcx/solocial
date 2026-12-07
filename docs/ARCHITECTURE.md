@@ -20,6 +20,7 @@ solocial/
 │   ├── config.js              # Variables d'environnement, secret de chiffrement
 │   ├── db/
 │   │   ├── schema.sql         # Schéma complet (idempotent)
+│   │   ├── migrate.js         # Mise à niveau des bases existantes
 │   │   └── index.js           # Connexion, helpers q.one / q.all / q.run, transactions
 │   ├── lib/
 │   │   ├── auth.js            # Sessions, protection CSRF, limiteur de tentatives
@@ -33,11 +34,14 @@ solocial/
 │   │   └── providers/         # openai.js (+ compatibles), anthropic.js, gemini.js
 │   ├── services/
 │   │   ├── brain.js           # TOUS les prompts : personas, posts, commentaires, analyse d'intérêts
+│   │   ├── traits.js          # Caractères, registres, angles de commentaire (diversité imposée par le code)
+│   │   ├── discover.js        # Annuaire intégré, recherche Feedly, lecture OPML
 │   │   ├── personas.js        # Casting, choix du persona le plus pertinent, persona miroir
 │   │   ├── rss.js             # Lecture des flux, découverte, protection SSRF
 │   │   ├── posts.js           # Sérialisation des posts et commentaires
 │   │   ├── notifications.js
-│   │   └── settings.js        # Clé déchiffrée à la volée, profil d'intérêts
+│   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
+│   ├── catalog/feeds.json     # Annuaire de flux vérifiés, par thème
 │   ├── engine/
 │   │   ├── jobs.js            # File : enqueue, worker (3 en parallèle), reprise, nettoyage
 │   │   ├── handlers.js        # Un handler par type de job
@@ -50,8 +54,9 @@ solocial/
 │   ├── css/app.css
 │   └── js/
 │       ├── app.js             # Routeur, coquille, temps réel, actions globales
+│       ├── presence.js        # Présence réelle : onglet visible + interaction récente
 │       ├── api.js, state.js, ui.js, avatar.js, components.js
-│       └── views/             # auth, onboarding, feed, post, profile, notifications, sources, settings
+│       └── views/             # auth, onboarding, feed, post, profile, notifications, discover, sources, settings, aiform
 └── deploy/                    # solocial.service (systemd), nginx.conf
 ```
 
@@ -60,12 +65,13 @@ solocial/
 Chaque table porte un `user_id` : une bulle égale un utilisateur, et aucune requête ne lit en dehors de la bulle de l'utilisateur connecté.
 
 ```
-users ─┬─ sessions
-       ├─ ai_settings        (provider, model, api_key_enc, key_hint, base_url, last_error)
+users ─┬─ sessions           (users.active_at : dernier signe de présence réelle)
+       ├─ ai_keys            (provider, model, label, api_key_enc, key_hint, base_url, is_default, status, last_error)
        ├─ feeds ── articles  (status : pending → posted | skipped)
-       ├─ personas           (handle, ton, style, posture, interests JSON, follows_user)
+       ├─ personas           (handle, ton, archetype, worldview, agreeableness, register, length_pref,
+       │                      interests JSON, follows_user, ai_key_id → moteur qui lui prête sa voix)
        ├─ posts              (persona_id NULL = écrit par l'utilisateur ; article_id si partage)
-       │    └─ comments      (parent_id réel ; l'interface aplatit sur un niveau)
+       │    └─ comments      (parent_id réel, angle ; l'interface aplatit sur un niveau)
        ├─ likes              (sur un post OU un commentaire ; persona_id NULL = like de l'utilisateur)
        ├─ interests          (topic, weight, mentions : le profil miroir)
        ├─ notifications      (like, comment, reply, follow, comment_like)
@@ -88,11 +94,17 @@ Les compteurs (`like_count`, `comment_count`) sont dénormalisés pour que le fi
 3. Si un sujet fort n'est couvert par aucun persona, `maybeSpawnMirror` crée un membre passionné par ce sujet, qui s'abonne et commente.
 
 **La vie autonome**
-`life.sweep` tourne toutes les 30 secondes. Pour chaque utilisateur vu dans les `ACTIVE_WINDOW_HOURS` dernières heures et dont l'activité n'est pas en pause, un battement survient toutes les 3, 9 ou 25 minutes (avec du hasard) : post spontané (souvent sur tes sujets favoris), commentaire, discussion entre personas ou pluie de likes.
+`life.sweep` tourne toutes les 30 secondes. Pour chaque utilisateur présent et dont l'activité n'est pas en pause, un battement survient toutes les 3, 9 ou 25 minutes (avec du hasard) : post spontané (souvent sur tes sujets favoris), commentaire, discussion entre personas ou pluie de likes.
+
+**La présence**
+Le navigateur (`public/js/presence.js`) n'envoie `POST /api/presence` qu'une fois par minute au plus, et seulement si l'onglet est visible et qu'il y a eu une interaction (souris, clavier, défilement, toucher) dans les 3 dernières minutes. Toute requête qui modifie des données compte aussi ; les simples lectures (GET, flux SSE) non. Sans signe de vie depuis `IDLE_MINUTES`, la file de jobs, la lecture des flux et la vie autonome ignorent l'utilisateur : ses jobs attendent son retour. Les réactions restées en attente plus d'une heure sont abandonnées pour ne pas déferler d'un coup.
+
+**La diversité des voix**
+Le code impose la variété au lieu de la demander au modèle. `traits.makeSlots` distribue des caractères, registres, longueurs et degrés d'accord différents à chaque nouveau membre. `traits.chooseAngle` choisit l'angle de chaque commentaire selon le niveau d'écho, la propension du membre à être d'accord et les angles déjà pris dans la discussion. `personas.pickDiverse` choisit des commentateurs aux caractères éloignés. Chaque membre est rattaché à un moteur (`ai_key_id`) ; avec plusieurs fournisseurs, les styles divergent encore davantage.
 
 ## Robustesse
 
-- Un job échoué est retenté 3 fois avec un délai croissant. Une clé refusée (401/403) suspend les jobs LLM de l'utilisateur ; ils repartent dès qu'il enregistre une nouvelle clé.
+- Un job échoué est retenté 3 fois avec un délai croissant. Un moteur qui refuse la clé passe en erreur et ses membres empruntent un autre moteur valide. Si plus aucun moteur ne fonctionne, les jobs LLM sont suspendus et repartent dès qu'un moteur est corrigé.
 - La dernière erreur du fournisseur est affichée dans l'interface (bannière et toast) avec la marche à suivre.
 - Les URL de flux et de serveurs compatibles sont vérifiées pour ne pas viser le réseau interne du serveur (SSRF), sauf si `ALLOW_PRIVATE_URLS=true`.
 - Les requêtes qui modifient des données exigent un en-tête personnalisé : un formulaire tiers ne peut pas les forger (CSRF).
@@ -107,4 +119,4 @@ Tout se passe dans `src/services/brain.js` : `personaSystem` (identité et règl
 - Passer à PostgreSQL et à un worker séparé si l'instance grossit (le schéma et la file s'y prêtent).
 - Avatars générés par un modèle d'image, images dans les posts spontanés.
 - Messages privés avec un persona, mentions de l'utilisateur dans des posts.
-- Export des données et import OPML des abonnements.
+- Export des données et export OPML des abonnements.

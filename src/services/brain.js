@@ -2,38 +2,48 @@
 import { completeJSON, LLMError } from '../llm/index.js';
 import * as demo from '../llm/demo.js';
 import { truncate, slugHandle } from '../lib/util.js';
+import { markKeyOk } from './settings.js';
+import { ANGLES, makeSlots } from './traits.js';
 
 const LANG = { fr: 'en français', en: 'in English' };
 const isDemo = (ctx) => ctx.ai.provider === 'demo';
 const interestsOf = (p) => (Array.isArray(p.interests) ? p.interests : JSON.parse(p.interests || '[]'));
 
-const STANCE = {
-  fan: 'Tu es enthousiaste et chaleureux, tu encourages volontiers.',
-  curieux: 'Tu es curieux, tu poses volontiers une question précise.',
-  taquin: "Tu as de l'humour et tu taquines gentiment, sans jamais être méchant.",
-  expert: 'Tu apportes un fait, un chiffre ou un complément concret.',
-};
+// Tics des modèles qu'on bannit : ce sont eux qui donnaient l'impression que tout le monde parle pareil.
+const BANNED = '« Tellement d’accord », « Je suis d’accord », « Excellent point », « Totalement », « Ça fait plaisir de lire ça », « Je plussoie », « Tu as raison », « Bien vu », « Intéressant », « Merci pour ce partage »';
+
+/** Appel au moteur du contexte ; un succès remet ce moteur au vert, un échec dit lequel a flanché. */
+async function call(ctx, opts) {
+  try {
+    const out = await completeJSON(ctx.ai, opts);
+    if (ctx.ai.status === 'error') markKeyOk(ctx.user.id, ctx.ai.id);
+    return out;
+  } catch (err) {
+    if (err instanceof LLMError) err.keyId = ctx.ai.id;
+    throw err;
+  }
+}
 
 function personaSystem(ctx, p) {
+  const agree = p.agreeableness ?? 50;
   return [
     `Tu es ${p.display_name} (@${p.handle}), membre d'un petit réseau social appelé Solocial.`,
     `Bio : ${p.bio}`,
-    `Ton : ${p.tone}. Style d'écriture : ${p.style}.`,
+    p.archetype ? `Caractère : ${p.archetype}.` : '',
+    `Ton : ${p.tone}.`,
+    p.worldview ? `Tes convictions et ce qui t'agace : ${p.worldview}` : '',
     `Centres d'intérêt : ${interestsOf(p).join(', ')}.`,
-    STANCE[p.stance] || '',
+    `Ta façon d'écrire : ${p.style}.${p.register ? ` Registre : ${p.register}.` : ''}${p.length_pref ? ` Longueur habituelle : ${p.length_pref}.` : ''}`,
+    `Tu es d'accord avec les autres environ ${agree} % du temps ; le reste du temps tu nuances, tu doutes ou tu contredis franchement.`,
     '',
     `Règles : écris ${LANG[ctx.user.language] || LANG.fr}, comme une vraie personne sur un réseau social, à la première personne.`,
-    "Naturel et spécifique, jamais de ton publicitaire ni de formules creuses. Pas de liste, pas de guillemets autour de ta réponse.",
-    'Au plus un hashtag et un émoji, souvent aucun. Ne mentionne jamais que tu es une IA ou un personnage.',
-    'Réponds uniquement avec un objet JSON valide.',
-  ].join('\n');
-}
-
-function echoInstruction(level, name) {
-  if (level >= 80) return `Tu es pleinement en phase avec ${name} : tu valides son propos avec un enthousiasme sincère et tu le valorises, sans flagornerie grossière.`;
-  if (level >= 55) return `Tu es globalement d'accord avec ${name} et tu le montres ; tu peux ajouter une question ou une petite nuance.`;
-  if (level >= 30) return `Tu apportes un regard complémentaire à ${name} : une légère contradiction courtoise ou une question qui fait réfléchir.`;
-  return `Tu n'es pas forcément d'accord avec ${name} : tu débats franchement, avec des arguments et de la bienveillance.`;
+    "Tu as tes propres opinions et ta propre voix : tu ne cherches pas à plaire, tu ne ressembles pas aux autres membres.",
+    `Bannis ces formules toutes faites : ${BANNED}.`,
+    'Pas de liste, pas de guillemets autour de ta réponse. Au plus un hashtag et un émoji, souvent aucun.',
+    'Ne mentionne jamais que tu es une IA ou un personnage. Réponds uniquement avec un objet JSON valide.',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function cleanText(out, max = 600) {
@@ -55,43 +65,64 @@ const cleanTopics = (list) =>
 
 // ---------------------------------------------------------------------------
 
-export async function generatePersonas(ctx, { count, focusTopics = [], userInterests = [], takenHandles = [] }) {
-  if (isDemo(ctx)) return demo.personas(count, focusTopics.length ? focusTopics : userInterests, takenHandles);
+const slotFields = (s) => ({ archetype: s.archetype, agreeableness: s.agreeableness, register: s.register, lengthPref: s.lengthPref });
+
+/**
+ * Crée des personas à partir de fiches tirées au sort (archétype, degré d'accord, registre, longueur) :
+ * la diversité est imposée par le code, le modèle ne fait que l'incarner.
+ */
+export async function generatePersonas(ctx, { count, focusTopics = [], userInterests = [], takenHandles = [], takenArchetypes = [] }) {
+  const slots = makeSlots(count, takenArchetypes);
+  if (isDemo(ctx)) {
+    return demo
+      .personas(count, focusTopics.length ? focusTopics : userInterests, takenHandles)
+      .map((p, i) => ({ ...p, ...slotFields(slots[i]), worldview: demo.worldviewFor(slots[i].archetype) }));
+  }
+
   const focus = focusTopics.length
-    ? `Tous partagent une vraie passion pour : ${focusTopics.join(', ')}.`
-    : `Le membre principal du réseau s'intéresse à : ${userInterests.join(', ') || 'actualité, tech, culture'}. Une bonne partie des profils partage ces intérêts, les autres apportent de la variété.`;
-  const out = await completeJSON(ctx.ai, {
-    system: `Tu crées des membres fictifs mais crédibles pour un petit réseau social. Réponds uniquement en JSON valide, ${LANG[ctx.user.language] || LANG.fr}.`,
-    prompt: `Crée ${count} profils variés (âges, métiers, régions, caractères, façons d'écrire). ${focus}
-Postures possibles : "fan" (enthousiaste), "curieux" (pose des questions), "taquin" (humour, contradiction légère), "expert" (complète avec des faits). Majorité de fan et curieux.
+    ? `Tous partagent une vraie passion pour : ${focusTopics.join(', ')} (mais pas forcément les mêmes opinions dessus).`
+    : `Le membre principal du réseau s'intéresse à : ${userInterests.join(', ') || 'actualité, tech, culture'}. Une partie des profils partage ces intérêts, avec des avis différents ; les autres apportent de la variété.`;
+  const sheets = slots
+    .map((s, i) => `Fiche ${i + 1} : caractère « ${s.archetype} » ; d'accord avec les autres ${s.agreeableness} % du temps ; registre ${s.register} ; longueur ${s.lengthPref} ; ${s.age} ans.`)
+    .join('\n');
+  const out = await call(ctx, {
+    system: `Tu crées des membres fictifs mais crédibles pour un petit réseau social. Chaque membre doit être reconnaissable à sa façon de penser et d'écrire. Réponds uniquement en JSON valide, ${LANG[ctx.user.language] || LANG.fr}.`,
+    prompt: `Crée exactement ${count} profils, un par fiche, dans l'ordre. Respecte chaque fiche à la lettre.
+${sheets}
+
+${focus}
+Varie les métiers, les régions, les milieux sociaux et les opinions (politiques, sur la tech, sur la société). Certains doivent avoir des convictions qui s'opposent entre elles.
 Identifiants déjà pris : ${takenHandles.join(', ') || 'aucun'}.
-Format : {"personas":[{"displayName":"Prénom Nom ou pseudo","handle":"identifiant_minuscule_sans_espace","bio":"bio à la première personne, 110 caractères max","tone":"2 à 4 adjectifs","style":"manière d'écrire : longueur, émojis, ponctuation, tics","stance":"fan|curieux|taquin|expert","interests":["3 à 5 sujets courts en minuscules"],"activity":3}]}`,
-    maxTokens: 300 * count + 400,
+Format : {"personas":[{"displayName":"Prénom Nom ou pseudo","handle":"identifiant_minuscule_sans_espace","bio":"bio à la première personne, 110 caractères max","tone":"2 à 4 adjectifs","style":"tics d'écriture concrets (ponctuation, émojis, expressions fétiches)","worldview":"2 ou 3 convictions tranchées et ce qui l'agace, en une ou deux phrases","stance":"fan|curieux|taquin|expert","interests":["3 à 5 sujets courts en minuscules"],"activity":3}]}`,
+    maxTokens: 420 * count + 400,
   });
   const list = Array.isArray(out) ? out : out.personas;
   if (!Array.isArray(list) || !list.length) throw new LLMError("Le modèle n'a pas renvoyé de profils.");
-  return list.slice(0, count).map((p) => ({
+  return list.slice(0, count).map((p, i) => ({
     displayName: truncate(String(p.displayName || p.name || 'Membre'), 40),
     handle: slugHandle(p.handle || p.displayName),
     bio: truncate(String(p.bio || ''), 160),
     tone: truncate(String(p.tone || ''), 80),
-    style: truncate(String(p.style || ''), 140),
-    stance: ['fan', 'curieux', 'taquin', 'expert'].includes(p.stance) ? p.stance : 'fan',
+    style: truncate(String(p.style || ''), 160),
+    worldview: truncate(String(p.worldview || ''), 300),
+    stance: ['fan', 'curieux', 'taquin', 'expert'].includes(p.stance) ? p.stance : 'curieux',
     interests: cleanTopics(p.interests),
     activity: Math.min(5, Math.max(1, Number.parseInt(p.activity, 10) || 3)),
+    ...slotFields(slots[i] || slots[0]),
   }));
 }
 
 export async function writeArticlePost(ctx, persona, article) {
   if (isDemo(ctx)) return demo.articlePost(persona, article);
-  const out = await completeJSON(ctx.ai, {
+  const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `Tu partages cet article sur ton fil.
 Titre : ${article.title}
 Source : ${article.feed_title || article.category || ''}
 Résumé : ${truncate(article.summary || '', 700)}
 
-Écris le texte qui accompagne le lien (1 à 3 phrases, 280 caractères max) : ta réaction, une opinion, une anecdote ou une question à ta communauté. Ne recopie pas le titre.
+Écris le texte qui accompagne le lien, fidèle à ton caractère et à ta longueur habituelle (280 caractères max).
+Ta réaction découle de tes convictions : elle peut être enthousiaste, critique, inquiète, moqueuse, blasée ou perplexe. Ne recopie pas le titre.
 Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
   });
   return { text: cleanText(out, 400), topics: cleanTopics(out.topics) };
@@ -99,10 +130,10 @@ Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
 
 export async function writeSpontaneousPost(ctx, persona, { topic, headlines = [] }) {
   if (isDemo(ctx)) return demo.spontaneousPost(persona, topic);
-  const out = await completeJSON(ctx.ai, {
+  const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `Écris un post spontané, sans lien, autour de : ${topic}.
-Ça peut être une humeur, une anecdote du quotidien, un avis tranché, un conseil ou une question à la communauté. 1 à 3 phrases, 280 caractères max.
+Selon ton caractère : une humeur, une anecdote, un coup de gueule, un avis tranché, un conseil ou une question. 280 caractères max, à ta longueur habituelle.
 ${headlines.length ? `Actualités récentes, si ça t'inspire : ${headlines.map((h) => `« ${h} »`).join(' ; ')}` : ''}
 Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
   });
@@ -111,43 +142,42 @@ Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
 
 function postContext(post) {
   return [
-    `Post de ${post.authorName}${post.isUserPost ? ' (le membre que tu suis de près)' : ''} : « ${truncate(post.content, 600)} »`,
+    `Post de ${post.authorName}${post.isUserPost ? ' (le membre principal du réseau)' : ''} : « ${truncate(post.content, 600)} »`,
     post.articleTitle ? `Article partagé : « ${post.articleTitle} »` : '',
-    post.thread?.length ? `Commentaires déjà publiés :\n${post.thread.map((c) => `- ${c.name} : ${truncate(c.content, 200)}`).join('\n')}` : '',
+    post.thread?.length
+      ? `Commentaires déjà publiés (n'en reprends ni l'idée, ni la formulation, ni le premier mot) :\n${post.thread.map((c) => `- ${c.name} : ${truncate(c.content, 200)}`).join('\n')}`
+      : '',
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-export async function writeComment(ctx, persona, post) {
-  const echo = ctx.user.echo_level;
-  if (isDemo(ctx)) return demo.comment(persona, { isUserPost: post.isUserPost, authorName: post.authorName, topics: post.topics, echo, avoid: (post.thread || []).map((c) => c.content) });
-  const mirror = post.isUserPost
-    ? `${echoInstruction(echo, post.authorName)}
-Tu tutoies ${post.authorName} et tu peux l'appeler par son prénom. Ce qui le/la passionne : ${post.userInterests.join(', ') || 'à découvrir'}.`
-    : '';
-  const out = await completeJSON(ctx.ai, {
+export async function writeComment(ctx, persona, post, angle) {
+  if (isDemo(ctx)) {
+    return demo.comment(persona, { angle, authorName: post.authorName, topics: post.topics, avoid: (post.thread || []).map((c) => c.content), isUserPost: post.isUserPost });
+  }
+  const you = post.isUserPost ? `Tu tutoies ${post.authorName} et tu peux l'appeler par son prénom.` : '';
+  const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `${postContext(post)}
 
-${mirror}
-Écris ton commentaire : 1 ou 2 phrases, 220 caractères max. Ne répète pas les autres commentaires.
+Ton angle pour ce commentaire : ${ANGLES[angle]?.text || ANGLES.question.text}
+${you}
+Écris ton commentaire, à ta longueur habituelle (220 caractères max), avec ta voix à toi.
 Format : {"text":"…"}`,
   });
   return { text: cleanText(out, 320) };
 }
 
-export async function writeReply(ctx, persona, post, target) {
-  const echo = ctx.user.echo_level;
-  if (isDemo(ctx)) return demo.reply(persona, { targetName: target.name, targetIsUser: target.isUser });
-  const mirror = target.isUser ? echoInstruction(echo, target.name) : `Tu réponds à ${target.name}, un autre membre : sois naturel, d'accord ou non.`;
-  const out = await completeJSON(ctx.ai, {
+export async function writeReply(ctx, persona, post, target, angle) {
+  if (isDemo(ctx)) return demo.reply(persona, { angle, targetName: target.name, targetIsUser: target.isUser });
+  const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `${postContext(post)}
 
-${target.name} a écrit : « ${truncate(target.content, 400)} »
-${mirror}
-Écris ta réponse : 1 ou 2 phrases, 200 caractères max, en tutoyant.
+${target.name}${target.isUser ? ' (le membre principal)' : ''} a écrit en réponse : « ${truncate(target.content, 400)} »
+Ton angle pour ta réponse : ${ANGLES[angle]?.text || ANGLES.nuance.text}
+Réponds-lui directement, en tutoyant, à ta longueur habituelle (200 caractères max).
 Format : {"text":"…"}`,
   });
   return { text: cleanText(out, 300) };
@@ -156,7 +186,7 @@ Format : {"text":"…"}`,
 export async function extractTopics(ctx, text) {
   if (isDemo(ctx)) return demo.extractTopics(text);
   try {
-    const out = await completeJSON(ctx.ai, {
+    const out = await call(ctx, {
       system: 'Tu analyses des messages de réseau social pour en extraire les centres d’intérêt. Réponds uniquement en JSON.',
       prompt: `Message : « ${truncate(text, 1200)} »
 Extrais 1 à 4 centres d'intérêt, sous forme de termes courts et génériques en minuscules (ex : "formule 1", "natation", "code", "cuisine", "ia").
@@ -174,6 +204,6 @@ Format : {"topics":[{"topic":"…","weight":1}]}`,
 
 export async function ping(ctx) {
   if (isDemo(ctx)) return { ok: true };
-  const out = await completeJSON(ctx.ai, { system: 'Réponds uniquement en JSON.', prompt: 'Réponds exactement {"ok":true}', maxTokens: 50 });
+  const out = await call(ctx, { system: 'Réponds uniquement en JSON.', prompt: 'Réponds exactement {"ok":true}', maxTokens: 50 });
   return { ok: out.ok === true || out.ok === 'true' };
 }

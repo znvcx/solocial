@@ -98,8 +98,10 @@ export function stageHead(title, { sub = '', back = false, right = '' } = {}) {
 }
 
 export function aiBanner() {
-  const err = state.me?.ai?.lastError;
-  return err
-    ? `<div class="banner" role="alert" data-ai-banner>${icon.alert}<p>Ta bulle ne peut plus parler : ${esc(err)} <a href="#/reglages">Ouvrir les réglages</a></p></div>`
-    : '';
+  const keys = state.me?.keys || [];
+  const bad = keys.filter((k) => k.status === 'error');
+  if (!bad.length) return '';
+  const k = bad[0];
+  const lead = bad.length === keys.length ? 'Ta bulle ne peut plus parler' : `Le moteur « ${esc(k.label)} » est en panne ; ses membres empruntent tes autres moteurs en attendant`;
+  return `<div class="banner" role="alert" data-ai-banner>${icon.alert}<p>${lead}. ${esc(k.lastError || '')} <a href="#/reglages">Ouvrir les réglages</a></p></div>`;
 }

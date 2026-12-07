@@ -2,7 +2,8 @@
 // avec un délai (run_at) : c'est ce qui donne au fil son rythme humain.
 import { q, now } from '../db/index.js';
 import { LLMError } from '../llm/index.js';
-import { recordAIError, clearAIError } from '../services/settings.js';
+import { markKeyError } from '../services/settings.js';
+import { activeSince } from '../lib/auth.js';
 
 const handlers = new Map();
 const MAX_CONCURRENCY = 3;
@@ -22,7 +23,16 @@ export function pendingCount(userId, type) {
 
 export function work() {
   if (busy >= MAX_CONCURRENCY) return;
-  const due = q.all("SELECT * FROM jobs WHERE status = 'queued' AND run_at <= ? ORDER BY run_at LIMIT ?", now(), MAX_CONCURRENCY - busy);
+  // Seuls les utilisateurs présents devant leur écran font travailler les moteurs IA :
+  // les jobs des autres attendent leur retour.
+  const due = q.all(
+    `SELECT j.* FROM jobs j JOIN users u ON u.id = j.user_id
+     WHERE j.status = 'queued' AND j.run_at <= ? AND u.active_at >= ?
+     ORDER BY j.run_at LIMIT ?`,
+    now(),
+    activeSince(),
+    MAX_CONCURRENCY - busy
+  );
   for (const job of due) {
     const claimed = q.run("UPDATE jobs SET status = 'running', attempts = attempts + 1 WHERE id = ? AND status = 'queued'", job.id);
     if (!claimed.changes) continue;
@@ -35,21 +45,24 @@ async function run(job) {
   const handler = handlers.get(job.type);
   try {
     if (!handler) throw new Error(`Type de job inconnu : ${job.type}`);
-    const usedLLM = await handler(job.user_id, JSON.parse(job.payload));
+    await handler(job.user_id, JSON.parse(job.payload));
     q.run("UPDATE jobs SET status = 'done' WHERE id = ?", job.id);
-    if (usedLLM) clearAIError(job.user_id);
   } catch (err) {
-    const retry = !err.fatal && job.attempts < 3;
-    q.run('UPDATE jobs SET status = ?, run_at = ?, last_error = ? WHERE id = ?', retry ? 'queued' : 'failed', now(job.attempts * 45_000), String(err.message).slice(0, 500), job.id);
-    if (err instanceof LLMError) {
-      recordAIError(job.user_id, err);
-      // Clé refusée : inutile de vider la file en échecs, on suspend les jobs LLM de cet utilisateur.
-      if (err.fatal && [401, 403].includes(err.status)) {
+    let retry = !err.fatal && job.attempts < 3;
+    if (err instanceof LLMError && err.keyId && (err.fatal || job.attempts >= 3)) {
+      // Le moteur fautif passe en erreur : ses personas empruntent un autre moteur au prochain essai.
+      markKeyError(job.user_id, err.keyId, err);
+      const anyOk = q.one("SELECT 1 FROM ai_keys WHERE user_id = ? AND status = 'ok'", job.user_id);
+      if (anyOk) retry = job.attempts < 4;
+      // Plus aucun moteur valide : on suspend les jobs IA plutôt que d'accumuler les échecs.
+      else if (err.fatal) {
         q.run("UPDATE jobs SET status = 'failed', last_error = 'suspendu : clé refusée' WHERE user_id = ? AND status = 'queued' AND type <> 'persona_like'", job.user_id);
       }
-    } else {
+    } else if (!(err instanceof LLMError)) {
       console.error(`[jobs] ${job.type}#${job.id}`, err.message);
     }
+    const delay = retry && err.fatal ? 2_000 : job.attempts * 45_000;
+    q.run('UPDATE jobs SET status = ?, run_at = ?, last_error = ? WHERE id = ?', retry ? 'queued' : 'failed', now(delay), String(err.message).slice(0, 500), job.id);
   }
 }
 
@@ -60,4 +73,13 @@ export function recover() {
 
 export function cleanup() {
   q.run("DELETE FROM jobs WHERE status IN ('done','failed') AND created_at < ?", now(-2 * 24 * 3600_000));
+  // Réactions périmées d'un utilisateur absent depuis plus d'une heure : on les abandonne plutôt que
+  // de les déverser d'un coup à son retour. Les articles, eux, restent en attente.
+  q.run(
+    `UPDATE jobs SET status = 'failed', last_error = 'abandonné : utilisateur absent'
+     WHERE status = 'queued' AND type NOT IN ('article_post','fetch_feed','bootstrap_cast','analyze_user_post','analyze_user_comment')
+       AND run_at < ? AND user_id IN (SELECT id FROM users WHERE active_at IS NULL OR active_at < ?)`,
+    now(-3600_000),
+    now(-3600_000)
+  );
 }

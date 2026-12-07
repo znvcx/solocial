@@ -3,7 +3,7 @@ import { q, parseTime } from '../db/index.js';
 import { norm, jsonParse } from '../lib/util.js';
 import { emit } from '../lib/events.js';
 import * as brain from './brain.js';
-import { topInterests } from './settings.js';
+import { topInterests, leastLoadedKey } from './settings.js';
 
 export const MIN_CAST = 10;
 const MAX_CAST = 32;
@@ -20,6 +20,8 @@ export function publicPersona(p) {
     bio: p.bio,
     interests: personaInterests(p),
     stance: p.stance,
+    archetype: p.archetype,
+    agreeableness: p.agreeableness,
     followers: p.followers,
   };
 }
@@ -30,8 +32,9 @@ function insertPersonas(userId, list) {
     let handle = p.handle;
     for (let i = 2; q.one('SELECT 1 FROM personas WHERE user_id = ? AND handle = ?', userId, handle); i++) handle = `${p.handle}${i}`;
     const r = q.run(
-      `INSERT INTO personas (user_id, handle, display_name, avatar_seed, bio, tone, style, stance, interests, activity, followers)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO personas (user_id, handle, display_name, avatar_seed, bio, tone, style, stance, interests, activity, followers,
+         archetype, worldview, agreeableness, register, length_pref, ai_key_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       userId,
       handle,
       p.displayName,
@@ -42,7 +45,13 @@ function insertPersonas(userId, list) {
       p.stance,
       JSON.stringify(p.interests),
       p.activity,
-      Math.floor(40 + Math.random() * 2400)
+      Math.floor(40 + Math.random() * 2400),
+      p.archetype || '',
+      p.worldview || '',
+      p.agreeableness ?? 50,
+      p.register || '',
+      p.lengthPref || '',
+      leastLoadedKey(userId) // chaque nouveau membre rejoint le moteur le moins chargé
     );
     created.push(q.one('SELECT * FROM personas WHERE id = ?', r.lastInsertRowid));
   }
@@ -67,8 +76,13 @@ async function buildCast(ctx) {
   if (count >= MIN_CAST) return [];
   const categories = q.all('SELECT DISTINCT category FROM feeds WHERE user_id = ?', userId).map((r) => r.category);
   const interests = [...topInterests(userId, 6).map((i) => i.topic), ...categories];
-  const taken = q.all('SELECT handle FROM personas WHERE user_id = ?', userId).map((r) => r.handle);
-  const list = await brain.generatePersonas(ctx, { count: MIN_CAST - count, userInterests: interests, takenHandles: taken });
+  const existing = q.all('SELECT handle, archetype FROM personas WHERE user_id = ?', userId);
+  const list = await brain.generatePersonas(ctx, {
+    count: MIN_CAST - count,
+    userInterests: interests,
+    takenHandles: existing.map((r) => r.handle),
+    takenArchetypes: existing.map((r) => r.archetype),
+  });
   const created = insertPersonas(userId, list);
   for (const p of created) emit(userId, 'persona:new', publicPersona(p));
   return created;
@@ -107,9 +121,31 @@ export async function maybeSpawnMirror(ctx, topics) {
   if (Date.now() - latest < 90 * 60_000) return null;
   const topic = strong.find((i) => !all.some((p) => overlap(personaInterests(p), [i.topic]) >= 1))?.topic;
   if (!topic) return null;
-  const [spec] = await brain.generatePersonas(ctx, { count: 1, focusTopics: [topic], takenHandles: all.map((p) => p.handle) });
+  const [spec] = await brain.generatePersonas(ctx, { count: 1, focusTopics: [topic], takenHandles: all.map((p) => p.handle), takenArchetypes: all.map((p) => p.archetype) });
   if (!spec) return null;
   const [p] = insertPersonas(userId, [spec]);
   emit(userId, 'persona:new', publicPersona(p));
   return p;
+}
+
+/**
+ * Choisit des commentateurs aux tempéraments éloignés : le premier est le plus concerné par le sujet,
+ * les suivants sont ceux dont le degré d'accord diffère le plus des déjà choisis.
+ */
+export function pickDiverse(userId, { topics = [], n = 3, exclude = [] } = {}) {
+  const pool = pickPersonas(userId, { topics, n: Math.max(n * 3, 8), exclude });
+  if (pool.length <= 1) return pool;
+  const chosen = [pool.shift()];
+  while (chosen.length < n && pool.length) {
+    let best = 0;
+    let bestScore = -1;
+    pool.forEach((p, i) => {
+      const spread = Math.min(...chosen.map((c) => Math.abs((c.agreeableness ?? 50) - (p.agreeableness ?? 50))));
+      const archetypeNew = chosen.every((c) => c.archetype !== p.archetype) ? 15 : 0;
+      const score = spread + archetypeNew + Math.random() * 10;
+      if (score > bestScore) [best, bestScore] = [i, score];
+    });
+    chosen.push(pool.splice(best, 1)[0]);
+  }
+  return chosen;
 }

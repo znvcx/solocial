@@ -3,7 +3,7 @@ import { q, now } from '../db/index.js';
 import { encrypt } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
-import { getContext, clearAIError } from '../services/settings.js';
+import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
 import { assertPublicUrl } from '../services/rss.js';
 import { enqueue, pendingCount } from '../engine/jobs.js';
 import * as brain from '../services/brain.js';
@@ -28,71 +28,117 @@ router.put('/profile', (req, res) => {
   res.json(mePayload(u.id));
 });
 
-router.put('/ai', async (req, res) => {
-  const userId = req.user.id;
-  const provider = String(req.body.provider || '');
+// ---------------------------------------------------------------- moteurs IA
+
+const MAX_KEYS = 8;
+
+/** Valide les champs d'un moteur ; renvoie les colonnes à enregistrer. */
+async function readKeyFields(body, current = null) {
+  const provider = current ? current.provider : String(body.provider || '');
   const spec = PROVIDERS[provider];
   if (!spec) throw new HttpError(400, 'Choisis un fournisseur dans la liste.');
-  const model = provider === 'demo' ? 'demo' : String(req.body.model || '').trim();
+  const model = provider === 'demo' ? 'demo' : String(body.model ?? current?.model ?? '').trim();
   if (!model) throw new HttpError(400, 'Indique le nom du modèle à utiliser.');
   let baseUrl = null;
   if (provider === 'openai_compatible') {
-    baseUrl = String(req.body.baseUrl || '').trim();
+    baseUrl = String(body.baseUrl ?? current?.base_url ?? '').trim();
     if (!baseUrl) throw new HttpError(400, "Indique l'URL de base de ton serveur (ex : https://api.mistral.ai/v1).");
     await assertPublicUrl(baseUrl);
   }
-
-  const current = q.one('SELECT * FROM ai_settings WHERE user_id = ?', userId);
-  const newKey = String(req.body.apiKey || '').trim();
-  let keyEnc = current?.api_key_enc || null;
-  let keyHint = current?.key_hint || null;
-  if (newKey) {
-    keyEnc = encrypt(newKey);
-    keyHint = newKey.slice(-4);
-  } else if (current && current.provider !== provider) {
-    keyEnc = null;
-    keyHint = null;
-  }
-  if (provider === 'demo') {
-    keyEnc = null;
-    keyHint = null;
-  }
+  const newKey = provider === 'demo' ? '' : String(body.apiKey || '').trim();
+  const keyEnc = newKey ? encrypt(newKey) : current?.api_key_enc || null;
+  const keyHint = newKey ? newKey.slice(-4) : current?.key_hint || null;
   if (spec.needsKey && !keyEnc) throw new HttpError(400, `Colle ta clé API ${spec.label}.`);
+  const label = body.label !== undefined ? String(body.label).trim().slice(0, 40) || null : current?.label ?? null;
+  return { provider, model, baseUrl, keyEnc, keyHint, label };
+}
 
-  q.run(
-    `INSERT INTO ai_settings (user_id, provider, model, api_key_enc, key_hint, base_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (user_id) DO UPDATE SET provider = excluded.provider, model = excluded.model, api_key_enc = excluded.api_key_enc,
-       key_hint = excluded.key_hint, base_url = excluded.base_url, updated_at = excluded.updated_at, last_error = NULL, last_error_at = NULL`,
-    userId,
-    provider,
-    model,
-    keyEnc,
-    keyHint,
-    baseUrl,
-    now()
-  );
-  clearAIError(userId);
-  // Les jobs suspendus après une clé refusée peuvent repartir.
+/** Après un changement de moteur : les jobs suspendus repartent, le casting se complète, les flux en attente sont lus. */
+function afterKeysChanged(userId) {
   q.run("UPDATE jobs SET status = 'queued', attempts = 0, run_at = ? WHERE user_id = ? AND status = 'failed' AND last_error = 'suspendu : clé refusée'", now(), userId);
   if (!pendingCount(userId, 'bootstrap_cast')) enqueue(userId, 'bootstrap_cast');
-  // Flux ajoutés avant le moteur : on les lit maintenant, après la création du casting.
   for (const f of q.all('SELECT id FROM feeds WHERE user_id = ? AND last_fetched_at IS NULL', userId)) {
     enqueue(userId, 'fetch_feed', { feedId: f.id, initial: true }, 2_000);
   }
+}
+
+const ownKey = (userId, id) => {
+  const k = q.one('SELECT * FROM ai_keys WHERE id = ? AND user_id = ?', Number(id), userId);
+  if (!k) throw new HttpError(404, 'Moteur introuvable.');
+  return k;
+};
+
+router.post('/ai/keys', async (req, res) => {
+  const userId = req.user.id;
+  const count = q.one('SELECT COUNT(*) AS n FROM ai_keys WHERE user_id = ?', userId).n;
+  if (count >= MAX_KEYS) throw new HttpError(400, `Tu peux brancher jusqu'à ${MAX_KEYS} moteurs.`);
+  const f = await readKeyFields(req.body);
+  const r = q.run(
+    'INSERT INTO ai_keys (user_id, provider, model, label, api_key_enc, key_hint, base_url, is_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    userId,
+    f.provider,
+    f.model,
+    f.label,
+    f.keyEnc,
+    f.keyHint,
+    f.baseUrl,
+    count === 0 ? 1 : 0
+  );
+  // Un nouveau moteur prend sa part des membres existants : la bulle gagne une voix.
+  if (count > 0 && req.body.rebalance !== false) rebalance(userId);
+  afterKeysChanged(userId);
+  res.status(201).json({ ...mePayload(userId), keyId: r.lastInsertRowid });
+});
+
+router.patch('/ai/keys/:id', async (req, res) => {
+  const userId = req.user.id;
+  const key = ownKey(userId, req.params.id);
+  const f = await readKeyFields(req.body, key);
+  q.run(
+    "UPDATE ai_keys SET model = ?, label = ?, api_key_enc = ?, key_hint = ?, base_url = ?, status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ?",
+    f.model,
+    f.label,
+    f.keyEnc,
+    f.keyHint,
+    f.baseUrl,
+    key.id
+  );
+  if (req.body.isDefault) {
+    q.run('UPDATE ai_keys SET is_default = (id = ?) WHERE user_id = ?', key.id, userId);
+  }
+  afterKeysChanged(userId);
   res.json(mePayload(userId));
 });
 
-router.post('/ai/test', async (req, res) => {
-  const ctx = getContext(req.user.id);
-  if (!ctx) throw new HttpError(400, "Enregistre d'abord un fournisseur.");
+router.post('/ai/keys/:id/test', async (req, res) => {
+  const userId = req.user.id;
+  const key = ownKey(userId, req.params.id);
   const started = Date.now();
   try {
-    const out = await brain.ping(ctx);
+    const out = await brain.ping(contextForKey(userId, key.id));
+    markKeyOk(userId, key.id);
     res.json({ ok: out.ok, ms: Date.now() - started });
   } catch (err) {
-    if (err instanceof LLMError) return res.json({ ok: false, error: err.message });
-    throw err;
+    if (!(err instanceof LLMError)) throw err;
+    markKeyError(userId, key.id, err);
+    res.json({ ok: false, error: err.message });
   }
+});
+
+router.delete('/ai/keys/:id', (req, res) => {
+  const userId = req.user.id;
+  const key = ownKey(userId, req.params.id);
+  const count = q.one('SELECT COUNT(*) AS n FROM ai_keys WHERE user_id = ?', userId).n;
+  if (count <= 1) throw new HttpError(400, 'Garde au moins un moteur : sans lui, ta bulle se tait.');
+  q.run('DELETE FROM ai_keys WHERE id = ?', key.id);
+  if (key.is_default) q.run('UPDATE ai_keys SET is_default = 1 WHERE id = (SELECT id FROM ai_keys WHERE user_id = ? ORDER BY id LIMIT 1)', userId);
+  rebalance(userId);
+  res.json(mePayload(userId));
+});
+
+router.post('/ai/rebalance', (req, res) => {
+  rebalance(req.user.id);
+  res.json(mePayload(req.user.id));
 });
 
 router.delete('/account', (req, res) => {

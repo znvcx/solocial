@@ -4,7 +4,7 @@ import { HttpError } from '../lib/util.js';
 import { publicPersona } from '../services/personas.js';
 import { listPosts } from '../services/posts.js';
 import { listNotifications, unreadCount } from '../services/notifications.js';
-import { topInterests } from '../services/settings.js';
+import { topInterests, hasAI, keyLabel } from '../services/settings.js';
 import { plan as planLife } from '../engine/life.js';
 
 export const router = Router();
@@ -40,13 +40,18 @@ router.get('/personas/:handle', (req, res) => {
     p.id,
     p.id
   );
+  const key = p.ai_key_id ? q.one('SELECT * FROM ai_keys WHERE id = ?', p.ai_key_id) : null;
   res.json({
-    persona: { ...publicPersona(p), followsYou: !!p.follows_user, joinedAt: p.created_at, tone: p.tone, ...stats },
+    persona: { ...publicPersona(p), followsYou: !!p.follows_user, joinedAt: p.created_at, tone: p.tone, worldview: p.worldview, voice: key ? keyLabel(key) : null, ...stats },
     posts: listPosts(req.user.id, { personaId: p.id, limit: 30 }),
   });
 });
 
 router.get('/me/posts', (req, res) => res.json({ posts: listPosts(req.user.id, { mine: true, limit: 30 }) }));
+
+// Signe de présence envoyé par le navigateur quand l'onglet est visible et que l'utilisateur interagit.
+// (Le marquage lui-même est fait par loadUser pour toute requête non-GET.)
+router.post('/presence', (_req, res) => res.json({ ok: true }));
 
 router.get('/interests', (req, res) => res.json({ interests: topInterests(req.user.id, 14) }));
 
@@ -55,7 +60,7 @@ const lastNudge = new Map();
 router.post('/life/nudge', (req, res) => {
   const t = lastNudge.get(req.user.id) || 0;
   if (Date.now() - t < 20_000) throw new HttpError(429, 'Ta bulle se réveille déjà. Patiente quelques secondes.');
-  if (!q.one('SELECT 1 FROM ai_settings WHERE user_id = ?', req.user.id)) throw new HttpError(400, 'Configure ton moteur IA pour réveiller ta bulle.');
+  if (!hasAI(req.user.id)) throw new HttpError(400, 'Configure ton moteur IA pour réveiller ta bulle.');
   lastNudge.set(req.user.id, Date.now());
   planLife(req.user.id);
   planLife(req.user.id);

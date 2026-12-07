@@ -5,13 +5,14 @@ import { config } from '../config.js';
 import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { createSession, destroySession, rateLimit, requireAuth } from '../lib/auth.js';
 import { HttpError } from '../lib/util.js';
-import { publicAI, topInterests } from '../services/settings.js';
+import { publicKeys, topInterests } from '../services/settings.js';
 import { unreadCount } from '../services/notifications.js';
 
 export const router = Router();
 
 export function mePayload(userId) {
   const u = q.one('SELECT * FROM users WHERE id = ?', userId);
+  const keys = publicKeys(userId);
   return {
     user: {
       id: u.id,
@@ -26,7 +27,9 @@ export function mePayload(userId) {
       followerCount: u.follower_count,
       createdAt: u.created_at,
     },
-    ai: publicAI(userId),
+    // ai : moteur par défaut (null tant qu'aucun n'est configuré) ; keys : tous les moteurs.
+    ai: keys.find((k) => k.isDefault) || keys[0] || null,
+    keys,
     counts: {
       feeds: q.one('SELECT COUNT(*) AS n FROM feeds WHERE user_id = ?', userId).n,
       personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n,

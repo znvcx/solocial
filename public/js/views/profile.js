@@ -4,7 +4,7 @@ import { avatar } from '../avatar.js';
 import { postCard, stageHead, skeletons } from '../components.js';
 import { esc, nf, parseTime } from '../ui.js';
 
-const STANCE = { fan: 'Enthousiaste', curieux: 'Curieux·se', taquin: 'Taquin·e', expert: 'Expert·e' };
+const agreement = (v = 50) => (v >= 80 ? 'Presque toujours' : v >= 60 ? 'Souvent' : v >= 40 ? 'Une fois sur deux' : v >= 20 ? 'Rarement' : 'Presque jamais');
 const month = (s) => parseTime(s).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
 
 export async function render(view, handle) {
@@ -46,9 +46,14 @@ export async function render(view, handle) {
       </div>
       <div class="chips">
         ${p.followsYou ? '<span class="chip follows">Te suit</span>' : ''}
-        <span class="chip">${STANCE[p.stance] || ''}</span>
         ${p.interests.map((i) => `<span class="chip">${esc(i)}</span>`).join('')}
       </div>
+      <dl class="persona-card">
+        ${p.archetype ? `<div><dt>Caractère</dt><dd>${esc(p.archetype.charAt(0).toUpperCase() + p.archetype.slice(1))}</dd></div>` : ''}
+        ${p.worldview ? `<div><dt>Convictions</dt><dd>${esc(p.worldview)}</dd></div>` : ''}
+        <div><dt>D'accord avec les autres</dt><dd>${agreement(p.agreeableness)}</dd></div>
+        ${p.voice ? `<div><dt>Écrit avec</dt><dd>${esc(p.voice)}</dd></div>` : ''}
+      </dl>
     </section>
     <div>${posts.length ? posts.map((x) => postCard(x)).join('') : `<div class="empty"><h2>Pas encore de post</h2><p>${esc(p.name.split(' ')[0])} commente plus qu’il ou elle ne publie. Ça viendra.</p></div>`}</div>`;
   return null;

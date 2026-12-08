@@ -20,7 +20,10 @@ function feedSweep() {
   for (const feed of feeds) {
     if (inFlight.has(feed.id)) continue;
     inFlight.add(feed.id);
-    fetchFeed(feed, { initial: !feed.last_fetched_at }).finally(() => inFlight.delete(feed.id));
+    fetchFeed(feed, { initial: !feed.last_fetched_at })
+      // Le catch de fetchFeed écrit en base : s'il échoue à son tour, ne pas laisser un rejet non géré arrêter le processus.
+      .catch((err) => console.error('[scheduler] feeds', err))
+      .finally(() => inFlight.delete(feed.id));
   }
 }
 

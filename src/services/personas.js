@@ -1,13 +1,16 @@
 import crypto from 'node:crypto';
 import { q, tx, parseTime } from '../db/index.js';
-import { norm, jsonParse } from '../lib/util.js';
+import { norm, jsonParse, slugHandle } from '../lib/util.js';
 import { emit } from '../lib/events.js';
 import * as brain from './brain.js';
 import { topInterests, leastLoadedKey } from './settings.js';
-import { spreadEchoes } from './traits.js';
+import { spreadEchoes, makeSlots } from './traits.js';
 
 export const MIN_CAST = 10;
-const MAX_CAST = 32;
+export const MAX_CAST = 32;
+
+/** Membres qui participent : ceux en sourdine ne comptent pas pour garder la bulle vivante. */
+export const activeCount = (userId) => q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND muted = 0', userId).n;
 
 export const personaInterests = (p) => jsonParse(p.interests, []);
 
@@ -24,6 +27,8 @@ export function publicPersona(p) {
     archetype: p.archetype,
     agreeableness: p.agreeableness,
     followers: p.followers,
+    followed: p.followed !== 0,
+    muted: !!p.muted,
   };
 }
 
@@ -84,8 +89,9 @@ export function ensureCast(ctx) {
 
 async function buildCast(ctx) {
   const userId = ctx.user.id;
-  const count = q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n;
+  const count = activeCount(userId);
   if (count >= MIN_CAST) return [];
+  if (q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n >= MAX_CAST) return [];
   const categories = q.all('SELECT DISTINCT category FROM feeds WHERE user_id = ?', userId).map((r) => r.category);
   const interests = [...topInterests(userId, 6).map((i) => i.topic), ...categories];
   const existing = q.all('SELECT handle, archetype FROM personas WHERE user_id = ?', userId);
@@ -107,9 +113,11 @@ const overlap = (a, b) => {
 };
 
 /** Choisit des personas, en favorisant ceux qui partagent les sujets donnés. */
-export function pickPersonas(userId, { topics = [], n = 1, exclude = [] } = {}) {
-  return q
-    .all('SELECT * FROM personas WHERE user_id = ?', userId)
+export function pickPersonas(userId, { topics = [], n = 1, exclude = [], followedOnly = false } = {}) {
+  const all = q.all('SELECT * FROM personas WHERE user_id = ? AND muted = 0', userId);
+  // Partages d'articles et posts spontanés : par les membres suivis, sinon ils n'arriveraient pas dans le fil.
+  const followed = followedOnly ? all.filter((p) => p.followed) : all;
+  return (followed.length ? followed : all)
     .filter((p) => !exclude.includes(p.id))
     .map((p) => ({ p, s: overlap(personaInterests(p), topics) * 2 + Math.random() * 1.6 + p.activity * 0.15 }))
     .sort((a, b) => b.s - a.s)
@@ -160,4 +168,55 @@ export function pickDiverse(userId, { topics = [], n = 3, exclude = [] } = {}) {
     chosen.push(pool.splice(best, 1)[0]);
   }
   return chosen;
+}
+
+// ---------------------------------------------------------------- gestion par l'utilisateur
+
+const clip = (v, n) => String(v ?? '').trim().slice(0, n);
+export const cleanInterests = (v) =>
+  [...new Set((Array.isArray(v) ? v : String(v || '').split(','))
+    .map((t) => String(t).toLowerCase().trim().slice(0, 32))
+    .filter(Boolean))].slice(0, 8);
+
+/** Un membre créé à la main : les champs laissés vides sont tirés au sort comme pour le casting. */
+export function createPersona(userId, spec) {
+  const taken = q.all('SELECT archetype FROM personas WHERE user_id = ?', userId).map((r) => r.archetype);
+  const [slot] = makeSlots(1, taken);
+  const name = clip(spec.name, 40);
+  const [p] = insertPersonas(userId, [
+    {
+      handle: slugHandle(spec.handle || name),
+      displayName: name,
+      bio: clip(spec.bio, 200),
+      tone: clip(spec.tone, 120),
+      style: '',
+      stance: 'curieux',
+      interests: cleanInterests(spec.interests),
+      activity: 3,
+      archetype: clip(spec.archetype, 160) || slot.archetype,
+      worldview: clip(spec.worldview, 300),
+      agreeableness: Number.isFinite(Number(spec.agreeableness)) && spec.agreeableness !== '' && spec.agreeableness !== null ? Math.max(0, Math.min(100, Math.round(Number(spec.agreeableness)))) : slot.agreeableness,
+      register: clip(spec.register, 120) || slot.register,
+      lengthPref: slot.lengthPref,
+    },
+  ]);
+  emit(userId, 'persona:new', publicPersona(p));
+  return p;
+}
+
+/**
+ * Exclure un membre : il part avec tout ce qu'il a écrit. Les compteurs dénormalisés
+ * (likes, commentaires, abonnés) sont recalculés, puisque ses likes et ses commentaires disparaissent aussi.
+ */
+export function deletePersona(userId, personaId) {
+  tx(() => {
+    q.run('DELETE FROM personas WHERE id = ? AND user_id = ?', personaId, userId);
+    q.run(
+      `UPDATE posts SET comment_count = (SELECT COUNT(*) FROM comments c WHERE c.post_id = posts.id),
+         like_count = (SELECT COUNT(*) FROM likes l WHERE l.post_id = posts.id) WHERE user_id = ?`,
+      userId
+    );
+    q.run('UPDATE comments SET like_count = (SELECT COUNT(*) FROM likes l WHERE l.comment_id = comments.id) WHERE user_id = ?', userId);
+    q.run('UPDATE users SET follower_count = (SELECT COUNT(*) FROM personas WHERE user_id = ? AND follows_user = 1) WHERE id = ?', userId, userId);
+  });
 }

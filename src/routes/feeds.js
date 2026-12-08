@@ -8,6 +8,8 @@ import { catalog, search, parseOpml } from '../services/discover.js';
 import { enqueue } from '../engine/jobs.js';
 import { rateLimit } from '../lib/auth.js';
 import { idOf } from '../lib/ids.js';
+import { applyFilters } from '../services/filters.js';
+import { articleCounts } from '../services/articles.js';
 
 export const router = Router();
 
@@ -22,11 +24,13 @@ const toFeed = (f) => ({
   lastError: f.last_error,
   articles: f.articles ?? 0,
   posted: f.posted ?? 0,
+  unread: f.unread ?? 0,
 });
 
 const SELECT = `SELECT f.*,
   (SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id) AS articles,
-  (SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id AND a.status = 'posted') AS posted
+  (SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id AND a.status = 'posted') AS posted,
+  (SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id AND a.read_at IS NULL AND a.filtered = 0) AS unread
   FROM feeds f`;
 
 const cleanCategory = (c) => String(c || '').trim().slice(0, 30) || 'Divers';
@@ -129,6 +133,74 @@ router.post('/opml', async (req, res) => {
   res.json({ found: entries.length, added, errors: errors.slice(0, 10) });
 });
 
+// ---------------------------------------------------------------- export OPML
+
+const xmlEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
+
+/** Les abonnements au format OPML, lisible par tous les lecteurs RSS, rangés par catégorie. */
+router.get('/opml', (req, res) => {
+  const feeds = q.all('SELECT * FROM feeds WHERE user_id = ? ORDER BY category, title', req.user.id);
+  const groups = feeds.reduce((acc, f) => ((acc[f.category] ||= []).push(f), acc), {});
+  const outline = (f) =>
+    `      <outline type="rss" text="${xmlEsc(f.title)}" title="${xmlEsc(f.title)}" xmlUrl="${xmlEsc(f.url)}"${f.site_url ? ` htmlUrl="${xmlEsc(f.site_url)}"` : ''}/>`;
+  const body = Object.entries(groups)
+    .map(([cat, list]) => `    <outline text="${xmlEsc(cat)}" title="${xmlEsc(cat)}">\n${list.map(outline).join('\n')}\n    </outline>`)
+    .join('\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>Abonnements Solocial de ${xmlEsc(req.user.display_name)}</title>
+    <dateCreated>${new Date().toUTCString()}</dateCreated>
+  </head>
+  <body>
+${body}
+  </body>
+</opml>
+`;
+  res.set('Content-Type', 'text/x-opml; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="solocial-${req.user.username}.opml"`);
+  res.send(xml);
+});
+
+// ---------------------------------------------------------------- filtres de mots-clés
+
+const MAX_FILTERS = 100;
+const toFilter = (r) => ({ id: r.uuid, term: r.term, mode: r.mode, feedId: r.f_uuid || null, feedTitle: r.f_title || null });
+const listFilters = (userId) =>
+  q.all('SELECT r.*, f.uuid AS f_uuid, f.title AS f_title FROM filters r LEFT JOIN feeds f ON f.id = r.feed_id WHERE r.user_id = ? ORDER BY r.mode, r.term', userId).map(toFilter);
+const filtersPayload = (userId) => {
+  const counts = articleCounts(userId);
+  return { filters: listFilters(userId), filtered: counts.filtered, unread: counts.unread };
+};
+
+router.get('/filters', (req, res) => res.json(filtersPayload(req.user.id)));
+
+router.post('/filters', (req, res) => {
+  const userId = req.user.id;
+  const term = String(req.body.term || '').trim().replace(/\s+/g, ' ');
+  const mode = req.body.mode === 'only' ? 'only' : 'mute';
+  if (term.length < 2 || term.length > 60) throw new HttpError(400, 'Un filtre fait entre 2 et 60 caractères.');
+  if (q.one('SELECT COUNT(*) AS n FROM filters WHERE user_id = ?', userId).n >= MAX_FILTERS) throw new HttpError(400, `Limite de ${MAX_FILTERS} filtres atteinte.`);
+  let feedId = null;
+  if (req.body.feedId) {
+    feedId = q.one('SELECT id FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', String(req.body.feedId)), userId)?.id;
+    if (!feedId) throw new HttpError(404, 'Source introuvable.');
+  }
+  if (q.one('SELECT 1 FROM filters WHERE user_id = ? AND lower(term) = lower(?) AND mode = ? AND feed_id IS ?', userId, term, mode, feedId)) {
+    throw new HttpError(409, 'Ce filtre existe déjà.');
+  }
+  q.run('INSERT INTO filters (user_id, feed_id, term, mode) VALUES (?, ?, ?, ?)', userId, feedId, term, mode);
+  applyFilters(userId);
+  res.status(201).json(filtersPayload(userId));
+});
+
+router.delete('/filters/:id', (req, res) => {
+  const r = q.run('DELETE FROM filters WHERE id = ? AND user_id = ?', idOf('filters', req.params.id), req.user.id);
+  if (!r.changes) throw new HttpError(404, 'Filtre introuvable.');
+  applyFilters(req.user.id);
+  res.json(filtersPayload(req.user.id));
+});
+
 router.patch('/:id', (req, res) => {
   const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.user.id);
   if (!feed) throw new HttpError(404, 'Flux introuvable.');
@@ -151,5 +223,7 @@ router.post('/:id/refresh', async (req, res) => {
 router.delete('/:id', (req, res) => {
   const r = q.run('DELETE FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.user.id);
   if (!r.changes) throw new HttpError(404, 'Flux introuvable.');
+  // Ses filtres propres partent avec lui ; ceux qui visaient toutes les sources restent.
+  applyFilters(req.user.id);
   res.json({ ok: true, at: now() });
 });

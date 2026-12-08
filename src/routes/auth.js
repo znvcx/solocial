@@ -7,6 +7,7 @@ import { createSession, destroySession, rateLimit, requireAuth } from '../lib/au
 import { HttpError, jsonParse } from '../lib/util.js';
 import { publicKeys, topInterests } from '../services/settings.js';
 import { unreadCount } from '../services/notifications.js';
+import { unreadTotal } from '../services/articles.js';
 
 export const router = Router();
 
@@ -40,6 +41,7 @@ export function mePayload(userId) {
       personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n,
       posts: q.one('SELECT COUNT(*) AS n FROM posts WHERE user_id = ? AND persona_id IS NULL', userId).n,
       unread: unreadCount(userId),
+      unreadArticles: unreadTotal(userId),
     },
     interests: topInterests(userId, 14),
   };

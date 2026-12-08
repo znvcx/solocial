@@ -3,7 +3,7 @@ import { activeSince } from '../lib/auth.js';
 import { q, now, parseTime } from '../db/index.js';
 import { rand, chance, pick } from '../lib/util.js';
 import { enqueue, pendingCount } from './jobs.js';
-import { MIN_CAST } from '../services/personas.js';
+import { MIN_CAST, MAX_CAST, activeCount } from '../services/personas.js';
 
 // Minutes entre deux "battements" selon le niveau de verbosité choisi (0 = pause, pas de battement).
 export const INTERVAL_MIN = { 1: 25, 2: 9, 3: 3 };
@@ -27,11 +27,10 @@ export function sweep() {
 }
 
 const otherPersona = (userId, excludeId) =>
-  q.one('SELECT id FROM personas WHERE user_id = ? AND id <> ? ORDER BY RANDOM() LIMIT 1', userId, excludeId ?? 0);
+  q.one('SELECT id FROM personas WHERE user_id = ? AND id <> ? AND muted = 0 ORDER BY RANDOM() LIMIT 1', userId, excludeId ?? 0);
 
 export function plan(userId) {
-  const personas = q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n;
-  if (personas < MIN_CAST) {
+  if (activeCount(userId) < MIN_CAST && q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n < MAX_CAST) {
     if (!pendingCount(userId, 'bootstrap_cast')) enqueue(userId, 'bootstrap_cast');
     return;
   }

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { q, tx } from '../db/index.js';
+import { q, tx, now } from '../db/index.js';
 import { HttpError } from '../lib/util.js';
 import { enqueue } from '../engine/jobs.js';
 import { onUserLike } from '../engine/mirror.js';
@@ -17,8 +17,17 @@ const ownPost = (userId, uuid) => {
 };
 
 router.get('/', (req, res) => {
-  const before = req.query.before ? idOf('posts', req.query.before) : null;
-  res.json({ posts: listPosts(req.user.id, { before, limit: 20, mine: req.query.mine === '1' }) });
+  const userId = req.user.id;
+  const before = req.query.before ? idOf('posts', String(req.query.before)) : null;
+  let feedId = null;
+  if (req.query.feed) {
+    feedId = q.one('SELECT id FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', String(req.query.feed)), userId)?.id;
+    if (!feedId) throw new HttpError(404, 'Source introuvable.');
+  }
+  const category = req.query.category ? String(req.query.category).slice(0, 30) : null;
+  const topic = req.query.topic ? String(req.query.topic).trim().slice(0, 40) : null;
+  const mine = req.query.mine === '1';
+  res.json({ posts: listPosts(userId, { before, limit: 20, mine, fil: !mine, feedId, category, topic }) });
 });
 
 router.get('/:id', (req, res) => {
@@ -34,6 +43,22 @@ router.post('/', (req, res) => {
   const r = q.run('INSERT INTO posts (user_id, content) VALUES (?, ?)', req.user.id, content);
   enqueue(req.user.id, 'analyze_user_post', { postId: r.lastInsertRowid });
   res.status(201).json({ post: getPost(req.user.id, r.lastInsertRowid) });
+});
+
+const readContent = (body, max, what) => {
+  const content = String(body.content || '').trim();
+  if (!content) throw new HttpError(400, what === 'post' ? 'Écris quelque chose avant de publier.' : 'Ton commentaire est vide.');
+  if (content.length > max) throw new HttpError(400, what === 'post' ? `Un post est limité à ${max} caractères.` : `Un commentaire est limité à ${max} caractères.`);
+  return content;
+};
+
+/** Corriger son post : le texte change, les réactions déjà reçues restent. */
+router.patch('/:id', (req, res) => {
+  const post = ownPost(req.user.id, req.params.id);
+  if (post.persona_id) throw new HttpError(403, 'Tu ne peux modifier que tes propres posts.');
+  const content = readContent(req.body, 1000, 'post');
+  if (content !== post.content) q.run('UPDATE posts SET content = ?, edited_at = ? WHERE id = ?', content, now(), post.id);
+  res.json({ post: getPost(req.user.id, post.id) });
 });
 
 router.delete('/:id', (req, res) => {
@@ -79,6 +104,38 @@ router.post('/:id/comments', (req, res) => {
   });
   enqueue(userId, 'analyze_user_comment', { commentId });
   res.status(201).json({ comment: getComment(userId, commentId), commentCount: post.comment_count + 1 });
+});
+
+const ownComment = (userId, uuid) => {
+  const c = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ? AND persona_id IS NULL', idOf('comments', uuid), userId);
+  if (!c) throw new HttpError(404, 'Tu ne peux modifier que tes propres commentaires.');
+  return c;
+};
+
+router.patch('/comments/:id', (req, res) => {
+  const c = ownComment(req.user.id, req.params.id);
+  const content = readContent(req.body, 600, 'comment');
+  if (content !== c.content) q.run('UPDATE comments SET content = ?, edited_at = ? WHERE id = ?', content, now(), c.id);
+  res.json({ comment: getComment(req.user.id, c.id) });
+});
+
+/** Supprimer son commentaire emporte les réponses qui lui sont adressées ; le compteur du post suit. */
+router.delete('/comments/:id', (req, res) => {
+  const c = ownComment(req.user.id, req.params.id);
+  const removed = tx(() => {
+    const ids = q
+      .all(
+        `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT c.id FROM comments c JOIN sub ON c.parent_id = sub.id)
+         SELECT c.uuid FROM sub JOIN comments c ON c.id = sub.id`,
+        c.id
+      )
+      .map((r) => r.uuid);
+    q.run('DELETE FROM comments WHERE id = ?', c.id);
+    q.run('UPDATE posts SET comment_count = MAX(0, comment_count - ?) WHERE id = ?', ids.length, c.post_id);
+    return ids;
+  });
+  const commentCount = q.one('SELECT comment_count FROM posts WHERE id = ?', c.post_id).comment_count;
+  res.json({ removed, commentCount });
 });
 
 router.post('/comments/:id/like', (req, res) => {

@@ -57,7 +57,7 @@ register('article_post', async (userId, { articleId }) => {
   if (!ctx) return false;
   await ensureCast(ctx);
   const hint = [art.category, ...quickTopics(art.title).map((t) => t.topic)];
-  const [persona] = pickPersonas(userId, { topics: hint, n: 1 });
+  const [persona] = pickPersonas(userId, { topics: hint, n: 1, followedOnly: true });
   if (!persona) return false;
   // Chaque persona écrit avec son propre moteur : des voix vraiment différentes.
   const out = await brain.writeArticlePost(contextFor(ctx, persona), persona, art);
@@ -77,7 +77,9 @@ register('persona_post', async (userId, { personaId } = {}) => {
   const interests = topInterests(userId, 5).map((i) => i.topic);
   // Effet miroir : plus d'une fois sur deux, on parle de ce qui passionne l'utilisateur.
   const mirrorTopic = interests.length && chance(0.55) ? pick(interests) : null;
-  const persona = personaId ? q.one('SELECT * FROM personas WHERE id = ? AND user_id = ?', personaId, userId) : pickPersonas(userId, { topics: mirrorTopic ? [mirrorTopic] : [], n: 1 })[0];
+  const persona = personaId
+    ? q.one('SELECT * FROM personas WHERE id = ? AND user_id = ? AND muted = 0', personaId, userId)
+    : pickPersonas(userId, { topics: mirrorTopic ? [mirrorTopic] : [], n: 1, followedOnly: true })[0];
   if (!persona) return false;
   const topic = mirrorTopic || pick(personaInterests(persona)) || 'la vie';
   const headlines = q.all("SELECT title FROM articles WHERE user_id = ? AND status = 'posted' ORDER BY id DESC LIMIT 3", userId).map((a) => a.title);
@@ -100,7 +102,7 @@ const commentWithName = (userId, id) =>
 register('persona_comment', async (userId, { postId, personaId, parentId = null, replyToLatestPersona = false }) => {
   const ctx = getContext(userId);
   const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', postId, userId);
-  const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ?', personaId, userId);
+  const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ? AND muted = 0', personaId, userId);
   if (!ctx || !post || !persona) return false;
 
   let parent = parentId ? commentWithName(userId, parentId) : null;
@@ -152,7 +154,7 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
 });
 
 register('persona_like', async (userId, { postId = null, commentId = null, personaId }) => {
-  const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ?', personaId, userId);
+  const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ? AND muted = 0', personaId, userId);
   if (!persona) return false;
   if (postId) {
     const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', postId, userId);
@@ -177,7 +179,7 @@ register('persona_like', async (userId, { postId = null, commentId = null, perso
 });
 
 register('persona_follow', async (userId, { personaId }) => {
-  const r = q.run('UPDATE personas SET follows_user = 1 WHERE id = ? AND user_id = ? AND follows_user = 0', personaId, userId);
+  const r = q.run('UPDATE personas SET follows_user = 1 WHERE id = ? AND user_id = ? AND follows_user = 0 AND muted = 0', personaId, userId);
   if (!r.changes) return false;
   q.run('UPDATE users SET follower_count = follower_count + 1 WHERE id = ?', userId);
   emit(userId, 'me', { followerCount: q.one('SELECT follower_count FROM users WHERE id = ?', userId).follower_count });

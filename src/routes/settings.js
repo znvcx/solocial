@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { q, now } from '../db/index.js';
 import { config } from '../config.js';
 import { apiKeyContext, encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
-import { HttpError } from '../lib/util.js';
+import { HttpError, jsonParse } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
 import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
 import { assertPublicUrl } from '../lib/net.js';
@@ -213,6 +213,83 @@ router.put('/password', (req, res) => {
 /** « Déconnecter mes autres appareils » : seule la session en cours survit. */
 router.post('/sessions/revoke-others', (req, res) => {
   res.json({ revoked: revokeOtherSessions(req, req.user.id) });
+});
+
+/**
+ * Export de toutes les données du compte, en JSON lisible : profil, sources, filtres, articles,
+ * membres, posts et discussions. Les clés API n'y figurent jamais.
+ */
+router.get('/export', (req, res) => {
+  const userId = req.user.id;
+  rateLimit(`export:${userId}`, 10, 3600_000);
+  const u = q.one('SELECT * FROM users WHERE id = ?', userId);
+  const json = (s) => jsonParse(s, []);
+  const feeds = q.all('SELECT * FROM feeds WHERE user_id = ? ORDER BY category, title', userId);
+  const feedUrl = new Map(feeds.map((f) => [f.id, f.url]));
+  const personas = q.all('SELECT * FROM personas WHERE user_id = ? ORDER BY id', userId);
+  const handle = new Map(personas.map((p) => [p.id, p.handle]));
+  const author = (personaId) => (personaId ? `@${handle.get(personaId)}` : `@${u.username}`);
+  const comments = q.all('SELECT * FROM comments WHERE user_id = ? ORDER BY id', userId);
+  const byPost = comments.reduce((acc, c) => ((acc[c.post_id] ||= []).push(c), acc), {});
+  const commentUuid = new Map(comments.map((c) => [c.id, c.uuid]));
+  const articleLink = new Map(q.all('SELECT a.id, a.link FROM articles a WHERE a.user_id = ? AND a.id IN (SELECT article_id FROM posts WHERE user_id = ?)', userId, userId).map((a) => [a.id, a.link]));
+
+  const data = {
+    format: 'solocial-export',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    profile: { handle: u.username, name: u.display_name, email: u.email, bio: u.bio, language: u.language, echoLevel: u.echo_level, activityLevel: u.activity_level, followers: u.follower_count, createdAt: u.created_at },
+    interests: q.all('SELECT topic, weight, mentions FROM interests WHERE user_id = ? ORDER BY weight DESC', userId),
+    feeds: feeds.map((f) => ({ url: f.url, title: f.title, siteUrl: f.site_url, category: f.category, active: !!f.active, createdAt: f.created_at })),
+    filters: q.all('SELECT term, mode, feed_id FROM filters WHERE user_id = ?', userId).map((r) => ({ term: r.term, mode: r.mode, feed: r.feed_id ? feedUrl.get(r.feed_id) : null })),
+    articles: q.all('SELECT * FROM articles WHERE user_id = ? ORDER BY sort_at DESC', userId).map((a) => ({
+      title: a.title,
+      link: a.link,
+      feed: feedUrl.get(a.feed_id),
+      summary: a.summary,
+      publishedAt: a.published_at,
+      receivedAt: a.created_at,
+      readAt: a.read_at,
+      starredAt: a.starred_at,
+      filtered: !!a.filtered,
+    })),
+    members: personas.map((p) => ({
+      handle: p.handle,
+      name: p.display_name,
+      bio: p.bio,
+      interests: json(p.interests),
+      character: p.archetype,
+      worldview: p.worldview,
+      register: p.register,
+      agreeableness: p.agreeableness,
+      echoLevel: p.echo_level,
+      followed: !!p.followed,
+      muted: !!p.muted,
+      followsYou: !!p.follows_user,
+      joinedAt: p.created_at,
+    })),
+    posts: q.all('SELECT * FROM posts WHERE user_id = ? ORDER BY id', userId).map((p) => ({
+      id: p.uuid,
+      author: author(p.persona_id),
+      content: p.content,
+      article: p.article_id ? articleLink.get(p.article_id) || null : null,
+      topics: json(p.topics),
+      likes: p.like_count,
+      createdAt: p.created_at,
+      editedAt: p.edited_at,
+      comments: (byPost[p.id] || []).map((c) => ({
+        id: c.uuid,
+        replyTo: c.parent_id ? commentUuid.get(c.parent_id) || null : null,
+        author: author(c.persona_id),
+        content: c.content,
+        likes: c.like_count,
+        createdAt: c.created_at,
+        editedAt: c.edited_at,
+      })),
+    })),
+  };
+  res.set('Content-Disposition', `attachment; filename="solocial-${u.username}-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.type('application/json').send(JSON.stringify(data, null, 2));
 });
 
 router.delete('/account', (req, res) => {

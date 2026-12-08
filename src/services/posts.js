@@ -5,8 +5,8 @@ const POST_SELECT = `
   SELECT p.*,
     pe.uuid AS pe_uuid, pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
     u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.bio AS u_bio,
-    a.title AS a_title, a.link AS a_link, a.image_url AS a_image, a.summary AS a_summary,
-    f.title AS f_title, f.site_url AS f_site, f.category AS f_category,
+    a.uuid AS a_uuid, a.title AS a_title, a.link AS a_link, a.image_url AS a_image, a.summary AS a_summary, a.read_at AS a_read,
+    f.uuid AS f_uuid, f.title AS f_title, f.site_url AS f_site, f.category AS f_category,
     EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.persona_id IS NULL) AS liked
   FROM posts p
   JOIN users u ON u.id = p.user_id
@@ -33,13 +33,25 @@ function toPost(row) {
     id: row.uuid,
     content: row.content,
     createdAt: row.created_at,
+    editedAt: row.edited_at,
     likeCount: row.like_count,
     commentCount: row.comment_count,
     liked: !!row.liked,
     topics: jsonParse(row.topics, []),
     author: authorOf(row),
     article: row.article_id
-      ? { title: row.a_title, link: row.a_link, image: row.a_image, summary: row.a_summary, source: row.f_title, domain: domainOf(row.a_link), category: row.f_category }
+      ? {
+          id: row.a_uuid,
+          title: row.a_title,
+          link: row.a_link,
+          image: row.a_image,
+          summary: row.a_summary,
+          read: !!row.a_read,
+          source: row.f_title,
+          feedId: row.f_uuid,
+          domain: domainOf(row.a_link),
+          category: row.f_category,
+        }
       : null,
   };
 }
@@ -49,9 +61,29 @@ export function getPost(userId, id) {
   return row ? toPost(row) : null;
 }
 
-export function listPosts(userId, { before = null, limit = 20, personaId = null, mine = false } = {}) {
+/**
+ * Posts du fil. fil : masque ce que l'utilisateur a écarté (membres non suivis ou en sourdine,
+ * articles filtrés). feedId / category : posts qui partagent un article de cette source ou catégorie.
+ * topic : posts étiquetés avec ce sujet, ou qui le mentionnent.
+ */
+export function listPosts(userId, { before = null, limit = 20, personaId = null, mine = false, fil = false, feedId = null, category = null, topic = null } = {}) {
   const where = ['p.user_id = ?'];
   const params = [userId];
+  if (fil) where.push('(pe.id IS NULL OR (pe.followed = 1 AND pe.muted = 0))', '(a.id IS NULL OR a.filtered = 0)');
+  if (feedId) {
+    where.push('a.feed_id = ?');
+    params.push(feedId);
+  }
+  if (category) {
+    where.push('f.category = ?');
+    params.push(category);
+  }
+  if (topic) {
+    const t = String(topic).toLowerCase();
+    const like = `%${t.replace(/[%_\\]/g, '\\$&')}%`;
+    where.push("(EXISTS (SELECT 1 FROM json_each(p.topics) j WHERE lower(j.value) = ?) OR lower(p.content) LIKE ? ESCAPE '\\' OR lower(a.title) LIKE ? ESCAPE '\\')");
+    params.push(t, like, like);
+  }
   if (before) {
     where.push('p.id < ?');
     params.push(before);
@@ -84,6 +116,7 @@ function toComment(row) {
     parentId: row.parent_uuid,
     content: row.content,
     createdAt: row.created_at,
+    editedAt: row.edited_at,
     likeCount: row.like_count,
     liked: !!row.liked,
     author: authorOf(row),

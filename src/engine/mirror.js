@@ -43,7 +43,7 @@ export async function onUserPost(userId, postId) {
   }
   // Un nouvel abonné de temps en temps.
   if (chance(0.3)) {
-    const [f] = q.all('SELECT id FROM personas WHERE user_id = ? AND follows_user = 0 ORDER BY RANDOM() LIMIT 1', userId);
+    const [f] = q.all('SELECT id FROM personas WHERE user_id = ? AND follows_user = 0 AND muted = 0 ORDER BY RANDOM() LIMIT 1', userId);
     if (f) enqueue(userId, 'persona_follow', { personaId: f.id }, rand(60_000, 5 * 60_000));
   }
 

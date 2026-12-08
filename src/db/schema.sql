@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS feeds (
   active           INTEGER NOT NULL DEFAULT 1,
   last_fetched_at  TEXT,
   last_error       TEXT,
+  etag             TEXT,              -- en-têtes de cache du serveur : la lecture suivante est conditionnelle
+  last_modified    TEXT,
   created_at       TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, url)
 );
@@ -73,6 +75,11 @@ CREATE TABLE IF NOT EXISTS articles (
   image_url     TEXT,
   published_at  TEXT,
   status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','posted','skipped')),
+  sort_at       TEXT,                 -- date de tri : publication, ramenée à l'arrivée si elle est dans le futur
+  read_at       TEXT,                 -- lu par l'utilisateur
+  starred_at    TEXT,                 -- enregistré (favori, à lire plus tard)
+  filtered      INTEGER NOT NULL DEFAULT 0, -- écarté par un filtre de mots-clés : ni partagé ni listé
+  full_text     TEXT,                 -- JSON : texte intégral extrait (blocs), en cache
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (feed_id, guid)
 );
@@ -98,6 +105,8 @@ CREATE TABLE IF NOT EXISTS personas (
   register      TEXT NOT NULL DEFAULT '',     -- familier, soutenu, SMS…
   length_pref   TEXT NOT NULL DEFAULT '',
   ai_key_id     INTEGER REFERENCES ai_keys(id) ON DELETE SET NULL,
+  followed      INTEGER NOT NULL DEFAULT 1,   -- suivi par l'utilisateur : ses posts arrivent dans le fil
+  muted         INTEGER NOT NULL DEFAULT 0,   -- en sourdine : ne publie, ne commente et ne like plus
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, handle)
 );
@@ -113,6 +122,7 @@ CREATE TABLE IF NOT EXISTS posts (
   topics         TEXT NOT NULL DEFAULT '[]',
   like_count     INTEGER NOT NULL DEFAULT 0,
   comment_count  INTEGER NOT NULL DEFAULT 0,
+  edited_at      TEXT,
   created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS posts_feed ON posts (user_id, id DESC);
@@ -127,6 +137,7 @@ CREATE TABLE IF NOT EXISTS comments (
   content     TEXT NOT NULL,
   angle       TEXT,                 -- angle choisi pour un commentaire de persona
   like_count  INTEGER NOT NULL DEFAULT 0,
+  edited_at   TEXT,
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS comments_post ON comments (post_id, id);
@@ -142,6 +153,19 @@ CREATE TABLE IF NOT EXISTS likes (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS likes_unique
   ON likes (user_id, IFNULL(post_id, 0), IFNULL(comment_id, 0), IFNULL(persona_id, 0));
+
+-- Filtres de mots-clés : « mute » écarte les articles qui contiennent le terme,
+-- « only » ne garde que ceux qui en contiennent au moins un. feed_id NULL : toutes les sources.
+CREATE TABLE IF NOT EXISTS filters (
+  id          INTEGER PRIMARY KEY,
+  uuid        TEXT,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  feed_id     INTEGER REFERENCES feeds(id) ON DELETE CASCADE,
+  term        TEXT NOT NULL,
+  mode        TEXT NOT NULL DEFAULT 'mute' CHECK (mode IN ('mute','only')),
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS filters_user ON filters (user_id);
 
 CREATE TABLE IF NOT EXISTS interests (
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

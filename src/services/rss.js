@@ -2,8 +2,12 @@ import Parser from 'rss-parser';
 import { q, now, tx } from '../db/index.js';
 import { config } from '../config.js';
 import { HttpError, stripHtml, truncate, rand } from '../lib/util.js';
-import { assertPublicUrl, safeGet } from '../lib/net.js';
+import { assertPublicUrl, safeGet, safeFetch } from '../lib/net.js';
 import { enqueue } from '../engine/jobs.js';
+import { emit } from '../lib/events.js';
+import { loadRules, isFiltered } from './filters.js';
+import { htmlToBlocks, blocksLength } from './reader.js';
+import { unreadTotal } from './articles.js';
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*';
 
@@ -63,9 +67,34 @@ export async function resolveFeed(raw) {
  * Récupère un flux, enregistre les nouveaux articles et programme leur publication,
  * étalée dans le temps pour que le fil ait l'air humain.
  */
+/** Texte intégral fourni par le flux lui-même (beaucoup de blogs publient l'article entier). */
+function feedFullText(it, link) {
+  const html = it.contentEncoded || it.content || '';
+  if (stripHtml(html).length < 1500) return null;
+  try {
+    const blocks = htmlToBlocks(html.slice(0, 400_000), link || undefined);
+    return blocksLength(blocks) >= 1200 ? JSON.stringify({ source: 'feed', blocks }) : null;
+  } catch {
+    return null;
+  }
+}
+
+const OLD_ON_FIRST_READ = 7 * 24 * 3600_000;
+
 export async function fetchFeed(feed, { initial = false } = {}) {
   try {
-    const parsed = await parseFeedUrl(feed.url);
+    // Lecture conditionnelle : si le serveur répond 304, rien n'a changé et rien n'est téléchargé.
+    const conditional = {};
+    if (feed.etag) conditional['If-None-Match'] = feed.etag;
+    if (feed.last_modified) conditional['If-Modified-Since'] = feed.last_modified;
+    const res = await safeFetch(feed.url, { accept: FEED_ACCEPT, headers: conditional });
+    if (res.status === 304) {
+      q.run('UPDATE feeds SET last_fetched_at = ?, last_error = NULL WHERE id = ?', now(), feed.id);
+      return { found: 0, fresh: 0, queued: 0, notModified: true };
+    }
+    const parsed = await parser.parseString(res.text);
+    const firstRead = !feed.last_fetched_at;
+    const rules = loadRules(feed.user_id);
     const items = (parsed.items || [])
       .map((it) => ({
         guid: String(it.guid || it.id || it.link || it.title || '').slice(0, 500),
@@ -73,6 +102,7 @@ export async function fetchFeed(feed, { initial = false } = {}) {
         link: it.link || null,
         summary: truncate(stripHtml(it.contentSnippet || it.summary || it.content || it.contentEncoded || ''), 900),
         image: imageOf(it),
+        raw: it,
         // Une date illisible ferait planter toute la lecture du flux (toISOString sur NaN).
         published: Number.isFinite(Date.parse(it.isoDate)) ? new Date(it.isoDate) : null,
       }))
@@ -80,12 +110,19 @@ export async function fetchFeed(feed, { initial = false } = {}) {
       .sort((a, b) => (b.published?.getTime() || 0) - (a.published?.getTime() || 0));
 
     // Une seule transaction : un flux de 50 articles = une écriture disque au lieu de 50.
+    // Du plus ancien au plus récent : à date égale, l'ordre d'arrivée reste chronologique.
     const fresh = [];
+    const known = new Set(q.all('SELECT guid FROM articles WHERE feed_id = ?', feed.id).map((r) => r.guid));
     tx(() => {
-      for (const it of items) {
+      for (const it of [...items].reverse()) {
+        if (known.has(it.guid)) continue;
+        const published = it.published ? now(Math.min(0, it.published.getTime() - Date.now())) : null;
+        const filtered = isFiltered(rules, feed.id, it.title, it.summary);
+        // Première lecture d'une source : ses vieux articles arrivent déjà lus, pour ne pas noyer les non lus.
+        const old = firstRead && it.published && Date.now() - it.published.getTime() > OLD_ON_FIRST_READ;
         const r = q.run(
-          `INSERT OR IGNORE INTO articles (user_id, feed_id, guid, title, link, summary, image_url, published_at, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'skipped')`,
+          `INSERT OR IGNORE INTO articles (user_id, feed_id, guid, title, link, summary, image_url, published_at, sort_at, read_at, filtered, full_text, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'skipped')`,
           feed.user_id,
           feed.id,
           it.guid,
@@ -93,11 +130,16 @@ export async function fetchFeed(feed, { initial = false } = {}) {
           it.link,
           it.summary,
           it.image,
-          it.published ? now(it.published.getTime() - Date.now()) : null
+          it.published ? now(it.published.getTime() - Date.now()) : null,
+          published || now(),
+          old ? now() : null,
+          filtered ? 1 : 0,
+          filtered ? null : feedFullText(it.raw, it.link)
         );
-        if (r.changes) fresh.push({ id: r.lastInsertRowid, ...it });
+        if (r.changes && !filtered) fresh.push({ id: r.lastInsertRowid, ...it });
       }
     });
+    fresh.reverse();
 
     // On ne publie que les plus récents ; le reste est archivé sans appel au LLM.
     const maxAge = 3 * 24 * 3600_000;
@@ -110,12 +152,15 @@ export async function fetchFeed(feed, { initial = false } = {}) {
     }
 
     q.run(
-      'UPDATE feeds SET last_fetched_at = ?, last_error = NULL, title = COALESCE(title, ?), site_url = COALESCE(site_url, ?) WHERE id = ?',
+      'UPDATE feeds SET last_fetched_at = ?, last_error = NULL, title = COALESCE(title, ?), site_url = COALESCE(site_url, ?), etag = ?, last_modified = ? WHERE id = ?',
       now(),
       parsed.title || null,
       parsed.link || null,
+      String(res.headers.etag || '').slice(0, 300) || null,
+      String(res.headers['last-modified'] || '').slice(0, 100) || null,
       feed.id
     );
+    if (fresh.length) emit(feed.user_id, 'articles', { unread: unreadTotal(feed.user_id) });
     return { found: items.length, fresh: fresh.length, queued: toPost.length };
   } catch (err) {
     q.run('UPDATE feeds SET last_fetched_at = ?, last_error = ? WHERE id = ?', now(), truncate(err.message, 300), feed.id);

@@ -31,8 +31,6 @@ const apiQuery = (scope) => {
   return p.toString();
 };
 
-const sqlNow = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
-
 export async function render(view, query = '') {
   const scope = scopeFromQuery(query);
   view.innerHTML = `${stageHead('Articles')}${skeletons(4)}`;
@@ -80,7 +78,7 @@ export async function render(view, query = '') {
   let items = [];
   let done = false;
   let loading = false;
-  let loadedAt = sqlNow();
+  let loadedAt = null; // heure du serveur au premier chargement de la liste
 
   const scopeUnread = () => (scope.feed ? counts.feeds[scope.feed] : scope.category ? counts.categories[scope.category] : counts.unread) || 0;
   const setSub = () => {
@@ -104,7 +102,8 @@ export async function render(view, query = '') {
     loading = true;
     try {
       const last = items[items.length - 1];
-      const { articles } = await api.get(`/articles?${apiQuery(scope)}${last ? `&before=${last.id}` : ''}`);
+      const { articles, at } = await api.get(`/articles?${apiQuery(scope)}${last ? `&before=${last.id}` : ''}`);
+      if (!last) loadedAt = at;
       if (!last && !articles.length) empty();
       items.push(...articles);
       list.insertAdjacentHTML('beforeend', articles.map(articleRow).join(''));
@@ -185,7 +184,6 @@ export async function render(view, query = '') {
         items = [];
         list.innerHTML = '';
         done = false;
-        loadedAt = sqlNow();
         await loadMore();
       } else {
         items.forEach((a) => (a.read = true));

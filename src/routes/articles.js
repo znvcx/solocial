@@ -32,9 +32,10 @@ router.get('/', (req, res) => {
   const scope = readScope(req.user.id, req.query);
   let before = null;
   if (req.query.before) {
-    before = q.one('SELECT id, sort_at FROM articles WHERE id = ? AND user_id = ?', idOf('articles', String(req.query.before)), req.user.id) || null;
+    before = q.one('SELECT id, sort_at, starred_at FROM articles WHERE id = ? AND user_id = ?', idOf('articles', String(req.query.before)), req.user.id) || null;
   }
-  res.json({ articles: listArticles(req.user.id, scope, { before, limit: Number(req.query.limit) || 30 }) });
+  // at : heure du serveur, que « tout marquer comme lu » renvoie pour épargner les articles arrivés depuis.
+  res.json({ articles: listArticles(req.user.id, scope, { before, limit: Number(req.query.limit) || 30 }), at: now() });
 });
 
 router.get('/counts', (req, res) => res.json(articleCounts(req.user.id)));

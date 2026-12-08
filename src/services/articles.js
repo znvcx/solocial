@@ -60,13 +60,14 @@ export function scopeWhere(userId, { view = 'unread', feedId = null, category = 
 
 export function listArticles(userId, scope, { before = null, limit = 30 } = {}) {
   const { where, params } = scopeWhere(userId, scope);
+  const key = scope.view === 'starred' ? 'starred_at' : 'sort_at';
   if (before) {
-    // Pagination stable : (date de tri, id) strictement avant le dernier article affiché.
-    where.push('(a.sort_at < ? OR (a.sort_at = ? AND a.id < ?))');
-    params.push(before.sort_at, before.sort_at, before.id);
+    // Pagination stable : (clé de tri, id) strictement avant le dernier article affiché.
+    where.push(`(a.${key} < ? OR (a.${key} = ? AND a.id < ?))`);
+    params.push(before[key], before[key], before.id);
   }
   // Enregistrés : dans l'ordre où ils ont été mis de côté.
-  const order = scope.view === 'starred' ? 'a.starred_at DESC, a.id DESC' : 'a.sort_at DESC, a.id DESC';
+  const order = `a.${key} DESC, a.id DESC`;
   return q.all(`${ARTICLE_SELECT} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`, ...params, Math.min(60, limit)).map(toArticle);
 }
 

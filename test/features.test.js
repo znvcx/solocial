@@ -210,6 +210,13 @@ test('lecteur RSS : non lus, lu, enregistré, texte intégral, filtres, lecture 
   assert.equal((await call('GET', '/posts?category=Inexistante')).data.posts.length, 0);
 });
 
+test('scripts revalidés à chaque chargement : pas de mélange de versions après une mise à jour', async () => {
+  const r = await fetch(`http://127.0.0.1:${port}/js/app.js`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-cache');
+  assert.ok(r.headers.get('etag'));
+});
+
 test('bulle : modifier et supprimer ses écrits, gérer les membres, sujets, export', async () => {
   const call = client();
   const name = await signUp(call);

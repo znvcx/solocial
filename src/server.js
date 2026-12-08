@@ -79,7 +79,16 @@ app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => {
   res.set('Cache-Control', 'no-cache');
   next();
 });
-app.use(express.static(config.publicDir, { maxAge: '1h' }));
+// Scripts et styles revalidés à chaque chargement (304 s'ils n'ont pas changé) : après une mise à jour,
+// un module en cache ne doit pas côtoyer les nouveaux, sinon leurs imports ne concordent plus.
+app.use(
+  express.static(config.publicDir, {
+    maxAge: '1h',
+    setHeaders: (res, file) => {
+      if (/\.(js|css|html)$/.test(file)) res.set('Cache-Control', 'no-cache');
+    },
+  })
+);
 app.get('/{*splat}', (_req, res) => res.sendFile(path.join(config.publicDir, 'index.html')));
 
 const server = app.listen(config.port, config.host, () => {

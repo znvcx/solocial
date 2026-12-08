@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { q, now } from '../db/index.js';
-import { encrypt, verifyPassword } from '../lib/crypto.js';
+import { config } from '../config.js';
+import { encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
 import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
@@ -13,7 +14,7 @@ import { activityEstimates } from '../services/verbosity.js';
 import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
 import { idOf, uuidOf } from '../lib/ids.js';
 import { rerollEchoes } from '../services/personas.js';
-import { clearSessionCookie, rateLimit } from '../lib/auth.js';
+import { clearSessionCookie, rateLimit, revokeOtherSessions } from '../lib/auth.js';
 
 export const router = Router();
 
@@ -64,14 +65,26 @@ async function readKeyFields(body, current = null) {
   const model = provider === 'demo' ? 'demo' : String(body.model ?? current?.model ?? '').trim();
   if (!model) throw new HttpError(400, 'Indique le nom du modèle à utiliser.');
   let baseUrl = null;
+  const newKey = provider === 'demo' ? '' : String(body.apiKey || '').trim();
+  if (newKey.length > 1000) throw new HttpError(400, 'Cette clé API est anormalement longue.');
+  let keptEnc = current?.api_key_enc || null;
   if (provider === 'openai_compatible') {
     baseUrl = String(body.baseUrl ?? current?.base_url ?? '').trim();
     if (!baseUrl) throw new HttpError(400, "Indique l'URL de base de ton serveur (ex : https://api.mistral.ai/v1).");
-    await assertPublicUrl(baseUrl);
+    const url = await assertPublicUrl(baseUrl);
+    // La clé enregistrée ne suit pas un changement d'adresse : sinon une session volée suffirait
+    // à l'envoyer vers un serveur pirate (il n'aurait plus qu'à cliquer sur « Tester »).
+    if (current && keptEnc && baseUrl !== current.base_url && !newKey) {
+      throw new HttpError(400, "L'adresse du serveur a changé : colle à nouveau la clé API à lui confier.");
+    }
+    if (body.clearKey === true && !newKey) keptEnc = null;
+    // Une clé envoyée en HTTP circule en clair. Permis seulement pour un serveur local (ALLOW_PRIVATE_URLS).
+    if (url.protocol !== 'https:' && (newKey || keptEnc) && !config.allowPrivateUrls) {
+      throw new HttpError(400, 'Une clé API ne peut être envoyée qu’en HTTPS : utilise une adresse en https://.');
+    }
   }
-  const newKey = provider === 'demo' ? '' : String(body.apiKey || '').trim();
-  const keyEnc = newKey ? encrypt(newKey) : current?.api_key_enc || null;
-  const keyHint = newKey ? newKey.slice(-4) : current?.key_hint || null;
+  const keyEnc = newKey ? encrypt(newKey) : keptEnc;
+  const keyHint = newKey ? newKey.slice(-4) : keyEnc ? current?.key_hint || null : null;
   if (spec.needsKey && !keyEnc) throw new HttpError(400, `Colle ta clé API ${spec.label}.`);
   const label = body.label !== undefined ? String(body.label).trim().slice(0, 40) || null : current?.label ?? null;
   return { provider, model, baseUrl, keyEnc, keyHint, label };
@@ -183,6 +196,23 @@ router.delete('/ai/keys/:id', (req, res) => {
 router.post('/ai/rebalance', (req, res) => {
   rebalance(req.user.id);
   res.json(mePayload(req.user.id));
+});
+
+router.put('/password', (req, res) => {
+  rateLimit(`password:${req.user.id}`, 5);
+  const current = String(req.body.current || '');
+  const next = String(req.body.password || '');
+  if (!verifyPassword(current, req.user.password_hash)) throw new HttpError(403, 'Mot de passe actuel incorrect.');
+  if (next.length < 8 || next.length > 256) throw new HttpError(400, 'Le nouveau mot de passe doit faire entre 8 et 256 caractères.');
+  q.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(next), req.user.id);
+  // Toutes les autres sessions tombent : un mot de passe changé après une fuite doit en couper l'accès.
+  revokeOtherSessions(req, req.user.id);
+  res.json({ ok: true });
+});
+
+/** « Déconnecter mes autres appareils » : seule la session en cours survit. */
+router.post('/sessions/revoke-others', (req, res) => {
+  res.json({ revoked: revokeOtherSessions(req, req.user.id) });
 });
 
 router.delete('/account', (req, res) => {

@@ -28,7 +28,7 @@ export async function completeJSON(ai, { system, prompt, maxTokens = 900, onUsag
     onUsage?.(out.usage);
   } catch (err) {
     if (err instanceof LLMError) throw err;
-    const reason = err.name === 'TimeoutError' ? 'délai dépassé' : err.message;
+    const reason = err.name === 'TimeoutError' || err.cause?.name === 'TimeoutError' ? 'délai dépassé' : err.message;
     throw new LLMError(`Impossible de joindre ${ai.provider} : ${reason}`, { provider: ai.provider });
   }
   return parseJSON(text);

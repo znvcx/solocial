@@ -28,7 +28,7 @@ export function hashPassword(password) {
 
 export function verifyPassword(password, stored) {
   const [algo, salt, hash] = String(stored).split('$');
-  if (algo !== 'scrypt') return false;
+  if (algo !== 'scrypt' || !salt || !hash) return false;
   const expected = Buffer.from(hash, 'base64url');
   const actual = crypto.scryptSync(password, Buffer.from(salt, 'base64url'), expected.length, { N: 16384, r: 8, p: 1 });
   return crypto.timingSafeEqual(expected, actual);

@@ -9,7 +9,8 @@ import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-net-'));
 process.env.APP_SECRET = 'test-secret';
-const { isPrivateIp, assertPublicUrl, safeGet } = await import('../src/lib/net.js');
+const { isPrivateIp, assertPublicUrl, safeGet, safeRequest } = await import('../src/lib/net.js');
+const { config } = await import('../src/config.js');
 after(() => fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }));
 
 test('isPrivateIp : plages internes bloquées, adresses publiques permises', () => {
@@ -42,6 +43,30 @@ test('rebinding DNS : l’adresse est revérifiée au moment de la connexion', a
   } finally {
     dns.promises.lookup = realPromise;
     dns.lookup = realLookup;
+    srv.close();
+  }
+});
+
+test('safeRequest : réseau local refusé, redirection jamais suivie, réponse plafonnée', async () => {
+  const srv = http.createServer((req, r) => {
+    if (req.url === '/redirect') {
+      r.writeHead(307, { location: 'http://evil.test/steal' });
+      return r.end();
+    }
+    if (req.url === '/big') return r.end('x'.repeat(4096));
+    r.setHeader('content-type', 'application/json');
+    r.end('{"ok":true}');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    await assert.rejects(safeRequest(`${base}/v1`), /réseau local/);
+    config.allowPrivateUrls = true;
+    assert.deepEqual(await (await safeRequest(`${base}/v1`, { body: '{}' })).json(), { ok: true });
+    await assert.rejects(safeRequest(`${base}/redirect`), /redirection refusée/);
+    await assert.rejects(safeRequest(`${base}/big`, { maxBytes: 1024 }), /trop volumineuse/);
+  } finally {
+    config.allowPrivateUrls = false;
     srv.close();
   }
 });

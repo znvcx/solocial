@@ -152,3 +152,36 @@ test('suppression du compte : mot de passe exigé', async () => {
   assert.equal((await call('GET', '/auth/me')).status, 401);
   assert.equal((await client()('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 401);
 });
+
+test('changement de mot de passe : ancien exigé, autres sessions fermées', async () => {
+  const a = client();
+  const name = await signUp(a);
+  const b = client();
+  assert.equal((await b('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 200);
+  assert.equal((await a('PUT', '/settings/password', { current: 'mauvais!!', password: 'nouveau-mdp-2' })).status, 403);
+  assert.equal((await a('PUT', '/settings/password', { current: 'motdepasse1', password: 'court' })).status, 400);
+  assert.equal((await a('PUT', '/settings/password', { current: 'motdepasse1', password: 'nouveau-mdp-2' })).status, 200);
+  assert.equal((await a('GET', '/auth/me')).status, 200);
+  assert.equal((await b('GET', '/auth/me')).status, 401);
+  assert.equal((await client()('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 401);
+  assert.equal((await client()('POST', '/auth/login', { login: name, password: 'nouveau-mdp-2' })).status, 200);
+  const r = await a('POST', '/settings/sessions/revoke-others');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.revoked, 1);
+  assert.equal((await a('GET', '/auth/me')).status, 200);
+});
+
+test('serveur compatible OpenAI : clé seulement en HTTPS, et elle ne suit pas un changement d’adresse', async () => {
+  const call = client();
+  await signUp(call);
+  assert.equal((await call('POST', '/settings/ai/keys', { provider: 'demo' })).status, 201);
+  const base = { provider: 'openai_compatible', model: 'm', apiKey: 'sk-secret-1234', rebalance: false };
+  assert.equal((await call('POST', '/settings/ai/keys', { ...base, baseUrl: 'http://93.184.215.14/v1' })).status, 400);
+  const created = await call('POST', '/settings/ai/keys', { ...base, baseUrl: 'https://93.184.215.14/v1' });
+  assert.equal(created.status, 201);
+  assert.ok(!JSON.stringify(created.data).includes('sk-secret'), 'la clé ne doit jamais revenir au navigateur');
+  const id = created.data.keyId;
+  assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { baseUrl: 'https://93.184.215.15/v1' })).status, 400);
+  assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { label: 'Renommé' })).status, 200);
+  assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { baseUrl: 'https://93.184.215.15/v1', apiKey: 'sk-secret-5678' })).status, 200);
+});

@@ -67,11 +67,12 @@ function safeLookup(hostname, options, callback) {
   });
 }
 
-function request(url, { accept, signal }) {
+function request(url, { method = 'GET', headers = {}, body, signal }) {
   const mod = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
-    const req = mod.get(url, { headers: { 'User-Agent': UA, Accept: accept, 'Accept-Encoding': 'gzip, deflate, br' }, lookup: safeLookup, signal }, resolve);
+    const req = mod.request(url, { method, headers: { 'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate, br', ...headers }, lookup: safeLookup, signal }, resolve);
     req.on('error', reject);
+    req.end(body);
   });
 }
 
@@ -113,7 +114,7 @@ export async function safeGet(raw, { accept = '*/*', timeout = 15_000 } = {}) {
   let url = String(raw);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const target = await assertPublicUrl(url); // couvre aussi les IP littérales, que lookup ne voit pas
-    const res = await request(target, { accept, signal });
+    const res = await request(target, { headers: { Accept: accept }, signal });
     const status = res.statusCode;
     if (status >= 300 && status < 400 && res.headers.location) {
       res.resume();
@@ -127,4 +128,29 @@ export async function safeGet(raw, { accept = '*/*', timeout = 15_000 } = {}) {
     return readCapped(res, MAX_BYTES);
   }
   throw new Error('trop de redirections');
+}
+
+/**
+ * Requête protégée vers un serveur choisi par l'utilisateur (moteur « compatible OpenAI ») :
+ * adresse revérifiée à la connexion (rebinding DNS), aucune redirection suivie (elle emporterait
+ * la clé API ailleurs), réponse plafonnée. Renvoie un objet proche de Response (ok, status, json…).
+ */
+export async function safeRequest(raw, { method = 'POST', headers = {}, body, timeout = 90_000, maxBytes = 2 * 1024 * 1024 } = {}) {
+  const signal = AbortSignal.timeout(timeout);
+  const target = await assertPublicUrl(String(raw));
+  const length = body === undefined ? {} : { 'Content-Length': Buffer.byteLength(body) };
+  const res = await request(target, { method, headers: { ...headers, ...length }, body, signal });
+  const status = res.statusCode;
+  if (status >= 300 && status < 400) {
+    res.resume();
+    throw new Error(`redirection refusée (${status})`);
+  }
+  const text = await readCapped(res, maxBytes);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: res.statusMessage || '',
+    text: async () => text,
+    json: async () => JSON.parse(text),
+  };
 }

@@ -185,8 +185,26 @@ export async function render(view) {
       <p class="lead">Connecté·e en tant que ${esc(u.email)}.</p>
       <div class="actions-row">
         <button class="btn btn-quiet" type="button" data-logout>Se déconnecter</button>
+        <button class="btn btn-quiet" type="button" data-logout-others>Déconnecter mes autres appareils</button>
+        <button class="btn btn-quiet" type="button" data-password aria-expanded="false" aria-controls="change-password">Changer de mot de passe</button>
         <button class="btn btn-danger" type="button" data-delete aria-expanded="false" aria-controls="delete-account">Supprimer mon compte</button>
       </div>
+      <form class="delete-account" id="change-password" data-password-form hidden>
+        <label class="field">
+          <span>Mot de passe actuel</span>
+          <input class="input" type="password" name="current" autocomplete="current-password" required>
+        </label>
+        <label class="field">
+          <span>Nouveau mot de passe (8 caractères minimum)</span>
+          <input class="input" type="password" name="password" autocomplete="new-password" minlength="8" maxlength="256" required>
+        </label>
+        <p class="lead">Tes autres appareils seront déconnectés.</p>
+        <p class="form-error" data-password-error role="alert"></p>
+        <div class="actions-row">
+          <button class="btn btn-primary" type="submit">Enregistrer</button>
+          <button class="btn btn-ghost" type="button" data-password-cancel>Annuler</button>
+        </div>
+      </form>
       <form class="delete-account" id="delete-account" data-delete-form hidden>
         <p class="lead">Ton compte, ta bulle, tes posts, tes sources et tes clés API seront effacés. C’est définitif.</p>
         <label class="field">
@@ -259,6 +277,43 @@ export async function render(view) {
     await api.post('/auth/logout').catch(() => {});
     signedOut();
   });
+  $('[data-logout-others]', view).addEventListener('click', async () => {
+    try {
+      const { revoked } = await api.post('/settings/sessions/revoke-others');
+      toast(revoked ? `${revoked} autre${revoked > 1 ? 's' : ''} session${revoked > 1 ? 's' : ''} fermée${revoked > 1 ? 's' : ''}.` : 'Aucune autre session ouverte.');
+    } catch (err) {
+      toastError(err);
+    }
+  });
+
+  const pwBtn = $('[data-password]', view);
+  const pwForm = $('[data-password-form]', view);
+  const pwError = $('[data-password-error]', pwForm);
+  const togglePassword = (open) => {
+    pwForm.hidden = !open;
+    pwBtn.setAttribute('aria-expanded', String(open));
+    pwError.textContent = '';
+    pwForm.reset();
+    if (open) pwForm.current.focus();
+  };
+  pwBtn.addEventListener('click', () => togglePassword(pwForm.hidden));
+  $('[data-password-cancel]', pwForm).addEventListener('click', () => togglePassword(false));
+  pwForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submit = pwForm.querySelector('[type=submit]');
+    submit.disabled = true;
+    pwError.textContent = '';
+    try {
+      await api.put('/settings/password', { current: pwForm.current.value, password: pwForm.password.value });
+      togglePassword(false);
+      toast('Mot de passe changé. Tes autres appareils sont déconnectés.');
+    } catch (err) {
+      pwError.textContent = err.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
   // Suppression du compte : le mot de passe est redemandé (une session volée ou un ordinateur
   // laissé ouvert ne suffit pas à tout effacer).
   const delBtn = $('[data-delete]', view);

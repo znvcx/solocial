@@ -35,6 +35,12 @@ export function destroySession(req, res) {
   clearSessionCookie(res);
 }
 
+/** Supprime toutes les sessions de l'utilisateur sauf celle de la requête ; renvoie leur nombre. */
+export function revokeOtherSessions(req, userId) {
+  const token = readCookie(req, COOKIE);
+  return q.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', userId, token ? sha256(token) : '').changes;
+}
+
 export const markActive = (userId) => q.run('UPDATE users SET active_at = ? WHERE id = ?', now(), userId);
 
 /** Vrai si l'utilisateur a donné signe de vie dans les IDLE_MINUTES dernières minutes. */

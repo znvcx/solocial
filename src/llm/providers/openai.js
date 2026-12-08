@@ -1,4 +1,5 @@
 import { httpError } from '../errors.js';
+import { safeRequest } from '../../lib/net.js';
 
 /** OpenAI officiel, ou tout serveur compatible (Mistral, OpenRouter, Ollama, LM Studio…). */
 export async function complete({ apiKey, model, baseUrl, provider }, { system, prompt, maxTokens }) {
@@ -26,9 +27,11 @@ export async function complete({ apiKey, model, baseUrl, provider }, { system, p
   }
   const headers = { 'content-type': 'application/json' };
   if (apiKey) headers.authorization = `Bearer ${apiKey}`;
-  // Pas de redirection suivie : l'URL d'un serveur compatible a été vérifiée (pas d'adresse interne),
-  // une redirection pourrait la contourner et emporter la clé API au passage.
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(90_000) });
+  // Serveur compatible : adresse choisie par l'utilisateur, donc passée par safeRequest (adresse interne
+  // refusée y compris par rebinding DNS, pas de redirection qui emporterait la clé, réponse plafonnée).
+  const res = official
+    ? await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(90_000) })
+    : await safeRequest(url, { headers, body: JSON.stringify(body) });
   if (!res.ok) throw await httpError(provider, res);
   const data = await res.json();
   const text = data.choices?.[0]?.message?.content ?? '';

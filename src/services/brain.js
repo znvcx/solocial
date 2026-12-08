@@ -1,10 +1,10 @@
 // Le "cerveau" : tous les prompts envoyés aux modèles. Un seul endroit à ajuster pour changer la voix de la bulle.
 import { completeJSON, LLMError } from '../llm/index.js';
 import * as demo from '../llm/demo.js';
-import { truncate, slugHandle } from '../lib/util.js';
+import { truncate, slugHandle, noEmDash } from '../lib/util.js';
 import { markKeyOk } from './settings.js';
 import { recordUsage } from './usage.js';
-import { ANGLES, makeSlots, isHostile } from './traits.js';
+import { ANGLES, makeSlots, isHostile, quirkFor } from './traits.js';
 
 const LANG = { fr: 'en français', en: 'in English' };
 const isDemo = (ctx) => ctx.ai.provider === 'demo';
@@ -16,6 +16,10 @@ const interestsOf = (p) => (Array.isArray(p.interests) ? p.interests : JSON.pars
 const OUT = { post: 400, comment: 300, topics: 160 };
 
 const BANNED = '« Tellement d’accord », « Je suis d’accord », « Excellent point », « Totalement », « Ça fait plaisir de lire ça », « Je plussoie », « Tu as raison », « Bien vu », « Intéressant », « Merci pour ce partage »';
+
+// Tournures qui sentent la machine : on les interdit, car elles reviennent d'un membre à l'autre.
+const AI_TELLS =
+  '« ce n’est pas X, c’est Y », « non seulement… mais aussi », « il est essentiel de », « il est important de », « en somme », « au-delà de », « force est de constater », « dans un monde où », « un véritable », « plongée dans », « à l’heure où »';
 
 /** Appel au moteur du contexte ; un succès remet ce moteur au vert, un échec dit lequel a flanché. */
 async function call(ctx, opts) {
@@ -46,10 +50,15 @@ function personaSystem(ctx, p) {
     p.worldview ? `Tes convictions et ce qui t'agace : ${p.worldview}` : '',
     `Centres d'intérêt : ${interestsOf(p).join(', ')}.`,
     `Ta façon d'écrire : ${p.style}.${p.register ? ` Registre : ${p.register}.` : ''}${p.length_pref ? ` Longueur habituelle : ${p.length_pref}.` : ''}`,
+    `Ta manie d'écriture : ${quirkFor(p.handle)}.`,
     `Tu es d'accord avec les autres environ ${agree} % du temps ; le reste du temps tu nuances, tu doutes ou tu contredis franchement.`,
     '',
-    `Règles : écris ${LANG[ctx.user.language] || LANG.fr}, comme une vraie personne sur un réseau social, à la première personne.`,
+    `Règles : écris ${LANG[ctx.user.language] || LANG.fr}, à la première personne, comme quelqu’un qui tape vite sur son téléphone entre deux autres choses.`,
     "Tu as tes propres opinions et ta propre voix : tu ne cherches pas à plaire, tu ne ressembles pas aux autres membres.",
+    "Ton texte doit avoir l’air écrit par un humain : des phrases de longueurs inégales, des détails concrets tirés de ta vie ou de ton point de vue, pas de généralités polies. Une idée peut rester inachevée ou bancale, comme dans une vraie conversation.",
+    "Pas de conclusion qui boucle, pas de morale, pas de résumé final, pas de formule de politesse en fin de message (sauf si ton angle est une question).",
+    'N’écris jamais de tiret long (—). Pour marquer une pause, utilise une virgule, deux points, des parenthèses ou un point.',
+    `Évite les tournures qui sentent la machine : ${AI_TELLS}. Pas de listes de trois éléments par réflexe, pas de titres, pas de gras.`,
     ...(hostile ? HOSTILE_RULES : []),
     `Bannis ces formules toutes faites : ${BANNED}.`,
     'Pas de liste, pas de guillemets autour de ta réponse. Au plus un hashtag et un émoji, souvent aucun.',
@@ -61,8 +70,7 @@ function personaSystem(ctx, p) {
 
 function cleanText(out, max = 600) {
   let text = typeof out === 'string' ? out : out?.text;
-  text = String(text || '')
-    .trim()
+  text = noEmDash(text)
     .replace(/^["«»“”\s]+|["«»“”\s]+$/g, '')
     .replace(/^@\w+\s*:\s*/, '');
   if (!text) throw new LLMError('Le modèle a renvoyé un texte vide.', { badOutput: true });
@@ -99,7 +107,7 @@ export async function generatePersonas(ctx, { count, focusTopics = [], userInter
     .map((s, i) => `Fiche ${i + 1} : caractère « ${s.archetype} » ; d'accord avec les autres ${s.agreeableness} % du temps ; registre ${s.register} ; longueur ${s.lengthPref} ; ${s.age} ans.`)
     .join('\n');
   const out = await call(ctx, {
-    system: `Tu crées des membres fictifs mais crédibles pour un petit réseau social. Chaque membre doit être reconnaissable à sa façon de penser et d'écrire. Réponds uniquement en JSON valide, ${LANG[ctx.user.language] || LANG.fr}.`,
+    system: `Tu crées des membres fictifs mais crédibles pour un petit réseau social. Chaque membre doit être reconnaissable à sa façon de penser et d'écrire : une voix à lui, des agacements, un passé, des habitudes de langage, pas un profil poli et lisse. Écris leurs bios et leurs tics comme le ferait une vraie personne, sans tiret long (—) et sans formules marketing. Réponds uniquement en JSON valide, ${LANG[ctx.user.language] || LANG.fr}.`,
     prompt: `Crée exactement ${count} profils, un par fiche, dans l'ordre. Respecte chaque fiche à la lettre.
 ${sheets}
 
@@ -112,12 +120,12 @@ Format : {"personas":[{"displayName":"Prénom Nom ou pseudo","handle":"identifia
   const list = Array.isArray(out) ? out : out.personas;
   if (!Array.isArray(list) || !list.length) throw new LLMError("Le modèle n'a pas renvoyé de profils.", { badOutput: true });
   return list.slice(0, count).map((p, i) => ({
-    displayName: truncate(String(p.displayName || p.name || 'Membre'), 40),
+    displayName: truncate(noEmDash(p.displayName || p.name || 'Membre'), 40),
     handle: slugHandle(p.handle || p.displayName),
-    bio: truncate(String(p.bio || ''), 160),
-    tone: truncate(String(p.tone || ''), 80),
-    style: truncate(String(p.style || ''), 160),
-    worldview: truncate(String(p.worldview || ''), 300),
+    bio: truncate(noEmDash(p.bio), 160),
+    tone: truncate(noEmDash(p.tone), 80),
+    style: truncate(noEmDash(p.style), 160),
+    worldview: truncate(noEmDash(p.worldview), 300),
     stance: ['fan', 'curieux', 'taquin', 'expert'].includes(p.stance) ? p.stance : 'curieux',
     interests: cleanTopics(p.interests),
     activity: Math.min(5, Math.max(1, Number.parseInt(p.activity, 10) || 3)),

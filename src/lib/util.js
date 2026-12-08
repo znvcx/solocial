@@ -48,6 +48,17 @@ export const stripHtml = (html) =>
 
 export const truncate = (s, n) => (s && s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s || '');
 
+/**
+ * Filet de sécurité : aucun texte de bot ne garde de tiret cadratin (—), même si le modèle en glisse un.
+ * Le cadratin devient une virgule ; les virgules orphelines (avant un point, en début ou en fin) sont retirées.
+ */
+export const noEmDash = (s) =>
+  String(s ?? '')
+    .replace(/\s*[—―]\s*/g, ', ')
+    .replace(/,\s*([.!?…:;])/g, '$1')
+    .replace(/(,\s*){2,}/g, ', ')
+    .replace(/^[,\s]+|[,\s]+$/g, '');
+
 export function slugHandle(name) {
   return norm(name)
     .replace(/[^a-z0-9]+/g, '_')

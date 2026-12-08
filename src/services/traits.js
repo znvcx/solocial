@@ -41,6 +41,33 @@ export const REGISTERS = [
 
 export const LENGTHS = ['très court (moins de 10 mots)', 'court (une phrase)', 'moyen (deux phrases)', 'développé (deux ou trois phrases)'];
 
+// Manies d'écriture : ce qui rend une voix reconnaissable (une habitude de langage, pas un sujet).
+export const QUIRKS = [
+  'tu commences souvent par « bon » ou « ben », comme si tu reprenais une conversation',
+  'tu te corriges en cours de route (« enfin bref, non, je dis ça… »)',
+  'tu illustres presque tout par un détail de ta vie quotidienne',
+  'tu écris les nombres en toutes lettres et tu cites volontiers un chiffre précis',
+  'tu as un mot-béquille que tu répètes (« du coup », « honnêtement », « en fait »)',
+  'tu mets tes incises entre parenthèses plutôt qu’entre virgules',
+  'tu parles de ce que tu lis, regardes ou écoutes en ce moment',
+  'tu compares presque tout à ton propre métier',
+  'tu ne termines jamais par un point d’exclamation, jamais',
+  'tu sors une anecdote de ta famille ou de ta région quand tu te sens concerné',
+  'tu fais des phrases nominales quand tu t’emballes (« Trop bien. Enfin. »)',
+  'tu cites un nom propre (auteur, équipe, marque, ville) plutôt qu’une généralité',
+  'tu te moques de toi-même au milieu de ton propos',
+  'tu préfères « on » à « nous » et parles comme dans une conversation de comptoir',
+  'tu digresses un peu et reviens à ton point après une parenthèse',
+  'tu poses un exemple concret avant d’avoir dit ton avis',
+];
+
+// Une manie stable par membre : elle se calcule à partir du pseudo, donc aussi pour les membres déjà créés.
+export function quirkFor(handle = '') {
+  let h = 0;
+  for (const c of String(handle)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return QUIRKS[h % QUIRKS.length];
+}
+
 /** Fiches de casting variées : chaque persona reçoit un archétype unique et un degré d'accord étalé. */
 export function makeSlots(n, takenArchetypes = []) {
   const free = shuffle(ARCHETYPES.filter((a) => !takenArchetypes.includes(a)));

@@ -1,0 +1,24 @@
+{
+  "name": "Solocial",
+  "stack": "Node.js 22+, Express 5, SQLite (node:sqlite), SPA JavaScript/CSS natifs",
+  "contextFile": "docs/ARCHITECTURE.md",
+  "projectRule": "Respecte docs/ARCHITECTURE.md : aucun build ni framework front (pas de React, Tailwind ou Bootstrap), requêtes SQLite paramétrées, isolation stricte par user_id, protection CSRF, requêtes sortantes via src/lib/net.js, clés API chiffrées jamais renvoyées au navigateur. Code, textes et commentaires en français.",
+  "protectedText": ".env*, .secret, data/, backups/, deploy/, package-lock.json, package.json, src/db/schema.sql, src/db/migrate.js",
+  "protected": [
+    "^\\.env",
+    "^\\.secret$",
+    "^data/",
+    "^backups/",
+    "^deploy/",
+    "^package-lock\\.json$",
+    "^package\\.json$",
+    "^src/db/schema\\.sql$",
+    "^src/db/migrate\\.js$"
+  ],
+  "checks": [
+    { "label": "npm test", "command": "npm test" }
+  ],
+  "allowedBash": [
+    "npm test", "node --test:*", "node --check:*", "git diff:*", "git status:*", "git log:*", "git ls-files:*", "git grep:*", "wc:*"
+  ]
+}

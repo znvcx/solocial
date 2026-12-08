@@ -1,0 +1,38 @@
+[
+  { "id": "secu-sql", "area": "sécurité", "title": "Injections SQL (SQLite)", "scope": "fix",
+    "focus": "Cherche les requêtes SQL construites par concaténation ou interpolation dans src/ : toute valeur dynamique doit passer par des paramètres liés (?) dans q.one / q.all / q.run." },
+  { "id": "secu-xss", "area": "sécurité", "title": "XSS dans la SPA et le mode lecture", "scope": "fix",
+    "focus": "Relis public/js/ (innerHTML, insertAdjacentHTML, template literals HTML) et src/services/reader.js : vérifie l'échappement systématique des contenus RSS, articles, commentaires et profils." },
+  { "id": "secu-bulle", "area": "sécurité", "title": "Cloisonnement entre utilisateurs (bulle)", "scope": "fix", "sensitive": true,
+    "focus": "Vérifie dans src/routes/ et src/services/ que chaque lecture, modification, suppression ou flux SSE filtre strictement par req.user.id / user_id sans fuite entre comptes." },
+  { "id": "secu-auth", "area": "sécurité", "title": "Sessions, CSRF et mots de passe", "scope": "fix", "sensitive": true,
+    "focus": "Relis src/lib/auth.js et src/routes/auth.js : jeton CSRF vérifié sur chaque route mutante, drapeaux de cookies (httpOnly, sameSite, secure), limiteur de débit, hachage scrypt et validation des entrées." },
+  { "id": "secu-ssrf", "area": "sécurité", "title": "Requêtes sortantes et SSRF", "scope": "fix", "sensitive": true,
+    "focus": "Relis src/lib/net.js, src/services/rss.js, src/services/discover.js et src/services/reader.js : aucune URL utilisateur appelée sans passer par le garde-fou SSRF, redirections vérifiées, taille et timeout bornés." },
+  { "id": "secu-chiffrement", "area": "sécurité", "title": "Chiffrement des clés API et secrets", "scope": "report", "sensitive": true,
+    "focus": "Audite src/lib/crypto.js, src/services/settings.js et src/llm/ : les clés API chiffrées en AES-256-GCM ne doivent jamais repartir vers le navigateur ni apparaître dans les logs ou exports." },
+
+  { "id": "bugs-moteur", "area": "bugs", "title": "Moteur autonome, file de jobs et SSE", "scope": "fix",
+    "focus": "Relis src/engine/ (jobs.js, handlers.js, mirror.js, life.js, scheduler.js) et src/lib/events.js : concurrence, reprise après redémarrage, erreurs non gérées dans les workers, fuites de connexions SSE." },
+  { "id": "bugs-rss-lecteur", "area": "bugs", "title": "Lecteur RSS, filtres et recherche FTS5", "scope": "fix",
+    "focus": "Relis src/services/rss.js, articles.js, reader.js, filters.js et search.js : cas limites de parsing RSS/Atom, requêtes conditionnelles ETag/Last-Modified, compteurs non lus, recherche avec caractères spéciaux." },
+  { "id": "bugs-llm-usage", "area": "bugs", "title": "Fournisseurs LLM, repli et suivi des coûts", "scope": "fix",
+    "focus": "Relis src/llm/ et src/services/usage.js : timeouts, parsing JSON tolérant, bascule entre moteurs en panne, calcul des coûts et mode démo sans clé." },
+
+  { "id": "qualite-erreurs", "area": "qualité", "title": "Gestion des erreurs et code mort", "scope": "fix",
+    "focus": "Cherche les catch vides, erreurs avalées sans log, promesses non attendues et fonctions/imports inutilisés dans src/ et public/js/." },
+  { "id": "perf-requetes", "area": "performance", "title": "Requêtes SQLite et rendu front", "scope": "fix",
+    "focus": "Cherche les boucles N+1 dans src/services/, les transactions manquantes lors d'insertions en masse, et les re-rendus DOM inutiles dans public/js/." },
+
+  { "id": "tests-unitaires", "area": "tests", "title": "Tests manquants (node:test)", "scope": "fix",
+    "focus": "Lis test/*.test.js pour suivre le style existant, puis ajoute des tests node:test pour des fonctions non couvertes (filtres, recherche, parsing, sécurité, utilitaires). Ajoute uniquement des tests, sauf bug avéré." },
+
+  { "id": "accessibilite", "area": "interface", "title": "Accessibilité", "scope": "fix",
+    "focus": "Cherche dans public/index.html et public/js/ les boutons-icônes sans aria-label ni title, les champs sans label, les images sans alt, les modales sans fermeture accessible et les contrastes faibles évidents. Corrige les cas simples." },
+  { "id": "ux-statut-erreurs", "area": "interface", "title": "UX : statut système, prévention et correction d'erreurs", "scope": "fix",
+    "focus": "Applique les heuristiques de Nielsen (1, 5, 9) dans public/js/ et public/css/ : repère les actions asynchrones sans état de chargement (disabled/spinner) ni retour visuel, les formulaires sans validation HTML5 adaptée (type, required), les actions destructrices sans confirmation, et les messages d'erreur techniques, éloignés du champ ou utilisant alert(). Corrige un ensemble ciblé de défauts avérés." },
+  { "id": "ux-formulaires-libelles", "area": "interface", "title": "UX : clarté des libellés, contrôle utilisateur et aide", "scope": "fix",
+    "focus": "Applique les heuristiques de Nielsen (2, 3, 6, 10) dans public/js/ et public/index.html : repère le jargon technique dans l'interface, les modales ou formulaires sans bouton Annuler ou fermeture claire, les champs sans <label> explicite ni placeholder parlant, et les réglages complexes (écho, filtres, BYOK) sans texte d'aide ou infobulle. Corrige les cas simples en français clair." },
+  { "id": "ux-navigation-hierarchie", "area": "interface", "title": "UX : cohérence, efficience clavier et minimalisme", "scope": "fix",
+    "focus": "Applique les heuristiques de Nielsen (4, 7, 8) dans public/js/ et public/css/ : vérifie la hiérarchie sémantique des titres (h1, h2, h3), la fluidité clavier (touche Échap sur les modales, autofocus pertinent, cohérence avec public/js/keyboard.js), et l'encombrement visuel (un seul bouton primaire évident, actions secondaires atténuées). Corrige les écarts simples sans refonte visuelle." }
+]

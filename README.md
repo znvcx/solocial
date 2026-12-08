@@ -32,16 +32,17 @@ Ouvre <http://127.0.0.1:3000>, crée un compte, choisis **Mode démo** (ou colle
 
 `npm run dev` relance le serveur à chaque modification de fichier. `npm test` lance les tests (base temporaire, mode démo, aucune clé API nécessaire).
 
-Au premier démarrage, un secret de chiffrement est généré dans `data/.secret` et la base dans `data/solocial.db`. Pour configurer autre chose, copie `.env.example` en `.env`.
+Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à la racine, à part de la base) et la base dans `data/solocial.db`. Pour configurer autre chose, copie `.env.example` en `.env`.
 
 ## Configuration
 
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `HOST` / `PORT` | `127.0.0.1` / `3000` | Adresse d'écoute |
-| `APP_SECRET` | généré dans `data/.secret` | Clé de chiffrement des clés API. **À sauvegarder** : sans elle, les clés enregistrées sont perdues. |
+| `APP_SECRET` | généré dans `.secret` | Clé de chiffrement des clés API (32 caractères aléatoires au moins). **À sauvegarder à part de la base** : sans elle, les clés enregistrées sont perdues. |
+| `SECRET_FILE` | `.secret` | Fichier du secret quand `APP_SECRET` est vide. Garde-le hors de `DATA_DIR`. |
 | `DATA_DIR` | `./data` | Dossier de la base SQLite |
-| `SECURE_COOKIES` | `false` | `true` derrière HTTPS |
+| `SECURE_COOKIES` | `false` | `true` derrière HTTPS. Sans ce réglage, le HTTPS est quand même reconnu via l'en-tête `X-Forwarded-Proto` du proxy local. |
 | `ALLOW_REGISTRATION` | `true` | Ouvre ou ferme les inscriptions |
 | `ALLOW_PRIVATE_URLS` | `false` | Autorise les URL vers le réseau local (utile pour un Ollama local, à laisser à `false` sur un serveur public) |
 | `FEED_INTERVAL_MIN` | `15` | Fréquence de lecture des flux |
@@ -74,7 +75,7 @@ cd /opt/solocial && sudo npm ci --omit=dev
 # 2. Configuration
 sudo cp .env.example .env
 sudo sed -i "s/^APP_SECRET=.*/APP_SECRET=$(openssl rand -hex 32)/; s/^SECURE_COOKIES=.*/SECURE_COOKIES=true/" .env
-sudo chown -R solocial:solocial /opt/solocial
+sudo chown -R solocial:solocial /opt/solocial && sudo chmod 600 .env
 
 # 3. Service systemd
 sudo cp deploy/solocial.service /etc/systemd/system/
@@ -84,12 +85,14 @@ sudo systemctl enable --now solocial
 sudo cp deploy/nginx.conf /etc/nginx/sites-available/solocial
 sudo ln -s /etc/nginx/sites-available/solocial /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
-sudo apt install -y certbot python3-certbot-nginx && sudo certbot --nginx -d solocial.example.com
+sudo apt install -y certbot python3-certbot-nginx && sudo certbot --nginx --redirect -d solocial.example.com
 ```
+
+N'ouvre pas Solocial au public avant que certbot ait posé le HTTPS : en HTTP simple, mot de passe et cookie de session passent en clair. `--redirect` renvoie tout le trafic HTTP vers le HTTPS.
 
 La configuration nginx désactive la mise en tampon sur `/api/stream`, sans quoi le temps réel ne passe pas.
 
-**Sauvegarde** : copie `data/solocial.db` (avec `-wal` et `-shm`) et ton `APP_SECRET`.
+**Sauvegarde** : `npm run backup` écrit une copie cohérente de la base dans `backups/`, sans arrêter le serveur (`npm run backup -- /chemin/vers/fichier.db` pour choisir l'emplacement). Le secret n'y est volontairement pas : garde `APP_SECRET` ailleurs (gestionnaire de mots de passe, coffre séparé). Une copie de la base seule ne permet pas de lire les clés API. Si le serveur redémarre avec un autre secret que celui de la base, il l'écrit dans son journal au démarrage.
 
 **Mise à jour** : `cd /opt/solocial && sudo -u solocial git pull && sudo npm ci --omit=dev && sudo systemctl restart solocial`.
 

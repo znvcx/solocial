@@ -20,13 +20,15 @@ function readCookie(req, name) {
   return null;
 }
 
-const cookieOptions = () => ({ httpOnly: true, sameSite: 'lax', secure: config.secureCookies, path: config.basePath });
-export const clearSessionCookie = (res) => res.clearCookie(COOKIE, cookieOptions());
+// Secure si SECURE_COOKIES le dit, ou si la requête est arrivée en HTTPS : req.secure lit
+// X-Forwarded-Proto envoyé par le proxy local (trust proxy = loopback), un oubli de réglage ne laisse plus filer le cookie en clair.
+const cookieOptions = (req) => ({ httpOnly: true, sameSite: 'lax', secure: config.secureCookies || !!req?.secure, path: config.basePath });
+export const clearSessionCookie = (res) => res.clearCookie(COOKIE, cookieOptions(res.req));
 
 export function createSession(res, userId) {
   const token = randomToken();
   q.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256(token), userId, now(TTL_MS));
-  res.cookie(COOKIE, token, { ...cookieOptions(), maxAge: TTL_MS });
+  res.cookie(COOKIE, token, { ...cookieOptions(res.req), maxAge: TTL_MS });
 }
 
 export function destroySession(req, res) {

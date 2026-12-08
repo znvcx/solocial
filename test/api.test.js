@@ -1,7 +1,8 @@
 // Parcours de bout en bout sur une base neuve : le serveur tourne dans un processus à part, en mode démo.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -184,4 +185,24 @@ test('serveur compatible OpenAI : clé seulement en HTTPS, et elle ne suit pas u
   assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { baseUrl: 'https://93.184.215.15/v1' })).status, 400);
   assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { label: 'Renommé' })).status, 200);
   assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { baseUrl: 'https://93.184.215.15/v1', apiKey: 'sk-secret-5678' })).status, 200);
+});
+
+test('HTTPS vu à travers le proxy : cookie Secure et HSTS, même sans SECURE_COOKIES', async () => {
+  const plain = await client()('GET', '/about');
+  assert.equal(plain.headers.get('strict-transport-security'), null);
+  const call = client();
+  const name = await signUp(call);
+  const r = await call('POST', '/auth/login', { login: name, password: 'motdepasse1' }, { 'x-forwarded-proto': 'https' });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('set-cookie'), /;\s*Secure/i);
+  assert.match(r.headers.get('strict-transport-security') || '', /max-age=/);
+});
+
+test('npm run backup : copie cohérente de la base, sans le secret', () => {
+  const out = path.join(dataDir, 'copie', 'sauvegarde.db');
+  execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/backup.mjs', out], { cwd: root, env: { ...process.env, DATA_DIR: dataDir } });
+  const copy = new DatabaseSync(out, { readOnly: true });
+  assert.ok(copy.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0);
+  copy.close();
+  assert.ok(!fs.readdirSync(path.dirname(out)).some((f) => f.includes('secret')));
 });

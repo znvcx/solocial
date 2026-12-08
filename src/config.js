@@ -6,12 +6,33 @@ const root = path.resolve(import.meta.dirname, '..');
 const dataDir = path.resolve(root, process.env.DATA_DIR || 'data');
 fs.mkdirSync(dataDir, { recursive: true });
 
+/**
+ * Secret qui chiffre les clés API. Il vit à part de la base : une copie du dossier de données
+ * (sauvegarde, synchro, disque partagé) ne doit pas livrer à la fois les clés chiffrées et de quoi les lire.
+ * Ordre : APP_SECRET, puis le fichier SECRET_FILE (par défaut .secret à la racine), généré au besoin.
+ */
 function loadSecret() {
-  if (process.env.APP_SECRET) return process.env.APP_SECRET;
-  const file = path.join(dataDir, '.secret');
+  if (process.env.APP_SECRET) {
+    if (process.env.APP_SECRET.length < 32) console.warn('[config] APP_SECRET est court : utilise au moins 32 caractères aléatoires (openssl rand -hex 32).');
+    return process.env.APP_SECRET;
+  }
+  const file = path.resolve(root, process.env.SECRET_FILE || '.secret');
+  const legacy = path.join(dataDir, '.secret');
+  // Versions précédentes : le secret était rangé dans le dossier de données. On le sort de là.
+  if (!fs.existsSync(file) && fs.existsSync(legacy) && legacy !== file) {
+    try {
+      fs.copyFileSync(legacy, file, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(file, 0o600);
+      fs.rmSync(legacy);
+      console.log(`[config] Secret de chiffrement déplacé de ${legacy} vers ${file}`);
+    } catch (err) {
+      console.warn(`[config] Secret laissé dans ${legacy} (déplacement impossible : ${err.code || err.message}). Définis APP_SECRET ou SECRET_FILE hors du dossier de données.`);
+      return fs.readFileSync(legacy, 'utf8').trim();
+    }
+  }
   if (!fs.existsSync(file)) {
-    fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
-    console.log(`[config] Secret de chiffrement généré dans ${file}`);
+    fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
+    console.log(`[config] Secret de chiffrement généré dans ${file}. Sauvegarde-le à part de la base.`);
   }
   return fs.readFileSync(file, 'utf8').trim();
 }

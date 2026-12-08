@@ -1,5 +1,5 @@
 import { q, tx, now } from '../db/index.js';
-import { decrypt } from '../lib/crypto.js';
+import { apiKeyContext, decrypt, encrypt, isLegacyCipher } from '../lib/crypto.js';
 import { emit } from '../lib/events.js';
 import { uuidOf } from '../lib/ids.js';
 import { PROVIDERS } from '../llm/index.js';
@@ -11,12 +11,46 @@ function toAI(row) {
   let apiKey = null;
   if (row.api_key_enc) {
     try {
-      apiKey = decrypt(row.api_key_enc);
+      apiKey = decrypt(row.api_key_enc, apiKeyContext(row.user_id));
     } catch {
       apiKey = null; // secret changé : la clé doit être ressaisie
     }
   }
   return { id: row.id, provider: row.provider, model: row.model, baseUrl: row.base_url, apiKey, status: row.status, label: keyLabel(row) };
+}
+
+/**
+ * Au démarrage : rechiffre les clés de l'ancien format (v1) dans le format lié au propriétaire (v2),
+ * et signale fort un secret qui ne correspond pas à la base (restauration sans le bon APP_SECRET).
+ */
+export function checkKeyEncryption() {
+  const rows = q.all('SELECT id, user_id, api_key_enc FROM ai_keys WHERE api_key_enc IS NOT NULL');
+  let upgraded = 0;
+  let unreadable = 0;
+  tx(() => {
+    for (const row of rows) {
+      const context = apiKeyContext(row.user_id);
+      let plain;
+      try {
+        plain = decrypt(row.api_key_enc, context);
+      } catch {
+        unreadable++;
+        continue;
+      }
+      if (isLegacyCipher(row.api_key_enc)) {
+        q.run('UPDATE ai_keys SET api_key_enc = ? WHERE id = ?', encrypt(plain, context), row.id);
+        upgraded++;
+      }
+    }
+  });
+  if (upgraded) console.log(`[sécurité] ${upgraded} clé(s) API rechiffrée(s) au format v2.`);
+  if (unreadable) {
+    console.error(
+      `[sécurité] ${unreadable} clé(s) API sur ${rows.length} sont illisibles : le secret de chiffrement (APP_SECRET ou .secret) ` +
+        'ne correspond pas à cette base. Remets le secret d’origine, sinon ces clés devront être ressaisies dans Réglages.'
+    );
+  }
+  return { total: rows.length, upgraded, unreadable };
 }
 
 export function keyLabel(row) {

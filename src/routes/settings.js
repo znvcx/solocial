@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { q, now } from '../db/index.js';
 import { config } from '../config.js';
-import { encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
+import { apiKeyContext, encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
 import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
@@ -58,7 +58,7 @@ router.put('/appearance', (req, res) => {
 const MAX_KEYS = 8;
 
 /** Valide les champs d'un moteur ; renvoie les colonnes à enregistrer. */
-async function readKeyFields(body, current = null) {
+async function readKeyFields(userId, body, current = null) {
   const provider = current ? current.provider : String(body.provider || '');
   const spec = PROVIDERS[provider];
   if (!spec) throw new HttpError(400, 'Choisis un fournisseur dans la liste.');
@@ -83,7 +83,7 @@ async function readKeyFields(body, current = null) {
       throw new HttpError(400, 'Une clé API ne peut être envoyée qu’en HTTPS : utilise une adresse en https://.');
     }
   }
-  const keyEnc = newKey ? encrypt(newKey) : keptEnc;
+  const keyEnc = newKey ? encrypt(newKey, apiKeyContext(userId)) : keptEnc;
   const keyHint = newKey ? newKey.slice(-4) : keyEnc ? current?.key_hint || null : null;
   if (spec.needsKey && !keyEnc) throw new HttpError(400, `Colle ta clé API ${spec.label}.`);
   const label = body.label !== undefined ? String(body.label).trim().slice(0, 40) || null : current?.label ?? null;
@@ -125,7 +125,7 @@ router.post('/ai/keys', async (req, res) => {
   const userId = req.user.id;
   const count = q.one('SELECT COUNT(*) AS n FROM ai_keys WHERE user_id = ?', userId).n;
   if (count >= MAX_KEYS) throw new HttpError(400, `Tu peux brancher jusqu'à ${MAX_KEYS} moteurs.`);
-  const f = await readKeyFields(req.body);
+  const f = await readKeyFields(userId, req.body);
   const r = q.run(
     'INSERT INTO ai_keys (user_id, provider, model, label, api_key_enc, key_hint, base_url, is_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     userId,
@@ -146,7 +146,7 @@ router.post('/ai/keys', async (req, res) => {
 router.patch('/ai/keys/:id', async (req, res) => {
   const userId = req.user.id;
   const key = ownKey(userId, req.params.id);
-  const f = await readKeyFields(req.body, key);
+  const f = await readKeyFields(userId, req.body, key);
   q.run(
     "UPDATE ai_keys SET model = ?, label = ?, api_key_enc = ?, key_hint = ?, base_url = ?, status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ?",
     f.model,

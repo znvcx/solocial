@@ -12,6 +12,9 @@ import { router as postRoutes } from './routes/posts.js';
 import { router as socialRoutes } from './routes/social.js';
 import { router as streamRoutes } from './routes/stream.js';
 import { startScheduler, stopScheduler } from './engine/scheduler.js';
+import { checkKeyEncryption } from './services/settings.js';
+
+checkKeyEncryption();
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -27,11 +30,11 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'Content-Security-Policy':
     "default-src 'self'; img-src 'self' https: data:; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
-  // HTTPS déclaré (cookies Secure) : le navigateur n'essaiera plus jamais le HTTP en clair.
-  ...(config.secureCookies ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
 };
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.set(SECURITY_HEADERS);
+  // Servi en HTTPS (déclaré, ou vu à travers le proxy) : le navigateur n'essaiera plus jamais le HTTP en clair.
+  if (config.secureCookies || req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
 

@@ -51,6 +51,19 @@ export const icon = {
   compass: svg('<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'),
   upload: svg('<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/>'),
   logout: svg('<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h10"/>'),
+  paper: svg('<path d="M5 4.5h11.5v14a2 2 0 0 0 2 2H6.5A1.5 1.5 0 0 1 5 19z"/><path d="M16.5 9H19v9.5a2 2 0 0 1-2 2"/><path d="M8 8.5h5.5M8 12h5.5M8 15.5h3.5"/>'),
+  bookmark: svg('<path d="M6.5 4h11v16.5L12 16.5l-5.5 4z"/>'),
+  dot: svg('<circle cx="12" cy="12" r="5" fill="currentColor"/>'),
+  ring: svg('<circle cx="12" cy="12" r="5"/>'),
+  external: svg('<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+  pencil: svg('<path d="M15.5 5.5 18.5 8.5"/><path d="M4.5 19.5 5.5 15 16 4.5a2.1 2.1 0 0 1 3 3L8.5 18z"/>'),
+  people: svg('<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 6.6"/><path d="M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>'),
+  mute: svg('<path d="M6 16V11a6 6 0 0 1 9.3-5"/><path d="M18 11v5l1.5 2H8"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/><path d="M4 4l16 16"/>'),
+  filter: svg('<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>'),
+  download: svg('<path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>'),
+  close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+  keyboard: svg('<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M7.5 14h9"/>'),
+  checks: svg('<path d="m2.5 12.5 4 4L15 8"/><path d="M11.5 16.5 20 8"/>'),
 };
 
 export const wordmark = (tag = 'span', cls = '') =>

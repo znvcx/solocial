@@ -2,7 +2,7 @@ import { api } from './api.js';
 import { state, go, dispatchLive } from './state.js';
 import { avatar } from './avatar.js';
 import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ } from './ui.js';
-import { typingHtml, isMe } from './components.js';
+import { typingHtml, isMe, editInPlace, postCard, topicHref } from './components.js';
 import { startPresence, stopPresence, onPresence } from './presence.js';
 import { drawBubble } from './bubble.js';
 import { applyAppearance } from './theme.js';
@@ -16,6 +16,14 @@ import * as sourcesView from './views/sources.js';
 import * as discoverView from './views/discover.js';
 import * as settingsView from './views/settings.js';
 import * as aboutView from './views/about.js';
+import * as articlesView from './views/articles.js';
+import * as readerView from './views/reader.js';
+import * as searchView from './views/search.js';
+import * as membersView from './views/members.js';
+import { startKeyboard } from './keyboard.js';
+
+const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
+const topicView = { render: (view, topic) => feedView.render(view, '', topic) };
 
 const app = document.getElementById('app');
 let cleanup = null;
@@ -24,11 +32,17 @@ let stream = null;
 // ---------------------------------------------------------------- routes
 const routes = [
   [/^#?\/?$/, feedView, 'fil'],
-  [/^#\/post\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i, postView, 'fil'],
+  [/^#\/fil(\?.*)?$/, feedView, 'fil'],
+  [/^#\/sujet\/([^/?]+)$/, topicView, 'fil'],
+  [new RegExp(`^#/post/${UUID}$`, 'i'), postView, 'fil'],
+  [/^#\/articles(\?.*)?$/, articlesView, 'articles'],
+  [new RegExp(`^#/article/${UUID}$`, 'i'), readerView, 'articles'],
+  [/^#\/recherche(\?.*)?$/, searchView, 'recherche'],
+  [/^#\/membres$/, membersView, 'moi'],
   [/^#\/moi$/, profileView, 'moi'],
   [/^#\/@([\w]+)$/, profileView, ''],
   [/^#\/notifications$/, notificationsView, 'notifications'],
-  [/^#\/sources$/, sourcesView, 'sources'],
+  [/^#\/sources(\?.*)?$/, sourcesView, 'sources'],
   [/^#\/decouvrir$/, discoverView, 'decouvrir'],
   [/^#\/reglages$/, settingsView, 'reglages'],
   [/^#\/a-propos$/, aboutView, ''],
@@ -77,8 +91,10 @@ function ensureShell() {
         <a class="rail-brand" href="#/" aria-label="Solocial, accueil">${wordmark()}</a>
         <div class="nav">
           <a href="#/" data-nav="fil" title="Fil">${icon.home}<span class="label">Fil</span></a>
+          <a href="#/articles" data-nav="articles" title="Articles">${icon.paper}<span class="label">Articles</span><span class="badge badge-soft" data-badge-articles hidden></span></a>
           <a href="#/notifications" data-nav="notifications" title="Notifications">${icon.bell}<span class="label">Notifications</span><span class="badge" data-badge hidden></span></a>
-          <a href="#/decouvrir" data-nav="decouvrir" title="Découvrir">${icon.compass}<span class="label">Découvrir</span></a>
+          <a class="nav-wide" href="#/recherche" data-nav="recherche" title="Recherche">${icon.search}<span class="label">Recherche</span></a>
+          <a class="nav-wide" href="#/decouvrir" data-nav="decouvrir" title="Découvrir">${icon.compass}<span class="label">Découvrir</span></a>
           <a href="#/sources" data-nav="sources" title="Sources">${icon.rss}<span class="label">Sources</span></a>
           <a href="#/moi" data-nav="moi" title="Profil">${icon.user}<span class="label">Profil</span></a>
           <a href="#/reglages" data-nav="reglages" title="Réglages">${icon.cog}<span class="label">Réglages</span></a>
@@ -99,17 +115,40 @@ function ensureShell() {
         <section>
           <h2>Actifs en ce moment</h2>
           <div class="online" data-online></div>
+          <p class="aside-hint" style="margin-top:8px"><a class="aside-link" href="#/membres">Tous les membres de ta bulle</a></p>
         </section>
         <section>
           <button class="btn btn-quiet btn-block" type="button" data-action="nudge">${icon.spark}Réveiller la bulle</button>
           <p class="aside-hint" style="margin-top:8px">Lance tout de suite une vague de posts et de commentaires.</p>
         </section>
-        <p class="aside-hint"><a class="aside-link" href="#/a-propos">À propos de Solocial</a></p>
+        <p class="aside-hint"><a class="aside-link" href="#/a-propos">À propos de Solocial</a> · <button class="aside-link" type="button" data-action="shortcuts">Raccourcis clavier</button></p>
       </aside>
     </div>`;
   setBadge(state.me.counts.unread);
+  setArticlesBadge(state.me.counts.unreadArticles);
   renderCloud(state.me.interests);
+  // Un sujet de la bulle mène aux posts qui en parlent.
+  const cloud = $('[data-cloud]');
+  const openTopic = (e) => {
+    const g = e.target.closest('.bub');
+    if (g && (e.type === 'click' || e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      go(topicHref(g.dataset.topic));
+    }
+  };
+  cloud.addEventListener('click', openTopic);
+  cloud.addEventListener('keydown', openTopic);
   refreshPersonas();
+}
+
+/** Non lus du lecteur RSS : un repère discret, pas une alerte. */
+export function setArticlesBadge(n) {
+  if (n === undefined || n === null) return;
+  if (state.me) state.me.counts.unreadArticles = n;
+  const b = $('[data-badge-articles]');
+  if (!b) return;
+  b.hidden = !n;
+  b.textContent = n > 999 ? '999+' : n;
 }
 
 function setBadge(n) {
@@ -235,6 +274,7 @@ function connectStream() {
     if (!state.me.keys?.some((x) => x.status === 'error')) $$('[data-ai-banner]').forEach((b) => b.remove());
   });
   on('post:new');
+  on('articles', ({ unread }) => setArticlesBadge(unread));
 }
 
 // ---------------------------------------------------------------- actions globales
@@ -276,6 +316,25 @@ app.addEventListener('click', async (e) => {
         }
         return;
       }
+      case 'edit-post': {
+        e.stopPropagation();
+        const id = postEl.dataset.postId;
+        try {
+          const { post } = await api.get(`/posts/${id}`);
+          const detail = postEl.classList.contains('is-detail');
+          editInPlace(postEl.querySelector('[data-text]'), {
+            value: post.content,
+            max: 1000,
+            save: async (content) => (await api.patch(`/posts/${id}`, { content })).post,
+            onDone: (updated) => (postEl.outerHTML = postCard(updated, { detail })),
+          });
+        } catch (err) {
+          toastError(err);
+        }
+        return;
+      }
+      case 'shortcuts':
+        return document.dispatchEvent(new Event('solocial:shortcuts'));
       case 'back':
         return history.length > 1 ? history.back() : go('#/');
       case 'nudge':
@@ -302,10 +361,11 @@ app.addEventListener('click', async (e) => {
 document.addEventListener(
   'error',
   (e) => {
-    if (e.target.tagName === 'IMG' && e.target.closest('.article')) {
+    if (e.target.tagName !== 'IMG') return;
+    if (e.target.closest('.article')) {
       e.target.closest('.article').classList.add('no-img');
       e.target.remove();
-    }
+    } else if (e.target.closest('.art, .reader')) e.target.remove();
   },
   true
 );
@@ -324,6 +384,8 @@ export async function signedIn(me) {
   startPresence();
   route();
 }
+
+startKeyboard();
 
 onPresence((awake) => document.body.classList.toggle('is-asleep', !awake));
 

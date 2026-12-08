@@ -7,13 +7,17 @@ export const authorHref = (a) => (isMe(a) ? '#/moi' : `#/@${a.handle}`);
 const count = (n) => (n ? nf(n) : '');
 const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
 
-function head(a, createdAt) {
+function head(a, createdAt, editedAt = null) {
   return `<header class="post-head">
     <a class="name" href="${authorHref(a)}" data-stop>${esc(a.name)}</a>
     <span class="handle">@${esc(a.handle)}</span>
     <time datetime="${esc(createdAt)}" title="${esc(fullDate(createdAt))}" data-time>${timeAgo(createdAt)}</time>
+    ${editedAt ? `<span class="edited" title="Modifié le ${esc(fullDate(editedAt))}">· modifié</span>` : ''}
   </header>`;
 }
+
+/** Lien vers un sujet : le fil filtré sur ce sujet. */
+export const topicHref = (topic) => `#/sujet/${encodeURIComponent(topic)}`;
 
 /** Pastille d'une source : son icône, ou son initiale sur une teinte propre au site. */
 export function feedFav(name, site, img = null) {
@@ -23,14 +27,17 @@ export function feedFav(name, site, img = null) {
   return `<span class="feed-fav is-letter" aria-hidden="true" style="--fav-bg:${bg};--fav-fg:${fg}">${letter}</span>`;
 }
 
+/** Carte d'article dans un post : elle ouvre le lecteur intégré (le lien d'origine reste dans le lecteur). */
 export function articleCard(a) {
   const link = safeUrl(a.link);
   const img = safeUrl(a.image);
-  const tag = link ? 'a' : 'div';
-  const attrs = link ? `href="${esc(link)}" target="_blank" rel="noopener noreferrer" data-stop` : '';
-  return `<${tag} class="article${img ? '' : ' no-img'}" ${attrs}>
+  let tag = 'div';
+  let attrs = '';
+  if (a.id) [tag, attrs] = ['a', `href="#/article/${esc(a.id)}" data-stop data-article-link="${esc(a.id)}"`];
+  else if (link) [tag, attrs] = ['a', `href="${esc(link)}" target="_blank" rel="noopener noreferrer" data-stop`];
+  return `<${tag} class="article${img ? '' : ' no-img'}${a.read ? ' is-read' : ''}" ${attrs}>
     <div class="article-txt">
-      <span class="article-src">${icon.link}${esc(a.domain || a.source || 'article')}</span>
+      <span class="article-src">${icon.paper}${esc(a.source || a.domain || 'article')}${a.source && a.domain ? ` <span class="article-dom">· ${esc(a.domain)}</span>` : ''}</span>
       <strong>${esc(a.title)}</strong>
       ${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
     </div>
@@ -43,14 +50,15 @@ export function postCard(p, { detail = false } = {}) {
   return `<article class="post${detail ? ' is-detail' : ''}${mine ? ' is-mine' : ''}" data-post-id="${p.id}" ${detail ? '' : 'data-open'}>
     <a href="${authorHref(p.author)}" data-stop aria-label="Profil de ${esc(p.author.name)}">${avatar(p.author, detail ? 48 : 44, { halo: mine })}</a>
     <div class="post-body">
-      ${head(p.author, p.createdAt)}
-      <div class="post-text">${rich(p.content)}</div>
+      ${head(p.author, p.createdAt, p.editedAt)}
+      <div class="post-text" data-text>${rich(p.content)}</div>
       ${p.article ? articleCard(p.article) : ''}
+      ${detail && p.topics?.length ? `<div class="chips post-topics">${p.topics.map((t) => `<a class="chip" href="${topicHref(t)}" data-stop>${esc(t)}</a>`).join('')}</div>` : ''}
       ${detail ? '' : '<div class="typing" data-typing hidden></div>'}
       <footer class="post-actions">
         <button class="act like" type="button" data-action="like-post" aria-pressed="${p.liked}" aria-label="J'aime">${icon.heart}<span class="count" data-like-count>${count(p.likeCount)}</span></button>
         <a class="act act-comment" href="#/post/${p.id}" data-stop aria-label="Commentaires">${icon.chat}<span class="count" data-comment-count>${count(p.commentCount)}</span></a>
-        ${mine ? `<button class="act delete" type="button" data-action="delete-post" aria-label="Supprimer ce post">${icon.trash}</button>` : ''}
+        ${mine ? `<span class="act-end"><button class="act" type="button" data-action="edit-post" aria-label="Modifier ce post" title="Modifier">${icon.pencil}</button><button class="act delete" type="button" data-action="delete-post" aria-label="Supprimer ce post" title="Supprimer">${icon.trash}</button></span>` : ''}
       </footer>
     </div>
   </article>`;
@@ -62,12 +70,13 @@ export function commentItem(c, { reply = false } = {}) {
     <a href="${authorHref(c.author)}" data-stop aria-label="Profil de ${esc(c.author.name)}">${avatar(c.author, reply ? 30 : 36, { halo: mine })}</a>
     <div class="comment-body">
       <div class="comment-bubble">
-        ${head(c.author, c.createdAt)}
-        <div class="comment-text">${rich(c.content)}</div>
+        ${head(c.author, c.createdAt, c.editedAt)}
+        <div class="comment-text" data-text>${rich(c.content)}</div>
       </div>
       <div class="comment-actions">
         <button class="act like" type="button" data-action="like-comment" aria-pressed="${c.liked}" aria-label="J'aime ce commentaire">${icon.heart}<span class="count" data-like-count>${count(c.likeCount)}</span></button>
         <button class="act" type="button" data-action="reply" data-id="${c.id}" data-name="${esc(c.author.name)}">${icon.reply}Répondre</button>
+        ${mine ? `<button class="act" type="button" data-action="edit-comment">${icon.pencil}Modifier</button><button class="act" type="button" data-action="delete-comment">${icon.trash}Supprimer</button>` : ''}
       </div>
     </div>
   </div>`;
@@ -114,4 +123,106 @@ export function aiBanner() {
   const k = bad[0];
   const lead = bad.length === keys.length ? 'Ta bulle ne peut plus parler' : `Le moteur « ${esc(k.label)} » est en panne ; ses membres empruntent tes autres moteurs en attendant`;
   return `<div class="banner" role="alert" data-ai-banner>${icon.alert}<p>${lead}. ${esc(k.lastError || '')} <a href="#/reglages">Ouvrir les réglages</a></p></div>`;
+}
+
+// ---------------------------------------------------------------- lecteur RSS
+
+/** Une ligne de la liste d'articles. */
+export function articleRow(a) {
+  const img = safeUrl(a.image);
+  const date = a.publishedAt || a.sortAt;
+  return `<article class="art${a.read ? ' is-read' : ''}${a.starred ? ' is-starred' : ''}" data-article-id="${esc(a.id)}" data-open-article>
+    ${feedFav(a.feed.title, a.domain)}
+    <div class="art-main">
+      <div class="art-meta"><span class="art-src">${esc(a.feed.title || a.domain || '')}</span><time datetime="${esc(date)}" title="${esc(fullDate(date))}" data-time>${timeAgo(date)}</time>${a.postId ? `<a class="art-shared" href="#/post/${esc(a.postId)}" data-stop title="Partagé dans ta bulle">${icon.chat}discussion</a>` : ''}</div>
+      <h3 class="art-title"><a href="#/article/${esc(a.id)}" data-stop data-article-link="${esc(a.id)}">${esc(a.title)}</a></h3>
+      ${a.summary ? `<p class="art-sum">${esc(a.summary)}</p>` : ''}
+    </div>
+    ${img ? `<img class="art-img" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+    <div class="art-acts">
+      <button class="icon-btn" type="button" data-act="star" aria-pressed="${a.starred}" aria-label="${a.starred ? 'Retirer des enregistrés' : 'Enregistrer pour plus tard'}" title="${a.starred ? 'Retirer des enregistrés (s)' : 'Enregistrer pour plus tard (s)'}">${icon.bookmark}</button>
+      <button class="icon-btn" type="button" data-act="read" aria-pressed="${a.read}" aria-label="${a.read ? 'Marquer comme non lu' : 'Marquer comme lu'}" title="${a.read ? 'Marquer comme non lu (m)' : 'Marquer comme lu (m)'}">${a.read ? icon.ring : icon.dot}</button>
+      ${safeUrl(a.link) ? `<a class="icon-btn" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer" data-stop data-act="visit" aria-label="Ouvrir sur le site" title="Ouvrir sur le site (v)">${icon.external}</a>` : ''}
+    </div>
+  </article>`;
+}
+
+const segments = (x = []) =>
+  x.map((s) => (typeof s === 'string' ? esc(s) : safeUrl(s.h) ? `<a href="${esc(s.h)}" target="_blank" rel="noopener noreferrer nofollow">${esc(s.s)}</a>` : esc(s.s))).join('');
+
+/** Texte intégral : blocs construits par le serveur, échappés ici un à un. */
+export function renderBlocks(blocks = []) {
+  return blocks
+    .map((b) => {
+      switch (b.t) {
+        case 'h2':
+          return `<h2>${segments(b.x)}</h2>`;
+        case 'h3':
+          return `<h3>${segments(b.x)}</h3>`;
+        case 'quote':
+          return `<blockquote>${segments(b.x)}</blockquote>`;
+        case 'ul':
+        case 'ol':
+          return `<${b.t}>${(b.items || []).map((i) => `<li>${segments(i)}</li>`).join('')}</${b.t}>`;
+        case 'pre':
+          return `<pre>${esc(b.s)}</pre>`;
+        case 'cap':
+          return `<p class="cap">${esc(b.s)}</p>`;
+        case 'img':
+          return safeUrl(b.src) ? `<img src="${esc(b.src)}" alt="${esc(b.alt || '')}" loading="lazy" referrerpolicy="no-referrer">` : '';
+        default:
+          return `<p>${segments(b.x)}</p>`;
+      }
+    })
+    .join('');
+}
+
+/**
+ * Édition sur place d'un texte (post ou commentaire) : le texte devient un champ, Ctrl+Entrée enregistre,
+ * Échap annule. save(texte) renvoie l'objet mis à jour ; onDone(objet) redessine.
+ */
+export function editInPlace(textEl, { value, max, save, onDone }) {
+  if (textEl.dataset.editing) return;
+  textEl.dataset.editing = '1';
+  const html = textEl.innerHTML;
+  textEl.innerHTML = `<form class="edit-inline" data-stop>
+    <textarea class="textarea" maxlength="${max}" rows="2" aria-label="Modifier le texte"></textarea>
+    <div class="actions-row"><button class="btn btn-primary btn-small" type="submit">Enregistrer</button><button class="btn btn-ghost btn-small" type="button" data-cancel>Annuler</button><span class="form-error" role="alert"></span></div>
+  </form>`;
+  const form = textEl.querySelector('form');
+  const ta = form.querySelector('textarea');
+  ta.value = value;
+  ta.style.height = `${Math.max(64, ta.scrollHeight)}px`;
+  ta.addEventListener('input', () => {
+    ta.style.height = 'auto';
+    ta.style.height = `${ta.scrollHeight}px`;
+  });
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  const close = () => {
+    delete textEl.dataset.editing;
+    textEl.innerHTML = html;
+  };
+  form.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target.closest('[data-cancel]')) close();
+  });
+  ta.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') close();
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) form.requestSubmit();
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      const updated = await save(ta.value);
+      delete textEl.dataset.editing;
+      onDone(updated);
+    } catch (err) {
+      btn.disabled = false;
+      form.querySelector('.form-error').textContent = err.message;
+    }
+  });
 }

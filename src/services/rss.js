@@ -70,10 +70,11 @@ export async function resolveFeed(raw) {
 /** Texte intégral fourni par le flux lui-même (beaucoup de blogs publient l'article entier). */
 function feedFullText(it, link) {
   const html = it.contentEncoded || it.content || '';
-  if (stripHtml(html).length < 1500) return null;
+  // Plus long que le résumé (900 caractères) : le flux en dit davantage que ce qu'on garde en résumé.
+  if (stripHtml(html).length < 1000) return null;
   try {
     const blocks = htmlToBlocks(html.slice(0, 400_000), link || undefined);
-    return blocksLength(blocks) >= 1200 ? JSON.stringify({ source: 'feed', blocks }) : null;
+    return blocksLength(blocks) >= 900 ? JSON.stringify({ source: 'feed', blocks }) : null;
   } catch {
     return null;
   }

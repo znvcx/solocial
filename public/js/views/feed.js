@@ -1,13 +1,36 @@
 import { api } from '../api.js';
 import { state, onLive } from '../state.js';
 import { postCard, composer, skeletons, stageHead, aiBanner, isMe } from '../components.js';
-import { toastError, autosize, $, $$ } from '../ui.js';
+import { toastError, autosize, esc, icon, $, $$ } from '../ui.js';
 
-export async function render(view) {
+/**
+ * Le fil, entier ou filtré : #/fil?c=<catégorie>, #/fil?f=<source>, #/sujet/<sujet>.
+ * Filtré, il ne montre que les posts concernés et n'affiche pas le composer.
+ */
+export async function render(view, query = '', topicParam = null) {
+  const params = new URLSearchParams(String(query || '').replace(/^\?/, ''));
+  let topic = topicParam || null;
+  try {
+    if (topic) topic = decodeURIComponent(topic);
+  } catch {}
+  const filter = { category: params.get('c'), feed: params.get('f'), topic };
+  const filtered = !!(filter.category || filter.feed || filter.topic);
+  const feeds = await api.get('/feeds').then((r) => r.feeds).catch(() => []);
+  const feed = filter.feed ? feeds.find((f) => f.id === filter.feed) : null;
+  const cats = [...new Set(feeds.map((f) => f.category))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const title = filter.topic ? `Sujet : ${esc(filter.topic)}` : feed ? esc(feed.title) : filter.category ? esc(filter.category) : 'Ton fil';
+  const tab = (href, label, on) => `<a href="${href}" role="tab" aria-selected="${on}">${esc(label)}</a>`;
+
   view.innerHTML = `
-    ${stageHead('Ton fil', { brand: true })}
+    ${stageHead(title, {
+      brand: !filtered,
+      back: filtered,
+      sub: filter.topic ? 'les posts qui en parlent' : feed ? 'les articles de cette source partagés dans ta bulle' : '',
+      right: `<a class="icon-btn" href="#/recherche" aria-label="Rechercher" title="Rechercher (/)">${icon.search}</a>`,
+    })}
     ${aiBanner()}
-    ${composer()}
+    ${cats.length > 1 && !filter.topic && !feed ? `<nav class="tabs fil-tabs" role="tablist" aria-label="Filtrer le fil par catégorie">${tab('#/', 'Tout', !filtered)}${cats.map((c) => tab(`#/fil?c=${encodeURIComponent(c)}`, c, filter.category === c)).join('')}</nav>` : ''}
+    ${filtered ? '' : composer()}
     <div class="new-pill" data-pill hidden><button type="button"></button></div>
     <div data-list>${skeletons(4)}</div>
     <div data-sentinel class="loader" hidden>Chargement…</div>`;
@@ -21,6 +44,10 @@ export async function render(view) {
   const waiting = [];
 
   function empty() {
+    if (filtered) {
+      list.innerHTML = `<div class="empty"><h2>Rien pour l’instant</h2><p>${filter.topic ? 'Aucun post ne parle encore de ce sujet. Publie quelque chose : ta bulle te répondra.' : 'Aucun article de cette sélection n’a encore été partagé par les membres.'}</p>${feed || filter.category ? `<a class="btn btn-quiet" href="#/articles?${feed ? `f=${feed.id}` : `c=${encodeURIComponent(filter.category)}`}">Lire ses articles</a>` : ''}</div>`;
+      return;
+    }
     const noFeeds = !state.me.counts.feeds;
     list.innerHTML = `<div class="empty">
       <h2>Ton fil se remplit</h2>
@@ -33,7 +60,12 @@ export async function render(view) {
     if (loading || done) return;
     loading = true;
     try {
-      const { posts } = await api.get(`/posts${oldest ? `?before=${oldest}` : ''}`);
+      const qs = new URLSearchParams();
+      if (oldest) qs.set('before', oldest);
+      if (filter.feed) qs.set('feed', filter.feed);
+      else if (filter.category) qs.set('category', filter.category);
+      if (filter.topic) qs.set('topic', filter.topic);
+      const { posts } = await api.get(`/posts${qs.toString() ? `?${qs}` : ''}`);
       if (!oldest) list.innerHTML = '';
       if (!oldest && !posts.length) empty();
       list.insertAdjacentHTML('beforeend', posts.map((p) => postCard(p)).join(''));
@@ -62,6 +94,13 @@ export async function render(view) {
     updatePill();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
+
+  const io = new IntersectionObserver((entries) => entries.some((en) => en.isIntersecting) && loadMore(), { rootMargin: '600px' });
+  io.observe(sentinel);
+  if (filtered) {
+    await loadMore();
+    return () => io.disconnect();
+  }
 
   // Composer
   const form = $('[data-composer]', view);
@@ -97,9 +136,6 @@ export async function render(view) {
       submit.disabled = false;
     }
   });
-
-  const io = new IntersectionObserver((entries) => entries.some((en) => en.isIntersecting) && loadMore(), { rootMargin: '600px' });
-  io.observe(sentinel);
 
   const off = onLive((type, data) => {
     if (type !== 'post:new' || !data.post || isMe(data.post.author)) return;

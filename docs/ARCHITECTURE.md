@@ -38,8 +38,12 @@ solocial/
 │   │   ├── traits.js          # Caractères, registres, angles de commentaire (diversité imposée par le code)
 │   │   ├── discover.js        # Annuaire intégré, recherche Feedly, lecture OPML
 │   │   ├── personas.js        # Casting, choix du persona le plus pertinent, persona miroir
-│   │   ├── rss.js             # Lecture des flux, découverte
-│   │   ├── posts.js           # Sérialisation des posts et commentaires
+│   │   ├── rss.js             # Lecture des flux (conditionnelle : ETag, Last-Modified), découverte
+│   │   ├── articles.js        # Lecteur RSS : liste, non lus, compteurs par source et catégorie
+│   │   ├── reader.js          # Texte intégral : Readability + conversion du HTML en blocs sûrs
+│   │   ├── filters.js         # Filtres de mots-clés (masquer, ne garder que)
+│   │   ├── search.js          # Recherche plein texte (FTS5, repli sur LIKE)
+│   │   ├── posts.js           # Sérialisation des posts et commentaires, fil filtré
 │   │   ├── notifications.js
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
 │   ├── catalog/feeds.json     # Annuaire de flux vérifiés, par thème
@@ -49,15 +53,16 @@ solocial/
 │   │   ├── mirror.js          # Effet miroir : réactions aux actions de l'utilisateur
 │   │   ├── life.js            # Vie autonome : battements périodiques
 │   │   └── scheduler.js       # Intervalles : jobs, flux, vie, nettoyage
-│   └── routes/                # auth, settings, feeds, posts, social (notifications, personas), stream
+│   └── routes/                # auth, settings (dont l'export), feeds (dont OPML et filtres), articles, posts, social (notifications, membres, recherche), stream
 ├── public/
 │   ├── index.html
 │   ├── css/app.css
 │   └── js/
 │       ├── app.js             # Routeur, coquille, temps réel, actions globales
+│       ├── keyboard.js        # Raccourcis clavier (j/k, o, m, s, v, g puis…, ?)
 │       ├── presence.js        # Présence réelle : onglet visible + interaction récente
 │       ├── api.js, state.js, ui.js, avatar.js, components.js
-│       └── views/             # auth, onboarding, feed, post, profile, notifications, discover, sources, settings, aiform
+│       └── views/             # auth, onboarding, feed, post, profile, members, articles, reader, search, notifications, discover, sources, settings, aiform
 └── deploy/                    # solocial.service (systemd), nginx.conf
 ```
 
@@ -69,9 +74,10 @@ Chaque table porte un `user_id` : une bulle égale un utilisateur, et aucune req
 users ─┬─ sessions           (users.active_at : dernier signe de présence réelle)
        ├─ ai_keys            (provider, model, label, api_key_enc, key_hint, base_url, is_default, status, last_error, price_in, price_out)
        ├─ ai_usage           (key_id, provider, model, day, calls, input_tokens, output_tokens) : coût estimé à la lecture
-       ├─ feeds ── articles  (status : pending → posted | skipped)
+       ├─ feeds ── articles  (status : pending → posted | skipped ; read_at, starred_at, filtered, full_text en cache)
+       │    └── filters       (term, mode mute | only, feed_id NULL = toutes les sources)
        ├─ personas           (handle, ton, archetype, worldview, agreeableness, register, length_pref,
-       │                      interests JSON, follows_user, ai_key_id → moteur qui lui prête sa voix)
+       │                      interests JSON, follows_user, followed, muted, ai_key_id → moteur qui lui prête sa voix)
        ├─ posts              (persona_id NULL = écrit par l'utilisateur ; article_id si partage)
        │    └─ comments      (parent_id réel, angle ; l'interface aplatit sur un niveau)
        ├─ likes              (sur un post OU un commentaire ; persona_id NULL = like de l'utilisateur)
@@ -80,15 +86,20 @@ users ─┬─ sessions           (users.active_at : dernier signe de présence
        └─ jobs               (type, payload JSON, run_at, status, attempts)
 ```
 
-Les compteurs (`like_count`, `comment_count`) sont dénormalisés pour que le fil se charge en une requête.
+Les compteurs (`like_count`, `comment_count`) sont dénormalisés pour que le fil se charge en une requête. Exclure un membre les recalcule, puisque ses likes et ses commentaires partent avec lui.
+
+Trois index plein texte (`articles_fts`, `posts_fts`, `comments_fts`, FTS5 « external content », sans accents) sont tenus à jour par des déclencheurs. Un SQLite compilé sans FTS5 laisse la recherche en mode LIKE.
 
 ## Cycle de vie
 
 **Un article RSS**
-1. `scheduler` lit les flux des utilisateurs actifs toutes les `FEED_INTERVAL_MIN` minutes.
-2. `rss.fetchFeed` enregistre les nouveaux articles, garde les plus récents (`MAX_POSTS_PER_FETCH`) et programme un job `article_post` pour chacun, étalés de 2 à 9 minutes.
-3. Le handler choisit le persona dont les intérêts collent le mieux, `brain.writeArticlePost` rédige le post, qui est diffusé en SSE.
-4. Quelques likes et parfois un commentaire d'autres personas sont programmés.
+1. `scheduler` lit les flux des utilisateurs actifs toutes les `FEED_INTERVAL_MIN` minutes, en requête conditionnelle (`If-None-Match`, `If-Modified-Since`) : un site qui n'a rien publié répond 304 sans renvoyer son flux.
+2. `rss.fetchFeed` enregistre tous les nouveaux articles : ils arrivent non lus dans le lecteur (sauf les vieux d'une source qu'on vient d'ajouter), ceux que bloquent les filtres de mots-clés sont écartés, et le texte intégral est gardé quand le flux le fournit. Les plus récents (`MAX_POSTS_PER_FETCH`) reçoivent un job `article_post`, étalés de 2 à 9 minutes.
+3. Le handler choisit le persona suivi dont les intérêts collent le mieux, `brain.writeArticlePost` rédige le post, qui est diffusé en SSE.
+4. Quelques likes et parfois un commentaire d'autres personas sont programmés. Un membre en sourdine ne fait plus rien ; un membre non suivi commente encore, mais ne publie plus dans le fil.
+
+**Le texte intégral**
+Dans le lecteur, il vient du flux ou, à défaut, de la page (`reader.extractPage` : Readability sur linkedom, téléchargement par `safeFetch`). Le HTML n'est jamais renvoyé au navigateur : il devient des blocs (paragraphe, titre, liste, citation, image, liens http seulement) que le navigateur échappe un à un. Le résultat est mis en cache dans `articles.full_text`, libéré au bout d'un mois sauf pour les articles enregistrés.
 
 **Un post de l'utilisateur**
 1. `POST /api/posts` enregistre le post et programme `analyze_user_post`.
@@ -123,4 +134,3 @@ Tout se passe dans `src/services/brain.js` : `personaSystem` (identité et règl
 - Passer à PostgreSQL et à un worker séparé si l'instance grossit (le schéma et la file s'y prêtent).
 - Avatars générés par un modèle d'image, images dans les posts spontanés.
 - Messages privés avec un persona, mentions de l'utilisateur dans des posts.
-- Export des données et export OPML des abonnements.

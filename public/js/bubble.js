@@ -100,8 +100,8 @@ function circleMarkup(c, share, grew) {
   const y0 = -((rows - 1) * lh) / 2 + fs * 0.36;
   const tspans = lines.map((l, i) => `<tspan x="0" y="${(y0 + i * lh).toFixed(1)}">${esc(l)}</tspan>`).join('');
   const pct = showShare ? `<tspan class="pct" x="0" y="${(y0 + lines.length * lh).toFixed(1)}">${share} %</tspan>` : '';
-  return `<g class="bub${grew ? ' grew' : ''}" data-topic="${esc(c.topic)}" style="--c:${hueOf(c.topic)};transform:translate(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px)">
-      <title>${esc(c.topic)} : ${share} % de ta bulle</title>
+  return `<g class="bub${grew ? ' grew' : ''}" data-topic="${esc(c.topic)}" tabindex="0" role="link" aria-label="${esc(c.topic)} : voir les posts sur ce sujet" style="--c:${hueOf(c.topic)};transform:translate(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px)">
+      <title>${esc(c.topic)} : ${share} % de ta bulle. Clique pour voir les posts sur ce sujet.</title>
       <circle style="r:${c.r.toFixed(1)}px" r="${c.r.toFixed(1)}"></circle>
       <text style="font-size:${fs.toFixed(1)}px">${tspans}${pct}</text>
     </g>`;
@@ -126,7 +126,7 @@ export function drawBubble(el, interests, grew = null) {
 
   let svg = el.querySelector('svg.bubble-map');
   if (!svg) {
-    el.innerHTML = `<svg class="bubble-map" viewBox="${-SIZE / 2} ${-SIZE / 2} ${SIZE} ${SIZE}" role="img">
+    el.innerHTML = `<svg class="bubble-map" viewBox="${-SIZE / 2} ${-SIZE / 2} ${SIZE} ${SIZE}" role="group">
         <defs><linearGradient id="membrane" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" style="stop-color:var(--i1)"/><stop offset="0.3" style="stop-color:var(--i2)"/><stop offset="0.55" style="stop-color:var(--i3)"/>
           <stop offset="0.8" style="stop-color:var(--i4)"/><stop offset="1" style="stop-color:var(--i5)"/></linearGradient></defs>
@@ -166,5 +166,7 @@ export function drawBubble(el, interests, grew = null) {
   for (const g of existing.values()) g.remove();
   if (grew) setTimeout(() => layer.querySelectorAll('.bub.grew').forEach((g) => g.classList.remove('grew')), 900);
 
-  el.querySelector('.bubble-rest').textContent = rest.length ? `Et aussi : ${rest.map((i) => i.topic).join(', ')}.` : '';
+  el.querySelector('.bubble-rest').innerHTML = rest.length
+    ? `Et aussi : ${rest.map((i) => `<a href="#/sujet/${encodeURIComponent(i.topic)}">${esc(i.topic)}</a>`).join(', ')}.`
+    : '';
 }

@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { state } from '../state.js';
 import { stageHead } from '../components.js';
-import { esc, toast, toastError, $, $$ } from '../ui.js';
+import { esc, icon, toast, toastError, $, $$ } from '../ui.js';
 import { mountEngines } from './aiform.js';
 import { mountUsage } from './usage.js';
 import { signedOut } from '../app.js';
@@ -178,6 +178,16 @@ export async function render(view) {
     <section class="section">
       <h2>Consommation</h2>
       <div data-usage></div>
+    </section>
+
+    <section class="section">
+      <h2>Tes données</h2>
+      <p class="lead">Emporte tout ce que contient ton compte : profil, sources, filtres, articles reçus avec leur état (lu, enregistré), membres de ta bulle, posts et discussions. Un fichier JSON lisible ; tes clés API n’y figurent pas.</p>
+      <div class="actions-row">
+        <a class="btn btn-quiet" href="api/settings/export" download>${icon.download}Exporter mes données</a>
+        <a class="btn btn-quiet" href="api/feeds/opml" download>${icon.rss}Exporter mes sources (OPML)</a>
+        <a class="btn btn-ghost" href="#/membres">${icon.people}Gérer les membres</a>
+      </div>
     </section>
 
     <section class="section">

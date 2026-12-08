@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { state } from '../state.js';
 import { stageHead, skeletons, feedFav } from '../components.js';
+import { setArticlesBadge } from '../app.js';
 import { esc, icon, timeAgo, toast, toastError, $ } from '../ui.js';
 
 const host = (u) => {
@@ -16,7 +17,7 @@ function row(f) {
   return `<div class="feed-row${f.active ? '' : ' paused'}" data-feed-id="${f.id}">
     ${feedFav(f.title || host(site), host(site))}
     <div class="feed-info">
-      <strong>${esc(f.title || host(f.url))}</strong>
+      <a class="feed-title" href="#/articles?f=${esc(f.id)}&amp;v=all" title="Lire ses articles"><strong>${esc(f.title || host(f.url))}</strong>${f.unread ? `<span class="unread-pill">${f.unread} non lu${f.unread > 1 ? 's' : ''}</span>` : ''}</a>
       <span class="meta">
         <span>${esc(host(f.url))}</span>
         <span>${f.lastFetchedAt ? `lu il y a ${timeAgo(f.lastFetchedAt).replace("à l'instant", 'un instant')}` : 'jamais lu'}</span>
@@ -31,9 +32,36 @@ function row(f) {
   </div>`;
 }
 
-export async function render(view) {
+const modeLabel = { mute: 'Masquer', only: 'Ne garder que' };
+
+function filtersSection(feeds, data) {
+  const list = data.filters;
+  return `<section class="section" id="filtres" data-filters>
+    <h2>Filtres de mots-clés</h2>
+    <p class="lead">Un article écarté n’est ni partagé par les membres, ni compté dans les non lus. « Masquer » écarte les articles qui contiennent le mot ; « Ne garder que » écarte tous ceux qui n’en contiennent aucun. Sans tenir compte des accents ni des majuscules, en début de mot : « crypto » écarte aussi « cryptomonnaie ».</p>
+    <form class="filter-form" data-filter-add>
+      <label class="field"><span>Mot ou expression</span><input class="input" name="term" minlength="2" maxlength="60" required placeholder="crypto, ligue 1…"></label>
+      <label class="field"><span>Action</span><select class="select" name="mode"><option value="mute">Masquer</option><option value="only">Ne garder que</option></select></label>
+      <label class="field"><span>Sources</span><select class="select" name="feedId"><option value="">Toutes</option>${feeds.map((f) => `<option value="${esc(f.id)}">${esc(f.title)}</option>`).join('')}</select></label>
+      <button class="btn btn-primary" type="submit">${icon.filter}Ajouter</button>
+    </form>
+    <p class="form-error" data-filter-error role="alert"></p>
+    ${
+      list.length
+        ? `<ul class="filter-list">${list
+            .map(
+              (r) => `<li data-filter-id="${esc(r.id)}"><span class="chip ${r.mode === 'mute' ? 'muted' : 'follows'}">${modeLabel[r.mode]}</span><b>${esc(r.term)}</b><span class="note">${r.feedTitle ? `dans ${esc(r.feedTitle)}` : 'partout'}</span><button class="icon-btn" type="button" data-filter-del aria-label="Retirer le filtre ${esc(r.term)}" title="Retirer">${icon.close}</button></li>`
+            )
+            .join('')}</ul>`
+        : ''
+    }
+    ${data.filtered ? `<p class="note"><a href="#/articles?v=filtered">${data.filtered} article${data.filtered > 1 ? 's' : ''} écarté${data.filtered > 1 ? 's' : ''}</a> pour l’instant.</p>` : ''}
+  </section>`;
+}
+
+export async function render(view, query = '') {
   view.innerHTML = `${stageHead('Sources')}${skeletons(2)}`;
-  let { feeds } = await api.get('/feeds');
+  let [{ feeds }, filterData] = await Promise.all([api.get('/feeds'), api.get('/feeds/filters')]);
   // Nœud propre à cette vue : ses écouteurs disparaissent avec elle.
   const root = document.createElement('div');
   view.replaceChildren(root);
@@ -53,8 +81,9 @@ export async function render(view) {
         </form>
         <div class="actions-row">
           <label class="btn btn-quiet btn-small file-btn">${icon.upload}Importer un fichier OPML<input type="file" accept=".opml,.xml,text/xml,application/xml" data-opml hidden></label>
-          <span class="note">Pour récupérer d’un coup tes abonnements d’un autre lecteur RSS (Feedly, Inoreader, NetNewsWire…).</span>
+          <a class="btn btn-quiet btn-small" href="api/feeds/opml" download>${icon.download}Exporter en OPML</a>
         </div>
+        <p class="note">L’import récupère d’un coup tes abonnements d’un autre lecteur RSS (Feedly, Inoreader, NetNewsWire…) ; l’export les emporte vers n’importe quel autre.</p>
       </section>
       ${
         feeds.length
@@ -62,9 +91,40 @@ export async function render(view) {
               .map(([cat, list]) => `<div class="feed-group"><h3>${esc(cat)}</h3>${list.map(row).join('')}</div>`)
               .join('')
           : '<div class="empty"><h2>Aucune source</h2><p>Sans source, ta bulle parle surtout de toi. Ajoute un flux pour qu’elle partage l’actualité qui t’intéresse.</p></div>'
-      }`;
+      }
+      ${feeds.length ? filtersSection(feeds, filterData) : ''}`;
   }
   draw();
+  if (/filtres/.test(query)) $('#filtres', root)?.scrollIntoView();
+
+  root.addEventListener('submit', async (e) => {
+    if (!e.target.matches('[data-filter-add]')) return;
+    e.preventDefault();
+    const f = e.target;
+    try {
+      filterData = await api.post('/feeds/filters', { term: f.term.value, mode: f.mode.value, feedId: f.feedId.value || null });
+      ({ feeds } = await api.get('/feeds'));
+      setArticlesBadge(filterData.unread);
+      draw();
+      $('#filtres', root)?.scrollIntoView({ block: 'nearest' });
+      toast(filterData.filtered ? `${filterData.filtered} article${filterData.filtered > 1 ? 's' : ''} écarté${filterData.filtered > 1 ? 's' : ''} au total.` : 'Filtre ajouté. Aucun article n’est écarté pour l’instant.');
+    } catch (err) {
+      $('[data-filter-error]', root).textContent = err.message;
+    }
+  });
+  root.addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-filter-del]');
+    if (!del) return;
+    try {
+      filterData = await api.del(`/feeds/filters/${del.closest('[data-filter-id]').dataset.filterId}`);
+      ({ feeds } = await api.get('/feeds'));
+      setArticlesBadge(filterData.unread);
+      draw();
+      $('#filtres', root)?.scrollIntoView({ block: 'nearest' });
+    } catch (err) {
+      toastError(err);
+    }
+  });
 
   async function add(url, category, btn) {
     const err = $('[data-error]', root);

@@ -67,11 +67,17 @@ router.patch('/:id', (req, res) => {
   res.json({ article: getArticle(req.user.id, row.id), unread: unreadTotal(req.user.id) });
 });
 
-/** Texte intégral : celui du flux s'il est complet, sinon extrait de la page (mis en cache). */
+const readable = (msg) => String(msg).replace(/^Status code (\d+)$/, 'le site a répondu $1');
+
+/**
+ * Texte intégral : celui du flux s'il est complet, sinon extrait de la page (mis en cache).
+ * from=page force l'extraction depuis le site (quand le flux ne donne qu'un extrait).
+ */
 router.get('/:id/full', async (req, res) => {
   const row = ownArticle(req.user.id, req.params.id);
   const cached = cachedFullText(row.id);
-  if (cached?.blocks) return res.json(cached);
+  const forcePage = req.query.from === 'page' && cached?.source !== 'page';
+  if (cached?.blocks && !forcePage) return res.json(cached);
   const fallback = row.summary ? [{ t: 'p', x: [row.summary] }] : [];
   if (!row.link) return res.json({ source: 'summary', blocks: fallback, error: "Cet article n'a pas de lien vers sa page." });
   rateLimit(`full:${req.user.id}`, 40, 10 * 60_000);
@@ -81,6 +87,8 @@ router.get('/:id/full', async (req, res) => {
     q.run('UPDATE articles SET full_text = ? WHERE id = ?', JSON.stringify(data), row.id);
     res.json(data);
   } catch (err) {
-    res.json({ source: 'summary', blocks: fallback, error: `Le texte intégral n'a pas pu être récupéré (${truncate(err.message, 160)}).` });
+    // Le texte du flux reste la meilleure version disponible.
+    if (cached?.blocks) return res.json({ ...cached, error: `La page du site n'a pas pu être lue (${truncate(readable(err.message), 160)}).` });
+    res.json({ source: 'summary', blocks: fallback, error: `Le texte intégral n'a pas pu être récupéré (${truncate(readable(err.message), 160)}).` });
   }
 });

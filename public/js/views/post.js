@@ -1,8 +1,8 @@
 import { api } from '../api.js';
 import { state, onLive } from '../state.js';
 import { avatar } from '../avatar.js';
-import { postCard, commentItem, stageHead, typingHtml, skeletons } from '../components.js';
-import { esc, toastError, autosize, $ } from '../ui.js';
+import { postCard, commentItem, stageHead, typingHtml, skeletons, editInPlace } from '../components.js';
+import { esc, toast, toastError, autosize, $, $$ } from '../ui.js';
 
 const countLabel = (n) => (n ? `${n} commentaire${n > 1 ? 's' : ''}` : '');
 
@@ -69,7 +69,43 @@ export async function render(view, id) {
     submit.textContent = target ? 'Répondre' : 'Commenter';
   }
   replying.addEventListener('click', (e) => e.target.closest('[data-cancel]') && setReply(null));
-  list.addEventListener('click', (e) => {
+  list.addEventListener('click', async (e) => {
+    const el = e.target.closest('[data-comment-id]');
+    const c = el && byId.get(el.dataset.commentId);
+    if (c && e.target.closest('[data-action="edit-comment"]')) {
+      editInPlace($('[data-text]', el), {
+        value: c.content,
+        max: 600,
+        save: async (content) => (await api.patch(`/posts/comments/${c.id}`, { content })).comment,
+        onDone: (updated) => {
+          byId.set(updated.id, updated);
+          el.outerHTML = commentItem(updated, { reply: el.classList.contains('reply') });
+        },
+      });
+      return;
+    }
+    if (c && e.target.closest('[data-action="delete-comment"]')) {
+      const replies = [...byId.values()].some((x) => x.parentId === c.id);
+      if (!confirm(replies ? 'Supprimer ce commentaire et les réponses qui lui sont adressées ?' : 'Supprimer ce commentaire ?')) return;
+      try {
+        const { removed, commentCount } = await api.del(`/posts/comments/${c.id}`);
+        for (const id of removed) {
+          byId.delete(id);
+          const node = $(`[data-comment-id="${id}"]`, list);
+          const thread = node?.closest('[data-root]');
+          node?.remove();
+          if (thread && !thread.children.length) thread.remove();
+        }
+        // Un fil dont la racine disparaît : ses réponses restantes (d'autres branches) restent affichées.
+        $$('[data-root]', list).forEach((t) => !t.children.length && t.remove());
+        $(`[data-post-id="${post.id}"] [data-comment-count]`, view).textContent = commentCount || '';
+        setCount(commentCount);
+        toast('Commentaire supprimé');
+      } catch (err) {
+        toastError(err);
+      }
+      return;
+    }
     const b = e.target.closest('[data-action="reply"]');
     if (!b) return;
     setReply({ id: b.dataset.id, name: b.dataset.name });

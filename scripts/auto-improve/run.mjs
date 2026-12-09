@@ -36,7 +36,7 @@ const TASKS = JSON.parse(fs.readFileSync(path.join(HERE, 'tasks.json'), 'utf8'))
 // Réglages propres au projet : nom, fichier de contexte, fichiers protégés, vérifications, règles en plus.
 const CONFIG = JSON.parse(fs.readFileSync(path.join(HERE, 'config.json'), 'utf8'));
 
-const MODEL = 'claude-sonnet-5-5';
+const DEFAULT_MODELS = { claude: 'sonnet', agy: 'gemini-4-hydrogen-medium' };
 const EFFORT = 'medium';
 const CLAUDE_TIMEOUT_MS = 45 * 60 * 1000;
 const MAX_CHANGED_LINES = CONFIG.maxChangedLines ?? 400;
@@ -51,6 +51,17 @@ const option = (name) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
+
+const PROVIDER = option('provider') === 'agy' ? 'agy' : 'claude';
+const MODEL = (option('model') || '').trim() || DEFAULT_MODELS[PROVIDER];
+
+function resolveAgyBin() {
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    const candidate = path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe');
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return 'agy';
+}
 
 const say = (msg = '') => console.log(msg);
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -114,38 +125,119 @@ Règles :
 ${rule10}${task.sensitive ? `\n11. Zone SENSIBLE (sécurité, paiement ou chiffrement) : ne modifie que ce que tu peux prouver faux ou dangereux, par le plus petit changement possible. Au moindre doute, ${task.issue ? 'explique' : 'consigne'} au lieu de modifier.` : ''}`;
 }
 
+function extractUsageEntries(evt) {
+  if (PROVIDER === 'agy') {
+    const u = evt?.result?.usage;
+    if (!u || typeof u !== 'object') return [];
+    const inputTokens = Number(u.input_tokens) || 0;
+    const outputTokens = Number(u.output_tokens) || 0;
+    const thinkingTokens = Number(u.thinking_tokens) || 0;
+    const cacheReadTokens = Number(u.cache_read_tokens) || 0;
+    const totalTokens = Number(u.total_tokens) || (inputTokens + outputTokens + thinkingTokens + cacheReadTokens);
+    return totalTokens > 0 ? [{ provider: 'agy', model: MODEL, inputTokens, outputTokens, thinkingTokens, cacheReadTokens, cacheCreationTokens: 0, totalTokens, costUsd: 0 }] : [];
+  }
+  if (evt?.modelUsage && typeof evt.modelUsage === 'object') {
+    return Object.entries(evt.modelUsage).map(([m, s]) => {
+      const inputTokens = Number(s.inputTokens) || 0;
+      const outputTokens = Number(s.outputTokens) || 0;
+      const thinkingTokens = Number(s.thinkingTokens) || 0;
+      const cacheReadTokens = Number(s.cacheReadInputTokens) || 0;
+      const cacheCreationTokens = Number(s.cacheCreationInputTokens) || 0;
+      return {
+        provider: 'claude',
+        model: m,
+        inputTokens,
+        outputTokens,
+        thinkingTokens,
+        cacheReadTokens,
+        cacheCreationTokens,
+        totalTokens: inputTokens + outputTokens + thinkingTokens + cacheReadTokens + cacheCreationTokens,
+        costUsd: Number(s.costUSD) || 0,
+      };
+    });
+  }
+  return [];
+}
+
 function runClaude(prompt, logPath) {
   return new Promise((resolve) => {
-    const cliArgs = [
-      '-p',
-      '--model', MODEL,
-      '--effort', EFFORT,
-      '--permission-mode', 'acceptEdits',
-      '--no-session-persistence',
-      '--allowedTools',
-      ['Read', 'Edit', 'Write', 'Grep', 'Glob', ...CONFIG.allowedBash.map((c) => `Bash(${c})`)].join(','),
-    ];
+    const cmd = PROVIDER === 'agy' ? resolveAgyBin() : 'claude';
+    const cliArgs = PROVIDER === 'agy'
+      ? ['-p', '--model', MODEL, '--effort', EFFORT, '--dangerously-skip-permissions', '--output-format', 'stream-json']
+      : [
+        '-p',
+        '--model', MODEL,
+        '--effort', EFFORT,
+        '--permission-mode', 'acceptEdits',
+        '--no-session-persistence',
+        '--output-format', 'stream-json',
+        '--verbose',
+        '--allowedTools',
+        ['Read', 'Edit', 'Write', 'Grep', 'Glob', ...CONFIG.allowedBash.map((c) => `Bash(${c})`)].join(','),
+      ];
     const out = fs.createWriteStream(logPath);
-    const child = spawn('claude', cliArgs, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(cmd, cliArgs, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const timer = setTimeout(() => {
-      say('⏱ Délai dépassé : arrêt de Claude.');
+      say(`⏱ Délai dépassé : arrêt de ${PROVIDER === 'agy' ? 'Antigravity' : 'Claude'}.`);
       if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f']);
       else child.kill('SIGKILL');
     }, CLAUDE_TIMEOUT_MS);
-    const tee = (chunk) => {
-      process.stdout.write(chunk);
-      out.write(chunk);
+    const writeVisible = (text) => {
+      process.stdout.write(text);
+      out.write(text);
     };
-    child.stdout.on('data', tee);
-    child.stderr.on('data', tee);
+    let lineBuf = '';
+    const handleLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let evt;
+      try {
+        evt = JSON.parse(trimmed);
+      } catch {
+        writeVisible(`${line}\n`);
+        return;
+      }
+      if (PROVIDER === 'agy') {
+        if (evt.event === 'step_update' && evt.step_update) {
+          const su = evt.step_update;
+          if (typeof su.text_delta === 'string' && su.text_delta.length > 0) writeVisible(su.text_delta);
+          else if (su.step_type === 'tool_call' && su.state === 'ACTIVE' && su.tool_name) writeVisible(`\n[outil] ${su.tool_name}\n`);
+        } else if (evt.event === 'result') {
+          if (evt.result?.error) writeVisible(`\nErreur : ${evt.result.error}\n`);
+          const entries = extractUsageEntries(evt);
+          if (entries.length > 0) process.stdout.write(`\n__AIM_USAGE__ ${JSON.stringify({ entries })}\n`);
+        }
+        return;
+      }
+      if (evt.type === 'assistant' && Array.isArray(evt.message?.content)) {
+        for (const block of evt.message.content) {
+          if (block.type === 'text' && block.text) writeVisible(`${block.text}\n`);
+          else if (block.type === 'tool_use' && block.name) writeVisible(`[outil] ${block.name}\n`);
+        }
+      } else if (evt.type === 'result') {
+        if (evt.is_error && evt.result) writeVisible(`\nErreur : ${evt.result}\n`);
+        const entries = extractUsageEntries(evt);
+        if (entries.length > 0) process.stdout.write(`\n__AIM_USAGE__ ${JSON.stringify({ entries })}\n`);
+      }
+    };
+    child.stdout.on('data', (chunk) => {
+      lineBuf += chunk.toString('utf8');
+      let nl;
+      while ((nl = lineBuf.indexOf('\n')) !== -1) {
+        handleLine(lineBuf.slice(0, nl));
+        lineBuf = lineBuf.slice(nl + 1);
+      }
+    });
+    child.stderr.on('data', (chunk) => writeVisible(chunk.toString('utf8')));
     child.on('error', (err) => {
       clearTimeout(timer);
       out.end();
-      say(`Impossible de lancer « claude » : ${err.message}`);
+      say(`Impossible de lancer « ${PROVIDER} » : ${err.message}`);
       resolve(1);
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      if (lineBuf.trim()) handleLine(lineBuf);
       out.end();
       resolve(code ?? 1);
     });
@@ -346,8 +438,13 @@ async function main() {
   if (git('status', '--porcelain').trim()) {
     throw new Error('Des modifications non commitées existent : commite-les ou mets-les de côté, puis relance.');
   }
-  if (spawnSync('claude', ['--version']).status !== 0) {
-    throw new Error('La commande « claude » est introuvable (Claude Code doit être installé et connecté).');
+  const binToCheck = PROVIDER === 'agy' ? resolveAgyBin() : 'claude';
+  if (spawnSync(binToCheck, ['--version'], { windowsHide: true }).status !== 0) {
+    throw new Error(
+      PROVIDER === 'agy'
+        ? 'La commande « agy » est introuvable (Antigravity CLI doit être installé et connecté).'
+        : 'La commande « claude » est introuvable (Claude Code doit être installé et connecté).',
+    );
   }
 
   fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -368,7 +465,7 @@ async function main() {
     say('');
 
     if (code !== 0) {
-      detail = `Claude s'est terminé avec le code ${code}.`;
+      detail = `${PROVIDER === 'agy' ? 'Antigravity' : 'Claude'} (${MODEL}) s'est terminé avec le code ${code}.`;
       rollback(startHead);
     } else {
       const files = changedFiles().filter((f) => !f.startsWith('.auto-improve/'));
@@ -420,7 +517,10 @@ ${failOutput}`);
             let subject = lines0[0]?.replace(/^[«"\s]+|[»"\s]+$/g, '') ?? '';
             if (!/^[a-z]+(\([^)]+\))?: .{3,}/.test(subject)) subject = `chore(auto): ${task.title.toLowerCase()}`;
             const body = lines0.slice(1).join('\n').trim();
-            const message = `${subject}\n\n${body ? `${body}\n\n` : ''}${task.issue ? `Fixes #${task.issue}\n\n` : ''}Tâche automatique : ${task.id}\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`;
+            const coAuthor = PROVIDER === 'agy'
+              ? `Antigravity (${MODEL}) <noreply@antigravity.google>`
+              : `Claude (${MODEL}) <noreply@anthropic.com>`;
+            const message = `${subject}\n\n${body ? `${body}\n\n` : ''}${task.issue ? `Fixes #${task.issue}\n\n` : ''}Tâche automatique : ${task.id}\n\nCo-Authored-By: ${coAuthor}`;
             git('add', '-A');
             git('commit', '-m', message);
             outcome = 'commit';

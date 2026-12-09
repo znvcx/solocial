@@ -107,6 +107,14 @@ export async function render(view) {
   }
   draw();
 
+  // Échap referme le formulaire de création, comme le bouton Annuler.
+  root.addEventListener('keydown', (e) => {
+    const sec = $('[data-create]', root);
+    if (e.key === 'Escape' && sec && !sec.hidden && sec.contains(e.target)) {
+      e.stopPropagation();
+      sec.hidden = true;
+    }
+  });
   root.addEventListener('click', async (e) => {
     if (e.target.closest('[data-add]')) {
       const sec = $('[data-create]', root);

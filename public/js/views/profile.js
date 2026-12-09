@@ -70,6 +70,13 @@ export async function render(view, handle) {
     <div>${posts.length ? posts.map((x) => postCard(x)).join('') : `<div class="empty"><h2>Pas encore de post</h2><p>${esc(p.name.split(' ')[0])} commente plus qu’il ou elle ne publie. Ça viendra.</p></div>`}</div>`;
 
   const edit = $('[data-edit]', root);
+  // Échap referme le formulaire de retouche, comme le bouton Annuler.
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !edit.hidden && edit.contains(e.target)) {
+      e.stopPropagation();
+      edit.hidden = true;
+    }
+  });
   root.addEventListener('click', async (e) => {
     if (e.target.closest('[data-form-cancel]')) {
       edit.hidden = true;

@@ -9,8 +9,8 @@ const providers = { openai, openai_compatible: openai, anthropic, gemini };
 
 export const PROVIDERS = {
   demo: { label: 'Mode démo', models: ['demo'], needsKey: false },
-  // Le premier modèle de chaque liste est proposé par défaut : c'est le moins cher du fournisseur.
-  openai: { label: 'OpenAI', models: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra'], needsKey: true },
+  // Le premier modèle de chaque liste est celui proposé par défaut.
+  openai: { label: 'OpenAI', models: ['gpt-5-mini', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra'], needsKey: true },
   anthropic: { label: 'Anthropic', models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'], needsKey: true },
   gemini: { label: 'Google Gemini', models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'], needsKey: true },
   openai_compatible: { label: 'Compatible OpenAI', models: [], needsKey: false },

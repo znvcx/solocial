@@ -4,7 +4,7 @@ import { q, tx } from '../db/index.js';
 import { config } from '../config.js';
 import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { createSession, destroySession, rateLimit, requireAuth } from '../lib/auth.js';
-import { HttpError, jsonParse } from '../lib/util.js';
+import { HttpError, jsonParse, slugHandle } from '../lib/util.js';
 import { publicKeys, sharedKeys, topInterests } from '../services/settings.js';
 import { unreadCount } from '../services/notifications.js';
 import { unreadTotal } from '../services/articles.js';
@@ -14,7 +14,7 @@ import { enqueue } from '../engine/jobs.js';
 
 export const router = Router();
 
-// Haché factice : un identifiant inconnu coûte le même calcul scrypt qu'un vrai,
+// Haché factice : une adresse inconnue coûte le même calcul scrypt qu'un vrai,
 // pour que le temps de réponse ne révèle pas quels comptes existent.
 const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
 
@@ -65,6 +65,21 @@ export function mePayload(userId) {
   };
 }
 
+/**
+ * @handle des mentions, tiré du pseudo : unique sur le serveur, et sans homonyme parmi les membres IA
+ * de la bulle rejointe (une @mention doit désigner une seule personne).
+ */
+function handleFor(name, bubbleId) {
+  const base = slugHandle(name);
+  const free = (h) => !q.one('SELECT 1 FROM users WHERE username = ?', h) && !(bubbleId && q.one('SELECT 1 FROM personas WHERE user_id = ? AND handle = ?', bubbleId, h));
+  if (free(base)) return base;
+  for (let i = 2; i < 10_000; i++) {
+    const h = `${base.slice(0, 20 - String(i).length - 1)}_${i}`;
+    if (free(h)) return h;
+  }
+  return `u_${crypto.randomBytes(8).toString('hex')}`;
+}
+
 /** Aperçu d'une invitation, avant inscription : qui invite, qui attend dans la bulle. */
 router.get('/invite/:token', (req, res) => {
   rateLimit(`invite:${req.ip}`, 60, 15 * 60_000);
@@ -77,21 +92,15 @@ router.post('/register', (req, res) => {
   const invite = req.body.invite ? findInvite(String(req.body.invite)) : null;
   if (!config.allowRegistration && !invite) throw new HttpError(403, 'Les inscriptions sont fermées sur ce serveur. Il faut un lien d’invitation.');
   const email = String(req.body.email || '').trim();
-  const username = String(req.body.username || '').trim();
   const name = String(req.body.name || '').trim();
   const password = String(req.body.password || '');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "L'adresse e-mail n'est pas valide.");
-  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) throw new HttpError(400, "L'identifiant doit faire 3 à 20 caractères : lettres, chiffres ou _.");
-  if (name.length < 1 || name.length > 40) throw new HttpError(400, 'Ton nom affiché doit faire 1 à 40 caractères.');
+  if (name.length < 1 || name.length > 40) throw new HttpError(400, 'Ton pseudo doit faire 1 à 40 caractères.');
   if (password.length < 8 || password.length > 256) throw new HttpError(400, 'Le mot de passe doit faire entre 8 et 256 caractères.');
   if (q.one('SELECT 1 FROM users WHERE email = ?', email)) throw new HttpError(409, 'Un compte existe déjà avec cette adresse.');
-  if (q.one('SELECT 1 FROM users WHERE username = ?', username)) throw new HttpError(409, 'Cet identifiant est déjà pris.');
-  // Une @mention doit désigner une seule personne : pas d'homonyme parmi les membres IA de la bulle.
-  if (invite && q.one('SELECT 1 FROM personas WHERE user_id = ? AND handle = ?', invite.bubble_id, username)) {
-    throw new HttpError(409, 'Un membre de cette bulle porte déjà cet identifiant. Choisis-en un autre.');
-  }
   const passwordHash = hashPassword(password);
   const userId = tx(() => {
+    const username = handleFor(name, invite?.bubble_id);
     const r = q.run(
       "INSERT INTO users (email, username, display_name, password_hash, avatar_seed, last_seen_at) VALUES (?, ?, ?, ?, ?, datetime('now'))",
       email,
@@ -112,15 +121,16 @@ router.post('/register', (req, res) => {
 });
 
 router.post('/login', (req, res) => {
-  const login = String(req.body.login || '').trim().slice(0, 254);
+  // L'adresse e-mail sert d'identifiant ; « login » reste accepté pour les anciens clients.
+  const email = String(req.body.email ?? req.body.login ?? '').trim().slice(0, 254);
   const password = String(req.body.password || '');
   rateLimit(`login:${req.ip}`);
   // Aussi par compte visé : une attaque répartie sur plusieurs IP reste freinée.
-  rateLimit(`login-id:${login.toLowerCase()}`, 20);
-  const user = q.one('SELECT * FROM users WHERE email = ? OR username = ?', login, login);
+  rateLimit(`login-id:${email.toLowerCase()}`, 20);
+  const user = q.one('SELECT * FROM users WHERE email = ?', email);
   const valid = verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
   if (!user || !valid) {
-    throw new HttpError(401, 'Identifiant ou mot de passe incorrect.');
+    throw new HttpError(401, 'Adresse e-mail ou mot de passe incorrect.');
   }
   createSession(res, user.id);
   res.json(mePayload(user.id));

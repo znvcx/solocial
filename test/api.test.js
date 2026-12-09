@@ -30,7 +30,7 @@ function client() {
 }
 
 async function signUp(call, name = `u${Math.random().toString(36).slice(2, 10)}`) {
-  const r = await call('POST', '/auth/register', { email: `${name}@example.com`, username: name, name: 'Test', password: 'motdepasse1' });
+  const r = await call('POST', '/auth/register', { email: `${name}@example.com`, name, password: 'motdepasse1' });
   assert.equal(r.status, 201, JSON.stringify(r.data));
   return name;
 }
@@ -86,7 +86,7 @@ test('en-têtes de sécurité et API non mise en cache', async () => {
 });
 
 test('les requêtes qui modifient exigent l’en-tête anti-CSRF', async () => {
-  const r = await client()('POST', '/auth/login', { login: 'x', password: 'y' }, { 'x-solocial': '' });
+  const r = await client()('POST', '/auth/login', { email: 'x', password: 'y' }, { 'x-solocial': '' });
   assert.equal(r.status, 403);
 });
 
@@ -101,9 +101,9 @@ test('corps absent ou JSON invalide : erreur 4xx en français, jamais 500', asyn
 test('connexion : bon et mauvais mot de passe, cookie malformé', async () => {
   const call = client();
   const name = await signUp(call);
-  assert.equal((await call('POST', '/auth/login', { login: name, password: 'mauvais!!' })).status, 401);
-  assert.equal((await call('POST', '/auth/login', { login: 'inconnu_zz', password: 'mauvais!!' })).status, 401);
-  assert.equal((await call('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 200);
+  assert.equal((await call('POST', '/auth/login', { email: `${name}@example.com`, password: 'mauvais!!' })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { email: 'inconnu_zz@example.com', password: 'mauvais!!' })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { email: `${name}@example.com`, password: 'motdepasse1' })).status, 200);
   assert.equal((await client()('GET', '/auth/me', undefined, { cookie: 'solocial_sid=%E0%A4%A' })).status, 401);
 });
 
@@ -151,21 +151,21 @@ test('suppression du compte : mot de passe exigé', async () => {
   assert.equal(ok.status, 200);
   assert.match(ok.headers.get('set-cookie') || '', /solocial_sid=;/);
   assert.equal((await call('GET', '/auth/me')).status, 401);
-  assert.equal((await client()('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 401);
+  assert.equal((await client()('POST', '/auth/login', { email: `${name}@example.com`, password: 'motdepasse1' })).status, 401);
 });
 
 test('changement de mot de passe : ancien exigé, autres sessions fermées', async () => {
   const a = client();
   const name = await signUp(a);
   const b = client();
-  assert.equal((await b('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 200);
+  assert.equal((await b('POST', '/auth/login', { email: `${name}@example.com`, password: 'motdepasse1' })).status, 200);
   assert.equal((await a('PUT', '/settings/password', { current: 'mauvais!!', password: 'nouveau-mdp-2' })).status, 403);
   assert.equal((await a('PUT', '/settings/password', { current: 'motdepasse1', password: 'court' })).status, 400);
   assert.equal((await a('PUT', '/settings/password', { current: 'motdepasse1', password: 'nouveau-mdp-2' })).status, 200);
   assert.equal((await a('GET', '/auth/me')).status, 200);
   assert.equal((await b('GET', '/auth/me')).status, 401);
-  assert.equal((await client()('POST', '/auth/login', { login: name, password: 'motdepasse1' })).status, 401);
-  assert.equal((await client()('POST', '/auth/login', { login: name, password: 'nouveau-mdp-2' })).status, 200);
+  assert.equal((await client()('POST', '/auth/login', { email: `${name}@example.com`, password: 'motdepasse1' })).status, 401);
+  assert.equal((await client()('POST', '/auth/login', { email: `${name}@example.com`, password: 'nouveau-mdp-2' })).status, 200);
   const r = await a('POST', '/settings/sessions/revoke-others');
   assert.equal(r.status, 200);
   assert.equal(r.data.revoked, 1);
@@ -192,7 +192,7 @@ test('HTTPS vu à travers le proxy : cookie Secure et HSTS, même sans SECURE_CO
   assert.equal(plain.headers.get('strict-transport-security'), null);
   const call = client();
   const name = await signUp(call);
-  const r = await call('POST', '/auth/login', { login: name, password: 'motdepasse1' }, { 'x-forwarded-proto': 'https' });
+  const r = await call('POST', '/auth/login', { email: `${name}@example.com`, password: 'motdepasse1' }, { 'x-forwarded-proto': 'https' });
   assert.equal(r.status, 200);
   assert.match(r.headers.get('set-cookie'), /;\s*Secure/i);
   assert.match(r.headers.get('strict-transport-security') || '', /max-age=/);

@@ -32,7 +32,7 @@ router.put('/profile', (req, res) => {
   const echo = req.body.echoLevel !== undefined ? Number(req.body.echoLevel) : u.echo_level;
   const activity = req.body.activityLevel !== undefined ? Number(req.body.activityLevel) : u.activity_level;
   const language = ['fr', 'en'].includes(req.body.language) ? req.body.language : u.language;
-  if (name.length < 1 || name.length > 40) throw new HttpError(400, 'Ton nom affiché doit faire 1 à 40 caractères.');
+  if (name.length < 1 || name.length > 40) throw new HttpError(400, 'Ton pseudo doit faire 1 à 40 caractères.');
   if (bio.length > 200) throw new HttpError(400, 'La bio est limitée à 200 caractères.');
   if (!(echo >= ECHO_MIN && echo <= ECHO_MAX)) throw new HttpError(400, `Le niveau d'écho va de ${ECHO_MIN} (hostile) à ${ECHO_MAX}.`);
   if (![0, 1, 2, 3].includes(activity)) throw new HttpError(400, "Niveau d'activité inconnu.");

@@ -57,7 +57,7 @@ function client() {
 
 async function signUp(call) {
   const name = `u${Math.random().toString(36).slice(2, 10)}`;
-  const r = await call('POST', '/auth/register', { email: `${name}@example.com`, username: name, name: 'Test', password: 'motdepasse1' });
+  const r = await call('POST', '/auth/register', { email: `${name}@example.com`, name, password: 'motdepasse1' });
   assert.equal(r.status, 201, JSON.stringify(r.data));
   assert.equal((await call('POST', '/settings/ai/keys', { provider: 'demo' })).status, 201);
   return name;

@@ -86,11 +86,10 @@ export async function render(root) {
       <form novalidate>
         ${
           reg
-            ? `<label class="field"><span>Ton nom affiché</span><input class="input" name="name" autocomplete="name" maxlength="40" required></label>
-               <label class="field"><span>Identifiant</span><input class="input" name="username" autocomplete="username" pattern="[A-Za-z0-9_]{3,20}" maxlength="20" required><small>3 à 20 caractères : lettres, chiffres ou _</small></label>
-               <label class="field"><span>E-mail</span><input class="input" type="email" name="email" autocomplete="email" required></label>
+            ? `<label class="field"><span>Pseudo</span><input class="input" name="name" autocomplete="nickname" maxlength="40" required><small>C’est le nom que verront les autres membres.</small></label>
+               <label class="field"><span>E-mail</span><input class="input" type="email" name="email" autocomplete="email" required><small>Il te servira à te connecter.</small></label>
                <label class="field"><span>Mot de passe</span><input class="input" type="password" name="password" autocomplete="new-password" minlength="8" required><small>8 caractères minimum</small></label>`
-            : `<label class="field"><span>E-mail ou identifiant</span><input class="input" name="login" autocomplete="username" required></label>
+            : `<label class="field"><span>E-mail</span><input class="input" type="email" name="email" autocomplete="email" required></label>
                <label class="field"><span>Mot de passe</span><input class="input" type="password" name="password" autocomplete="current-password" required></label>`
         }
         <p class="form-error" data-error role="alert"></p>

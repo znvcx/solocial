@@ -142,8 +142,8 @@ export async function render(view) {
     <form class="section" data-profile>
       <h2>Ton profil</h2>
       <div class="grid-2">
-        <label class="field"><span>Nom affiché</span><input class="input" name="name" value="${esc(u.name)}" maxlength="40" required></label>
-        <label class="field"><span>Identifiant</span><input class="input" value="@${esc(u.handle)}" disabled></label>
+        <label class="field"><span>Pseudo</span><input class="input" name="name" value="${esc(u.name)}" maxlength="40" required></label>
+        <label class="field"><span>Pour te mentionner</span><input class="input" value="@${esc(u.handle)}" disabled></label>
       </div>
       <label class="field"><span>Bio</span><textarea class="textarea" name="bio" maxlength="200" rows="2" placeholder="Ce qui te passionne, en une phrase.">${esc(u.bio)}</textarea><small>Les membres de ta bulle la lisent.</small></label>
       <div class="actions-row"><button class="btn btn-primary" type="submit">Enregistrer le profil</button></div>

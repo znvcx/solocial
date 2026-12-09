@@ -29,7 +29,7 @@ function client() {
 }
 
 async function signUp(call, name, extra = {}) {
-  const r = await call('POST', '/auth/register', { email: `${name}@example.com`, username: name, name: name[0].toUpperCase() + name.slice(1), password: 'motdepasse1', ...extra });
+  const r = await call('POST', '/auth/register', { email: `${name}@example.com`, name: name[0].toUpperCase() + name.slice(1), password: 'motdepasse1', ...extra });
   assert.equal(r.status, 201, JSON.stringify(r.data));
   return r.data;
 }
@@ -89,7 +89,7 @@ test('bulle partagée : de l’invitation au départ', async () => {
   const kid = client();
   const friend = client();
 
-  const first = await host('POST', '/auth/register', { email: 'hote@example.com', username: 'hote', name: 'Hôte', password: 'motdepasse1' });
+  const first = await host('POST', '/auth/register', { email: 'hote@example.com', name: 'Hôte', password: 'motdepasse1' });
   assert.equal(first.status, 201, JSON.stringify(first.data));
   assert.equal(first.data.bubble.role, 'owner');
   assert.equal((await host('POST', '/settings/ai/keys', { provider: 'demo' })).status, 201);
@@ -113,11 +113,9 @@ test('bulle partagée : de l’invitation au départ', async () => {
   assert.ok(!JSON.stringify(preview.data).includes('hote@'), 'aucune adresse avant inscription');
   assert.equal((await kid('GET', '/auth/invite/nimporte-quoi-mais-assez-long-pour-passer')).status, 404);
 
-  // Un pseudo pris par un membre IA de la bulle est refusé.
-  const clash = await kid('POST', '/auth/register', { email: 'c@example.com', username: personas[0].handle, name: 'C', password: 'motdepasse1', invite: inv.data.token });
-  assert.equal(clash.status, 409);
-
-  const kidMe = await signUp(kid, 'fiston', { invite: inv.data.token });
+  // Le @handle vient du pseudo ; s'il est déjà porté par un membre IA de la bulle, il prend un suffixe.
+  const kidMe = await signUp(kid, 'fiston', { invite: inv.data.token, name: personas[0].name });
+  assert.notEqual(kidMe.user.handle, personas[0].handle);
   assert.equal(kidMe.bubble.role, 'member');
   assert.equal(kidMe.bubble.host.handle, 'hote');
   assert.equal(kidMe.bubble.humans.length, 2);
@@ -127,7 +125,7 @@ test('bulle partagée : de l’invitation au départ', async () => {
   assert.equal((await kid('GET', '/settings/ai/usage')).status, 403);
 
   // Lien à usage unique : épuisé.
-  const reuse = await friend('POST', '/auth/register', { email: 'f@example.com', username: 'amie', name: 'Amie', password: 'motdepasse1', invite: inv.data.token });
+  const reuse = await friend('POST', '/auth/register', { email: 'f@example.com', name: 'Amie', password: 'motdepasse1', invite: inv.data.token });
   assert.ok([409, 410].includes(reuse.status), `statut ${reuse.status}`);
 
   // Contenu commun : mêmes membres IA, mêmes sources.
@@ -140,7 +138,7 @@ test('bulle partagée : de l’invitation au départ', async () => {
   const seen = (await host('GET', '/posts')).data.posts.find((p) => p.id === post.data.post.id);
   assert.ok(seen, 'l’hôte voit le post de son proche');
   assert.equal(seen.author.type, 'user');
-  assert.equal(seen.author.handle, 'fiston');
+  assert.equal(seen.author.handle, kidMe.user.handle);
   assert.deepEqual(internalIds(seen), []);
 
   // La mention notifie l'hôte, et lui seul.

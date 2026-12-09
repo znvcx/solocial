@@ -42,7 +42,10 @@ export function work() {
     const claimed = q.run("UPDATE jobs SET status = 'running', attempts = attempts + 1 WHERE id = ? AND status = 'queued'", job.id);
     if (!claimed.changes) continue;
     busy++;
-    run({ ...job, attempts: job.attempts + 1 }).finally(() => busy--);
+    run({ ...job, attempts: job.attempts + 1 })
+      // Si la gestion d'erreur échoue à son tour (base verrouillée…), un rejet non géré arrêterait le processus.
+      .catch((err) => console.error(`[jobs] ${job.type}#${job.id} : échec de la mise à jour du statut`, err))
+      .finally(() => busy--);
   }
 }
 

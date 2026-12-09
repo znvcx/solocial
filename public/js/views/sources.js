@@ -101,6 +101,9 @@ export async function render(view, query = '') {
     if (!e.target.matches('[data-filter-add]')) return;
     e.preventDefault();
     const f = e.target;
+    const btn = f.querySelector('[type=submit]');
+    $('[data-filter-error]', root).textContent = '';
+    btn.disabled = true;
     try {
       filterData = await api.post('/feeds/filters', { term: f.term.value, mode: f.mode.value, feedId: f.feedId.value || null });
       ({ feeds } = await api.get('/feeds'));
@@ -109,6 +112,7 @@ export async function render(view, query = '') {
       $('#filtres', root)?.scrollIntoView({ block: 'nearest' });
       toast(filterData.filtered ? `${filterData.filtered} article${filterData.filtered > 1 ? 's' : ''} écarté${filterData.filtered > 1 ? 's' : ''} au total.` : 'Filtre ajouté. Aucun article n’est écarté pour l’instant.');
     } catch (err) {
+      btn.disabled = false;
       $('[data-filter-error]', root).textContent = err.message;
     }
   });

@@ -241,12 +241,16 @@ export async function render(view) {
 
   $('[data-profile]', view).addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submit = e.target.querySelector('[type=submit]');
+    submit.disabled = true;
     try {
       state.me = await api.put('/settings/profile', { name: e.target.name.value, bio: e.target.bio.value });
       $('.rail-me strong')?.replaceChildren(state.me.user.name);
       toast('Profil enregistré');
     } catch (err) {
       toastError(err);
+    } finally {
+      submit.disabled = false;
     }
   });
 

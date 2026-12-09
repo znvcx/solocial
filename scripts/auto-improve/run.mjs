@@ -163,7 +163,7 @@ function runClaude(prompt, logPath) {
   return new Promise((resolve) => {
     const cmd = PROVIDER === 'agy' ? resolveAgyBin() : 'claude';
     const cliArgs = PROVIDER === 'agy'
-      ? ['-p', '--model', MODEL, '--effort', EFFORT, '--dangerously-skip-permissions', '--output-format', 'stream-json']
+      ? ['--model', MODEL, '--effort', EFFORT, '--dangerously-skip-permissions', '--output-format', 'stream-json', '-p', prompt]
       : [
         '-p',
         '--model', MODEL,
@@ -241,7 +241,8 @@ function runClaude(prompt, logPath) {
       out.end();
       resolve(code ?? 1);
     });
-    child.stdin.end(prompt);
+    if (PROVIDER === 'agy') child.stdin.end();
+    else child.stdin.end(prompt);
   });
 }
 

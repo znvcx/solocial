@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-test-'));
@@ -17,7 +18,7 @@ let logs = '';
 
 function client() {
   let cookie = '';
-  return async (method, p, body, headers = {}) => {
+  const call = async (method, p, body, headers = {}) => {
     const res = await fetch(base + p, {
       method,
       headers: { 'content-type': 'application/json', 'x-solocial': '1', cookie, ...headers },
@@ -27,6 +28,9 @@ function client() {
     if (set) cookie = set.split(';')[0];
     return { status: res.status, headers: res.headers, data: await res.json().catch(() => null) };
   };
+  // Fichier servi hors de l'API (photo de profil…), avec la session de ce client.
+  call.file = (p) => fetch(`http://127.0.0.1:${port}/${p}`, { headers: { cookie } });
+  return call;
 }
 
 async function signUp(call, name = `u${Math.random().toString(36).slice(2, 10)}`) {
@@ -245,12 +249,6 @@ test('photo de profil : compressée en WebP 256 px, nom UUID, ancienne effacée,
     .withExif({ IFD0: { Make: 'TestCam', Copyright: 'secret' } })
     .toBuffer();
 
-  const refused = await call('PUT', '/settings/avatar', Buffer.from('pas une image'), { 'content-type': 'image/png' });
-  assert.equal(refused.status, 400);
-  assert.match(refused.data.error, /Image illisible/);
-  const notImage = await call('PUT', '/settings/avatar', { x: 1 });
-  assert.equal(notImage.status, 415);
-
   const r = await call('PUT', '/settings/avatar', photo, { 'content-type': 'image/jpeg' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const url = r.data.user.avatar;
@@ -263,15 +261,15 @@ test('photo de profil : compressée en WebP 256 px, nom UUID, ancienne effacée,
   assert.equal(meta.height, 256);
   assert.equal(meta.exif, undefined);
   assert.ok(stored.length < photo.length / 2, `${stored.length} octets`);
-  // Les auteurs humains portent l'URL de leur photo.
   assert.equal(r.data.bubble.humans[0].avatar, url);
 
-  // Servie en image, cache longue durée, sans retomber sur l'application si absente.
-  const served = await fetch(`http://127.0.0.1:${port}/${url}`);
+  const served = await call.file(url);
   assert.equal(served.status, 200);
   assert.equal(served.headers.get('content-type'), 'image/webp');
-  assert.match(served.headers.get('cache-control'), /immutable/);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/uploads/avatars/inconnue.webp`)).status, 404);
+  assert.match(served.headers.get('cache-control'), /private.*immutable/);
+  assert.equal(served.headers.get('cross-origin-resource-policy'), 'same-origin');
+  assert.equal((await call.file('uploads/avatars/inconnue.webp')).status, 404);
+  assert.equal((await call.file('uploads/avatars/..%2F..%2Fsolocial.db')).status, 404);
 
   // Nouvelle photo : nouveau nom, l'ancien fichier disparaît.
   const r2 = await call('PUT', '/settings/avatar', photo, { 'content-type': 'image/jpeg' });
@@ -284,4 +282,65 @@ test('photo de profil : compressée en WebP 256 px, nom UUID, ancienne effacée,
   assert.equal(cleared.data.user.avatar, null);
   await new Promise((done) => setTimeout(done, 100));
   assert.deepEqual(fs.readdirSync(avatars), []);
+});
+
+/** PNG réduit à sa signature et à son en-tête IHDR : de quoi annoncer des dimensions sans les payer. */
+function pngHeader(width, height) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 0, 0, 0, 0], 8); // 8 bits, niveaux de gris
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(zlib.crc32(body), body.length + 4);
+    return out;
+  };
+  const idat = zlib.deflateSync(Buffer.alloc(1024));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+}
+
+test('photo de profil : seuls les vrais JPEG, PNG, WebP, GIF et AVIF passent, et jamais sans session', async () => {
+  const sharp = (await import('sharp')).default;
+  const call = client();
+  await signUp(call);
+  const put = (body, type) => call('PUT', '/settings/avatar', body, { 'content-type': type });
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><image href="file:///etc/passwd"/></svg>');
+  const tiff = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#000' } }).tiff().toBuffer();
+  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#000' } }).png().toBuffer();
+
+  // SVG annoncé comme tel : type refusé avant même la lecture du corps.
+  assert.equal((await put(svg, 'image/svg+xml')).status, 415);
+  // SVG ou TIFF déguisés en PNG : reconnus à leurs premiers octets, refusés sans être décodés.
+  for (const body of [svg, tiff, Buffer.from('pas une image')]) {
+    const r = await put(body, 'image/png');
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /Image refusée/);
+  }
+  // En-tête PNG suivi de n'importe quoi : refusé par le décodeur.
+  assert.equal((await put(Buffer.concat([png.subarray(0, 16), Buffer.alloc(64)]), 'image/png')).status, 400);
+  // Bombe de décompression : PNG minuscule annonçant 20 000 × 20 000 pixels.
+  const bomb = pngHeader(20000, 20000);
+  const big = await put(bomb, 'image/png');
+  assert.equal(big.status, 400);
+  assert.match(big.data.error, /trop grande/);
+  assert.equal((await put(Buffer.alloc(5 * 1024 * 1024, 0xff), 'image/jpeg')).status, 413);
+  assert.equal((await call('PUT', '/settings/avatar', png, { 'content-type': 'image/png', 'x-solocial': '' })).status, 403);
+  // PNG authentique annoncé en JPEG : accepté, c'est le contenu qui compte.
+  assert.equal((await put(png, 'image/jpeg')).status, 200);
+
+  // Sans session : ni envoi (401, corps non lu) ni lecture (404).
+  const anon = client();
+  assert.equal((await anon('PUT', '/settings/avatar', png, { 'content-type': 'image/png' })).status, 401);
+  const url = (await call('GET', '/auth/me')).data.user.avatar;
+  assert.equal((await anon.file(url)).status, 404);
+  // Quelqu'un d'une autre bulle ne la voit pas non plus.
+  const stranger = client();
+  // Autre adresse (le serveur fait confiance au proxy local) : la limite d'inscriptions par IP est déjà entamée.
+  const reg = await stranger('POST', '/auth/register', { email: 'inconnu@example.com', name: 'Inconnu', password: 'motdepasse1' }, { 'x-forwarded-for': '203.0.113.7' });
+  assert.equal(reg.status, 201, JSON.stringify(reg.data));
+  assert.equal((await stranger.file(url)).status, 404);
+  assert.equal((await call.file(url)).status, 200);
 });

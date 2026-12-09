@@ -52,11 +52,30 @@ export function avatarSvg(seed = '', name = '') {
 // Photo de profil envoyée par un humain : le serveur ne renvoie que ce motif (nom UUID, WebP).
 const PHOTO_RE = /^uploads\/avatars\/[0-9a-f-]{36}\.webp$/;
 
+const attr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /** Contenu d'un avatar : la photo de profil si la personne en a mis une, sinon l'avatar génératif. */
 export function avatarInner(author) {
   const src = author?.avatar;
-  if (typeof src === 'string' && PHOTO_RE.test(src)) return `<img src="${src}" alt="" loading="lazy" decoding="async">`;
+  if (typeof src === 'string' && PHOTO_RE.test(src)) {
+    return `<img src="${src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-seed="${attr(author.avatarSeed)}" data-name="${attr(author.name)}">`;
+  }
   return avatarSvg(author?.avatarSeed, author?.name);
+}
+
+// Photo refusée ou disparue (la personne a quitté la bulle, l'a retirée…) : l'avatar génératif prend le relais.
+// Écouteur global en phase de capture : la CSP interdit les attributs onerror, et l'événement « error » ne remonte pas.
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target;
+      if (img instanceof HTMLImageElement && img.parentElement?.classList.contains('avatar') && 'seed' in img.dataset) {
+        img.outerHTML = avatarSvg(img.dataset.seed, img.dataset.name);
+      }
+    },
+    true
+  );
 }
 
 /** Avatar HTML. halo = true pour l'utilisateur : l'anneau irisé le distingue de tous les autres. */

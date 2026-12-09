@@ -63,19 +63,22 @@ export function findInvite(token) {
   return row;
 }
 
-/** Ce que voit une personne invitée avant de créer son compte : qui l'invite, et qui l'attend. */
+/**
+ * Ce que voit une personne invitée avant de créer son compte : qui l'invite, et qui l'attend.
+ * Avatars génératifs seulement : un lien d'invitation qui fuit ne doit pas montrer les visages de la bulle.
+ */
 export function invitePreview(token) {
   const inv = findInvite(token);
   const host = q.one('SELECT * FROM users WHERE id = ?', inv.bubble_id);
-  const by = inv.created_by ? q.one('SELECT display_name, avatar_seed, avatar_file FROM users WHERE id = ?', inv.created_by) : null;
-  const humans = q.all('SELECT display_name, avatar_seed, avatar_file FROM users WHERE bubble_id = ? ORDER BY joined_at LIMIT 8', inv.bubble_id);
+  const by = inv.created_by ? q.one('SELECT display_name, avatar_seed FROM users WHERE id = ?', inv.created_by) : null;
+  const humans = q.all('SELECT display_name, avatar_seed FROM users WHERE bubble_id = ? ORDER BY joined_at LIMIT 8', inv.bubble_id);
   return {
     bubble: bubbleName(host),
-    host: { name: host.display_name, avatarSeed: host.avatar_seed, avatar: avatarUrl(host.avatar_file) },
-    invitedBy: by ? { name: by.display_name, avatarSeed: by.avatar_seed, avatar: avatarUrl(by.avatar_file) } : null,
+    host: { name: host.display_name, avatarSeed: host.avatar_seed },
+    invitedBy: by ? { name: by.display_name, avatarSeed: by.avatar_seed } : null,
     note: inv.note,
     role: inv.role,
-    humans: humans.map((h) => ({ name: h.display_name, avatarSeed: h.avatar_seed, avatar: avatarUrl(h.avatar_file) })),
+    humans: humans.map((h) => ({ name: h.display_name, avatarSeed: h.avatar_seed })),
     personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND muted = 0', inv.bubble_id).n,
     feeds: q.one('SELECT COUNT(*) AS n FROM feeds WHERE user_id = ?', inv.bubble_id).n,
     expiresAt: inv.expires_at,

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { q, now } from '../db/index.js';
 import { config } from '../config.js';
 import { apiKeyContext, encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
@@ -20,7 +20,7 @@ import { rerollEchoes } from '../services/personas.js';
 import { clearSessionCookie, rateLimit, revokeOtherSessions } from '../lib/auth.js';
 import { isOwner, requireOwner } from '../lib/bubble.js';
 import { dissolveBubble, recountBubble } from '../services/circle.js';
-import { setAvatar, clearAvatar, dropAvatarFile } from '../services/avatars.js';
+import { setAvatar, clearAvatar, dropAvatarFile, AVATAR_TYPES, AVATAR_MAX_BYTES } from '../services/avatars.js';
 
 export const router = Router();
 
@@ -48,9 +48,15 @@ router.put('/profile', (req, res) => {
   res.json(mePayload(u.id));
 });
 
-// Photo de profil : le corps de la requête est l'image brute (lu par express.raw dans server.js).
-router.put('/avatar', async (req, res) => {
-  rateLimit(`avatar:${req.user.id}`, 30, 3600_000);
+// Photo de profil : le corps de la requête est l'image brute. Il n'est lu qu'une fois la session vérifiée
+// et la limite d'envois passée, et seulement pour les types d'image acceptés.
+const readImage = express.raw({ type: AVATAR_TYPES, limit: AVATAR_MAX_BYTES });
+const avatarLimit = (req, _res, next) => {
+  rateLimit(`avatar:${req.user.id}`, 20, 3600_000);
+  next();
+};
+
+router.put('/avatar', avatarLimit, readImage, async (req, res) => {
   if (!Buffer.isBuffer(req.body)) throw new HttpError(415, 'Envoie une image (JPEG, PNG, WebP, GIF ou AVIF).');
   await setAvatar(req.user.id, req.body);
   res.json(mePayload(req.user.id));

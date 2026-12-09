@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { work, recover, cleanup, drain } from './jobs.js';
 import { sweep as lifeSweep } from './life.js';
 import { fetchFeed } from '../services/rss.js';
+import { sweepAvatars } from '../services/avatars.js';
 import './handlers.js';
 
 const inFlight = new Set();
@@ -46,6 +47,8 @@ export function startScheduler() {
     setInterval(safe(feedSweep, 'feeds'), 60_000),
     setInterval(safe(lifeSweep, 'life'), 30_000),
     setInterval(safe(cleanup, 'cleanup'), 3600_000),
+    setInterval(safe(sweepAvatars, 'avatars'), 6 * 3600_000),
+    setTimeout(safe(sweepAvatars, 'avatars'), 30_000),
     setTimeout(safe(feedSweep, 'feeds'), 5_000)
   );
   console.log('[moteur] File de jobs, lecteur RSS et vie autonome démarrés.');

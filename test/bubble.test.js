@@ -16,16 +16,19 @@ let logs = '';
 
 function client() {
   let cookie = '';
-  return async (method, p, body) => {
+  const call = async (method, p, body, headers = {}) => {
     const res = await fetch(base + p, {
       method,
-      headers: { 'content-type': 'application/json', 'x-solocial': '1', cookie },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'x-solocial': '1', cookie, ...headers },
+      body: body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body),
     });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
     return { status: res.status, data: await res.json().catch(() => null) };
   };
+  // Statut d'un fichier servi hors de l'API (photo de profil), avec la session de ce client.
+  call.file = async (p) => (await fetch(`http://127.0.0.1:${port}/${p}`, { headers: { cookie } })).status;
+  return call;
 }
 
 async function signUp(call, name, extra = {}) {
@@ -123,6 +126,14 @@ test('bulle partagée : de l’invitation au départ', async () => {
   assert.ok(kidMe.ai, 'le proche voit le moteur de la bulle');
   assert.ok(!('baseUrl' in kidMe.ai) && !('usage' in kidMe.ai));
   assert.equal((await kid('GET', '/settings/ai/usage')).status, 403);
+
+  // Photo de profil du proche : visible dans sa bulle, pas ailleurs.
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#17775f' } }).png().toBuffer();
+  const kidPhoto = (await kid('PUT', '/settings/avatar', png, { 'content-type': 'image/png' })).data.user.avatar;
+  assert.ok(kidPhoto);
+  assert.equal(await host.file(kidPhoto), 200);
+  assert.equal(await friend.file(kidPhoto), 404, 'pas encore de session');
 
   // Lien à usage unique : épuisé.
   const reuse = await friend('POST', '/auth/register', { email: 'f@example.com', name: 'Amie', password: 'motdepasse1', invite: inv.data.token });
@@ -239,6 +250,9 @@ test('bulle partagée : de l’invitation au départ', async () => {
   assert.equal(left.data.bubble.role, 'owner');
   assert.ok((await host('GET', '/posts')).data.posts.some((p) => p.id === post.data.post.id));
   assert.equal((await host('GET', '/bubble')).data.humans.length, 1);
+  // Ses posts restés chez l'hôte gardent sa photo ; l'amie, partie, ne la voit plus.
+  assert.equal(await host.file(kidPhoto), 200);
+  assert.equal(await friend.file(kidPhoto), 404);
   // L'hôte ne peut pas quitter sa propre bulle.
   assert.equal((await host('POST', '/bubble/leave')).status, 400);
 });

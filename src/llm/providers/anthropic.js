@@ -16,7 +16,7 @@ export async function complete({ apiKey, model }, { system, prompt, maxTokens })
     }),
     signal: AbortSignal.timeout(90_000),
   });
-  if (!res.ok) throw await httpError('anthropic', res);
+  if (!res.ok) throw await httpError('anthropic', res, apiKey);
   const data = await res.json();
   const text = (data.content || [])
     .filter((b) => b.type === 'text')

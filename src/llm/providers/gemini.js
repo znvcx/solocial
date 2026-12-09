@@ -33,7 +33,7 @@ export async function complete({ apiKey, model }, { system, prompt, maxTokens })
     }),
     signal: AbortSignal.timeout(90_000),
   });
-  if (!res.ok) throw await httpError('gemini', res);
+  if (!res.ok) throw await httpError('gemini', res, apiKey);
   const data = await res.json();
   const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
   // Les jetons de réflexion sont facturés comme des jetons de sortie.

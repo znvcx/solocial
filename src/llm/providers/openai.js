@@ -32,7 +32,7 @@ export async function complete({ apiKey, model, baseUrl, provider }, { system, p
   const res = official
     ? await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(90_000) })
     : await safeRequest(url, { headers, body: JSON.stringify(body) });
-  if (!res.ok) throw await httpError(provider, res);
+  if (!res.ok) throw await httpError(provider, res, apiKey);
   const data = await res.json();
   const text = data.choices?.[0]?.message?.content ?? '';
   const u = data.usage || {};

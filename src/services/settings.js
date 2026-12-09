@@ -112,15 +112,16 @@ export function publicKey(row) {
 
 export const publicKeys = (userId) => listKeyRows(userId).map(publicKey);
 
-/** Ce qu'un proche voit des moteurs de l'hôte : leur état, jamais leur clé, leur adresse ni leur coût. */
+/** Ce qu'un proche voit des moteurs de l'hôte : leur état, jamais leur clé, leur adresse, leur coût ni leur erreur. */
 export const sharedKeys = (bubbleId) =>
-  listKeyRows(bubbleId).map((row) => ({ id: row.uuid, provider: row.provider, label: keyLabel(row), isDefault: !!row.is_default, status: row.status, lastError: row.last_error, shared: true }));
+  listKeyRows(bubbleId).map((row) => ({ id: row.uuid, provider: row.provider, label: keyLabel(row), isDefault: !!row.is_default, status: row.status, shared: true }));
 
 export function markKeyError(userId, keyId, err) {
   const r = q.run("UPDATE ai_keys SET status = 'error', last_error = ?, last_error_at = ? WHERE id = ? AND user_id = ?", err.message, now(), keyId, userId);
   if (!r.changes) return;
   const row = q.one('SELECT * FROM ai_keys WHERE id = ?', keyId);
-  emitBubble(userId, 'ai:error', { keyId: row.uuid, label: keyLabel(row), message: err.message });
+  emit(userId, 'ai:error', { keyId: row.uuid, label: keyLabel(row), message: err.message });
+  emitBubble(userId, 'ai:error', { keyId: row.uuid, label: keyLabel(row) }, { except: userId });
 }
 
 export function markKeyOk(userId, keyId) {

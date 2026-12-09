@@ -15,7 +15,16 @@ export class LLMError extends Error {
 
 const NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openai_compatible: 'ton serveur compatible OpenAI' };
 
-export async function httpError(provider, res) {
+function redactSecret(text, apiKey) {
+  let out = String(text || '');
+  if (apiKey && apiKey.length >= 4) out = out.replaceAll(apiKey, '***');
+  return out
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer ***')
+    .replace(/\bsk-(?:proj-|ant-[a-z0-9-]+-)?[A-Za-z0-9_-]{8,}/g, 'sk-***')
+    .replace(/\bAIza[0-9A-Za-z_-]{16,}/g, 'AIza***');
+}
+
+export async function httpError(provider, res, apiKey = '') {
   let detail = '';
   try {
     const body = await res.json();
@@ -23,6 +32,7 @@ export async function httpError(provider, res) {
   } catch {
     detail = res.statusText;
   }
+  detail = redactSecret(detail, apiKey);
   const who = NAMES[provider] || provider;
   const s = res.status;
   let message;

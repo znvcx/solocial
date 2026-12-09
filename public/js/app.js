@@ -315,8 +315,8 @@ function connectStream() {
   });
   on('ai:error', ({ keyId, label, message }) => {
     const k = state.me.keys?.find((x) => x.id === keyId);
-    if (k?.lastError !== message) toast(`${esc(label)} : ${esc(message)}`, { error: true, timeout: 7000 });
-    if (k) Object.assign(k, { status: 'error', lastError: message });
+    if (message && k?.lastError !== message) toast(`${esc(label)} : ${esc(message)}`, { error: true, timeout: 7000 });
+    if (k) Object.assign(k, { status: 'error', ...(message ? { lastError: message } : {}) });
   });
   on('ai:ok', ({ keyId }) => {
     const k = state.me.keys?.find((x) => x.id === keyId);

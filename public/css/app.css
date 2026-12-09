@@ -780,6 +780,35 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .price-fields legend { padding: 0; margin-bottom: 8px; font-size: var(--t-s); font-weight: 600; }
 .price-fields small { color: var(--ardoise); font-size: var(--t-xs); }
 
+/* ---------- Réglages fins de la verbosité ---------- */
+.fine-tuning { border: 1px solid var(--filet); border-radius: var(--r-m); background: var(--papier-2); padding: 0 14px; }
+.fine-tuning summary { cursor: pointer; padding: 11px 0; font-size: var(--t-s); font-weight: 650; }
+.fine-tuning summary:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
+.fine-grid { display: grid; gap: 18px; padding: 4px 0 16px; }
+.fine-tuning .segmented { background: var(--papier); }
+.fine-tuning .segmented button[aria-pressed='true'] { background: var(--papier-2); }
+
+/* ---------- Budget ---------- */
+.budget-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.budget-form .field { flex: 1 1 150px; max-width: 200px; }
+.money-input { position: relative; display: block; }
+.money-input .input { width: 100%; padding-right: 30px; font-variant-numeric: tabular-nums; }
+.money-input > span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--ardoise); font-size: var(--t-s); pointer-events: none; }
+[data-budget] { display: grid; gap: 14px; }
+.budget-meters { display: grid; gap: 14px; }
+.budget-meter { display: grid; gap: 6px; }
+.budget-meter-row { display: flex; justify-content: space-between; gap: 12px; font-size: var(--t-s); }
+.budget-meter-row span:last-child { font-variant-numeric: tabular-nums; color: var(--ardoise); }
+.budget-meter.off .budget-meter-row span:last-child { color: var(--ardoise-2); }
+.budget-bar { height: 8px; border-radius: 999px; background: var(--papier-2); overflow: hidden; }
+.budget-bar span { display: block; height: 100%; border-radius: inherit; background: var(--menthe); transition: width 0.3s; }
+.budget-meter.near .budget-bar span { background: var(--ambre); }
+.budget-meter.over .budget-bar span { background: var(--accent); }
+.budget-status { margin: 0; font-size: var(--t-s); font-weight: 650; }
+.budget-status.near { color: var(--encre); }
+.budget-status.over { color: var(--accent); }
+[data-budget] .form-error:empty, [data-budget] .note:empty { display: none; }
+
 /* ---------- Consommation ---------- */
 .usage-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; }
 .usage-hero { display: grid; gap: 2px; }

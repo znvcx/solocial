@@ -1,5 +1,5 @@
 export class LLMError extends Error {
-  constructor(message, { status = 0, provider = '', fatal = false, badOutput = false } = {}) {
+  constructor(message, { status = 0, provider = '', fatal = false, badOutput = false, budget = false } = {}) {
     super(message);
     this.name = 'LLMError';
     this.status = status;
@@ -8,6 +8,8 @@ export class LLMError extends Error {
     this.fatal = fatal;
     // badOutput : l'appel a abouti (et a été facturé) mais la réponse est inutilisable.
     this.badOutput = badOutput;
+    // budget : refusé avant l'appel, un plafond de dépense est atteint (rien n'a été facturé).
+    this.budget = budget;
   }
 }
 

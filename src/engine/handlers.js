@@ -15,7 +15,8 @@ import { getPost, getComment, threadForPrompt } from '../services/posts.js';
 import { notify, notifyMentions } from '../services/notifications.js';
 import { fetchFeed } from '../services/rss.js';
 import { onUserPost, onUserComment } from './mirror.js';
-import { plan as planLife, AMBIENT_COMMENT_CHANCE } from './life.js';
+import { plan as planLife } from './life.js';
+import { verbosityOf, ambientCommentChance } from '../services/tuning.js';
 
 function insertPost(userId, personaId, content, topics, articleId = null) {
   const r = q.run('INSERT INTO posts (user_id, persona_id, article_id, content, topics) VALUES (?, ?, ?, ?, ?)', userId, personaId, articleId, content, JSON.stringify(topics || []));
@@ -30,7 +31,7 @@ function scheduleAmbient(userId, postId, authorId, topics) {
     enqueue(userId, 'persona_like', { postId, personaId: p.id }, t);
     t += rand(30_000, 4 * 60_000);
   }
-  if (chance(AMBIENT_COMMENT_CHANCE)) {
+  if (chance(ambientCommentChance(verbosityOf(q.one('SELECT verbosity FROM users WHERE id = ?', userId))))) {
     const [c] = pickPersonas(userId, { topics, n: 1, exclude: [authorId] });
     if (c) enqueue(userId, 'persona_comment', { postId, personaId: c.id }, rand(60_000, 8 * 60_000));
   }

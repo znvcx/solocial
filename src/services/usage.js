@@ -25,6 +25,16 @@ export function recordUsage(userId, ai, usage) {
   );
 }
 
+/**
+ * Coût d'une ligne de consommation, au tarif actuel de son moteur (null si on ne le connaît pas).
+ * Le tarif personnalisé ne vaut que pour le modèle actuel du moteur.
+ */
+export function rowCost(keys, r) {
+  const key = keys.get(r.key_id);
+  const price = key && key.model === r.model ? priceFor(key) : priceFor({ provider: r.provider, model: r.model });
+  return costOf(price, r.input_tokens, r.output_tokens);
+}
+
 const empty = () => ({ calls: 0, input: 0, output: 0, cost: 0, unpriced: 0 });
 function add(acc, row, cost) {
   acc.calls += row.calls;
@@ -50,9 +60,7 @@ export function usageSummary(userId, days = 30) {
 
   for (const r of rows) {
     const key = keys.get(r.key_id);
-    // Le tarif personnalisé ne vaut que pour le modèle actuel du moteur.
-    const price = key && key.model === r.model ? priceFor(key) : priceFor({ provider: r.provider, model: r.model });
-    const cost = costOf(price, r.input_tokens, r.output_tokens);
+    const cost = rowCost(keys, r);
     let k = byKey.get(r.key_id);
     if (!k) {
       k = {

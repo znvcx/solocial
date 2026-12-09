@@ -2,7 +2,7 @@ import { api } from './api.js';
 import { state, go, dispatchLive } from './state.js';
 import { avatar } from './avatar.js';
 import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ } from './ui.js';
-import { typingHtml, isMe, editInPlace, postCard, topicHref } from './components.js';
+import { typingHtml, isMe, editInPlace, postCard, topicHref, budgetBanner, untilText } from './components.js';
 import * as circleView from './views/circle.js';
 import { openSendDialog } from './views/circle.js';
 import { startPresence, stopPresence, onPresence } from './presence.js';
@@ -322,6 +322,20 @@ function connectStream() {
     const k = state.me.keys?.find((x) => x.id === keyId);
     if (k) Object.assign(k, { status: 'ok', lastError: null });
     if (!state.me.keys?.some((x) => x.status === 'error')) $$('[data-ai-banner]').forEach((b) => b.remove());
+  });
+  // Plafond de dépense : alerte à 80 %, arrêt au plafond, reprise quand l'hôte le relève.
+  on('ai:budget', ({ blocked, warn, resetsAt }) => {
+    const was = state.me.budget?.blocked;
+    state.me.budget = { ...state.me.budget, blocked, warn, resetsAt };
+    const owner = state.me.bubble?.isOwner;
+    const what = (k) => (k === 'daily' ? 'du jour' : 'du mois');
+    if (blocked && blocked !== was) {
+      toast(owner ? `Budget IA ${what(blocked)} atteint : la bulle se tait ${untilText(resetsAt)}.` : `La bulle se tait ${untilText(resetsAt)} : budget IA atteint.`, { error: true, timeout: 8000 });
+    } else if (warn && !blocked && owner) {
+      toast(`Plus de 80 % du budget IA ${what(warn)} est dépensé.`, { timeout: 6000 });
+    }
+    $$('[data-budget-banner]').forEach((b) => b.remove());
+    $('[data-banners]')?.insertAdjacentHTML('afterbegin', budgetBanner());
   });
   on('post:new');
   on('articles', ({ unread }) => setArticlesBadge(unread));

@@ -48,6 +48,8 @@ solocial/
 │   │   ├── notifications.js   # Notifications personnelles, mentions entre humains
 │   │   ├── ranking.js         # Fil « Pour toi » et articles « Pour toi » : classement par personne
 │   │   ├── circle.js          # Invitations, arrivée, départ, dissolution, résumé d'absence
+│   │   ├── budget.js          # Plafonds de dépense IA (jour, mois), vérifiés avant chaque appel
+│   │   ├── tuning.js          # Réglages fins de la verbosité : dosage des activités, réactions, articles, longueur
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
 │   ├── catalog/feeds.json     # Annuaire de flux vérifiés, par thème
 │   ├── engine/
@@ -122,6 +124,9 @@ Dans le lecteur, il vient du flux ou, à défaut, de la page (`reader.extractPag
 4. `ranking.rankedFil` classe pour chaque personne les posts des dix derniers jours : fraîcheur × affinité avec ses intérêts, bonus pour un proche ou une mention, pénalité pour un article déjà lu et pour un même auteur répété. Chaque post porte sa raison. Le classement est figé à l'heure du premier chargement (`at` + `offset`), puis le fil continue dans l'ordre chronologique.
 5. Quitter la bulle, ou en être retiré, redonne une bulle à soi, vide ; ce qu'on a écrit reste. Si l'hôte supprime son compte, chaque proche repart avec sa propre bulle.
 
+**La verbosité**
+Le rythme (`users.activity_level` : pause, calme, normale, bavarde) fixe l'intervalle entre deux battements. Les réglages fins (`users.verbosity`, JSON, voir `services/tuning.js`) dosent le reste : posts spontanés, commentaires et discussions entre membres (jamais, peu, normal, beaucoup : un multiplicateur de leur part de tirage), réactions aux posts et commentaires des humains (aucune, discrètes, normales, nombreuses), articles partagés par heure (aucun, 2, 6, sans limite) et longueur des messages (caractères demandés au modèle et plafond de jetons en sortie). `GET /api/settings/activity` en déduit le coût estimé par heure de présence.
+
 **La vie autonome**
 `life.sweep` tourne toutes les 30 secondes. Pour chaque bulle dont au moins un humain est présent et dont l'activité n'est pas en pause, un battement survient toutes les 3, 9 ou 25 minutes (avec du hasard) : post spontané (souvent sur tes sujets favoris), commentaire, discussion entre personas ou pluie de likes.
 
@@ -137,6 +142,7 @@ Le code impose la variété au lieu de la demander au modèle. `traits.makeSlots
 - La dernière erreur du fournisseur est affichée dans l'interface (bannière et toast) avec la marche à suivre.
 - Les URL de flux et de serveurs compatibles sont vérifiées pour ne pas viser le réseau interne du serveur (SSRF), sauf si `ALLOW_PRIVATE_URLS=true`. Les flux et pages sont téléchargés par `safeGet` (lib/net.js) : chaque redirection est revérifiée, l'adresse est recontrôlée au moment de la connexion (pas de rebinding DNS) et la réponse décompressée est plafonnée à 5 Mo ; les appels à un serveur compatible OpenAI ne suivent aucune redirection.
 - Connexion par adresse e-mail (le @handle des mentions est tiré du pseudo à l'inscription) : temps de réponse identique pour une adresse inconnue (haché factice), limite par IP et par compte visé. Les sessions expirées sont purgées par le nettoyage horaire.
+- Budget IA : l'hôte peut fixer un plafond par jour et par mois civil (UTC), en dollars. `budget.checkBudget` le vérifie avant chaque appel (sauf le test d'un moteur) ; plafond atteint, l'appel est refusé sans rien facturer. Les réactions sont abandonnées, les articles, le casting et l'accueil d'un proche attendent la remise à zéro (étalés sur la demi-heure qui suit) ou repartent dès que le plafond est relevé. La vie autonome et le partage d'articles ne programment plus rien. Alerte en temps réel à 80 % et au plafond (`ai:budget`), une fois par palier et par période. La dépense est l'estimation de la page Consommation : un moteur sans tarif connu n'est pas plafonné, l'interface le signale.
 - Coûts IA : chaque tâche a son plafond de jetons en sortie (`OUT` dans brain.js) et la réflexion des modèles est coupée ou réduite au minimum quand le fournisseur le permet (providers/openai.js, providers/gemini.js).
 - Les requêtes qui modifient des données exigent un en-tête personnalisé : un formulaire tiers ne peut pas les forger (CSRF).
 - La CSP n'autorise que les scripts du site ; les textes générés sont échappés avant affichage.

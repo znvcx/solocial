@@ -13,6 +13,10 @@ CREATE TABLE IF NOT EXISTS users (
   language        TEXT NOT NULL DEFAULT 'fr',
   echo_level      INTEGER NOT NULL DEFAULT 70,  -- curseur : -5 = hostile, 0 = débat franc, 100 = fan-club ; centre de la distribution des membres
   activity_level  INTEGER NOT NULL DEFAULT 2,   -- 0 pause, 1 calme, 2 normal, 3 effervescent
+  verbosity       TEXT,                         -- JSON : réglages fins de la verbosité (voir services/verbosity.js)
+  budget_daily    REAL,                         -- plafond de dépense IA par jour (UTC), en dollars ; NULL = aucun
+  budget_monthly  REAL,                         -- plafond par mois civil (UTC), en dollars ; NULL = aucun
+  budget_notice   TEXT,                         -- dernière alerte de budget envoyée (évite de la répéter)
   follower_count  INTEGER NOT NULL DEFAULT 0,
   last_seen_at    TEXT,
   active_at       TEXT,

@@ -54,7 +54,7 @@ export async function render(view, query = '', topicParam = null) {
       sub: filter.topic ? 'les posts qui en parlent' : feed ? 'les articles de cette source partagés dans ta bulle' : '',
       right: `<a class="icon-btn" href="#/recherche" aria-label="Rechercher" title="Rechercher (/)">${icon.search}</a>`,
     })}
-    ${aiBanner()}
+    <div data-banners>${aiBanner()}</div>
     ${cats.length > 1 && !filter.topic && !feed ? `<nav class="tabs fil-tabs" role="tablist" aria-label="Filtrer le fil par catégorie">${tab('#/', 'Tout', !filtered)}${cats.map((c) => tab(`#/fil?c=${encodeURIComponent(c)}`, c, filter.category === c)).join('')}</nav>` : ''}
     ${filtered ? '' : composer()}
     ${

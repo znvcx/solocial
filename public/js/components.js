@@ -144,7 +144,35 @@ export function stageHead(title, { sub = '', back = false, right = '', brand = f
   </header>`;
 }
 
+const hourFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const monthFmt = new Intl.DateTimeFormat('fr-FR', { month: 'long' });
+
+/** « jusqu’à 01:00 » ou « jusqu’au 1er janvier à 01:00 » : la remise à zéro d'un plafond, à l'heure locale. */
+export function untilText(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'jusqu’à la remise à zéro';
+  if (d - Date.now() < 20 * 3600_000) return `jusqu’à ${hourFmt.format(d)}`;
+  const day = d.getDate() === 1 ? '1er' : String(d.getDate());
+  return `jusqu’au ${day} ${monthFmt.format(d)} à ${hourFmt.format(d)}`;
+}
+
+/** Plafond de dépense atteint : la bulle se tait jusqu'à la remise à zéro. */
+export function budgetBanner() {
+  const b = state.me?.budget;
+  if (!b?.blocked) return '';
+  const until = untilText(b.resetsAt);
+  if (!state.me.bubble?.isOwner) {
+    return `<div class="banner" role="status" data-budget-banner>${icon.alert}<p>La bulle se tait ${until} : ${esc(state.me.bubble.host.name)} a atteint le budget IA qu’il ou elle s’était fixé.</p></div>`;
+  }
+  const what = b.blocked === 'daily' ? 'du jour' : 'du mois';
+  return `<div class="banner" role="status" data-budget-banner>${icon.alert}<p>Budget IA ${what} atteint : ta bulle se tait ${until}. Les likes continuent, les articles attendent. <a href="#/reglages">Changer le plafond</a></p></div>`;
+}
+
 export function aiBanner() {
+  return budgetBanner() + engineBanner();
+}
+
+function engineBanner() {
   const keys = state.me?.keys || [];
   const bad = keys.filter((k) => k.status === 'error');
   if (!bad.length) return '';

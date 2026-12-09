@@ -142,6 +142,33 @@ test('parcours démo : casting, post, réactions, aucune clé interne exposée',
   assert.deepEqual(internalIds(responses), []);
 });
 
+test('budget IA et réglages fins : validation, état dans /auth/me, estimations recalculées', async () => {
+  const call = client();
+  await signUp(call);
+  assert.equal((await call('PUT', '/settings/ai/budget', { daily: '-3' })).status, 400);
+  const set = await call('PUT', '/settings/ai/budget', { daily: '0', monthly: '12,5' });
+  assert.equal(set.status, 200);
+  assert.equal(set.data.daily, 0);
+  assert.equal(set.data.monthly, 12.5);
+  assert.equal(set.data.blocked, 'daily'); // un plafond à 0 coupe tout
+  assert.equal((await call('GET', '/auth/me')).data.budget.blocked, 'daily');
+  const cleared = await call('PUT', '/settings/ai/budget', { daily: '', monthly: null });
+  assert.equal(cleared.data.blocked, null);
+  assert.equal(cleared.data.daily, null);
+
+  assert.equal((await call('PUT', '/settings/activity', { verbosity: { posts: 7 } })).status, 400);
+  assert.equal((await call('PUT', '/settings/activity', { level: 9 })).status, 400);
+  const before = (await call('GET', '/settings/activity')).data;
+  assert.equal(before.prefs.posts, 2);
+  const quiet = await call('PUT', '/settings/activity', { level: 3, verbosity: { posts: 0, comments: 0, replies: 0 } });
+  assert.equal(quiet.status, 200);
+  assert.equal(quiet.data.level, 3);
+  assert.equal(quiet.data.prefs.posts, 0);
+  assert.equal(quiet.data.prefs.length, 1); // les autres réglages ne bougent pas
+  assert.equal(quiet.data.levels.find((l) => l.level === 3).llmCalls, 0);
+  assert.equal((await call('GET', '/auth/me')).data.user.activityLevel, 3);
+});
+
 test('suppression du compte : mot de passe exigé', async () => {
   const call = client();
   const name = await signUp(call);

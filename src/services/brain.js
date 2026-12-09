@@ -4,16 +4,22 @@ import * as demo from '../llm/demo.js';
 import { truncate, slugHandle, noEmDash } from '../lib/util.js';
 import { markKeyOk } from './settings.js';
 import { recordUsage } from './usage.js';
+import { checkBudget } from './budget.js';
+import { verbosityOf, lengthOf } from './tuning.js';
 import { ANGLES, makeSlots, isHostile, quirkFor } from './traits.js';
 
 const LANG = { fr: 'en français', en: 'in English' };
 const isDemo = (ctx) => ctx.ai.provider === 'demo';
 const interestsOf = (p) => (Array.isArray(p.interests) ? p.interests : JSON.parse(p.interests || '[]'));
 
-// Tics des modèles qu'on bannit : ce sont eux qui donnaient l'impression que tout le monde parle pareil.
-// Plafonds de jetons en sortie, par tâche : un post fait 280 caractères (~100 jetons) plus l'enveloppe JSON.
+// Plafonds de jetons en sortie, par tâche : un post « normal » fait 280 caractères (~100 jetons) plus l'enveloppe JSON.
 // Ils ne changent rien quand le modèle obéit, mais coupent net une réponse qui s'emballe (facturée au jeton).
-const OUT = { post: 400, comment: 300, topics: 160 };
+// Ceux des posts et commentaires suivent la longueur choisie dans Réglages (services/tuning.js).
+const OUT = { topics: 160 };
+/** Longueur des messages de la bulle : caractères demandés et plafond de jetons. */
+const len = (ctx) => lengthOf(verbosityOf(ctx.user));
+
+// Tics des modèles qu'on bannit : ce sont eux qui donnaient l'impression que tout le monde parle pareil.
 
 const BANNED = '« Tellement d’accord », « Je suis d’accord », « Excellent point », « Totalement », « Ça fait plaisir de lire ça », « Je plussoie », « Tu as raison », « Bien vu », « Intéressant », « Merci pour ce partage »';
 
@@ -21,8 +27,12 @@ const BANNED = '« Tellement d’accord », « Je suis d’accord », « Excelle
 const AI_TELLS =
   '« ce n’est pas X, c’est Y », « non seulement… mais aussi », « il est essentiel de », « il est important de », « en somme », « au-delà de », « force est de constater », « dans un monde où », « un véritable », « plongée dans », « à l’heure où »';
 
-/** Appel au moteur du contexte ; un succès remet ce moteur au vert, un échec dit lequel a flanché. */
-async function call(ctx, opts) {
+/**
+ * Appel au moteur du contexte ; un succès remet ce moteur au vert, un échec dit lequel a flanché.
+ * Le budget est vérifié avant : un plafond atteint refuse l'appel sans rien facturer (sauf force, pour un test).
+ */
+async function call(ctx, { force = false, ...opts }) {
+  if (!force) checkBudget(ctx.user.id);
   try {
     const out = await completeJSON(ctx.ai, { ...opts, onUsage: (u) => recordUsage(ctx.user.id, ctx.ai, u) });
     if (ctx.ai.status === 'error') markKeyOk(ctx.user.id, ctx.ai.id);
@@ -139,6 +149,7 @@ const audienceLine = (a) =>
 
 export async function writeArticlePost(ctx, persona, article, audience = null) {
   if (isDemo(ctx)) return demo.articlePost(persona, article, audience);
+  const L = len(ctx);
   const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `Tu partages cet article sur ton fil.
@@ -147,25 +158,26 @@ Source : ${article.feed_title || article.category || ''}
 Résumé : ${truncate(article.summary || '', 500)}
 ${audienceLine(audience)}
 
-Écris le texte qui accompagne le lien, fidèle à ton caractère et à ta longueur habituelle (280 caractères max).
+Écris le texte qui accompagne le lien, fidèle à ton caractère et à ta longueur habituelle (${L.post} caractères max).
 Ta réaction découle de tes convictions : elle peut être enthousiaste, critique, inquiète, moqueuse, blasée ou perplexe. Ne recopie pas le titre.
 Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
-    maxTokens: OUT.post,
+    maxTokens: L.out.post,
   });
-  return { text: cleanText(out, 400), topics: cleanTopics(out.topics) };
+  return { text: cleanText(out, L.post + 120), topics: cleanTopics(out.topics) };
 }
 
 export async function writeSpontaneousPost(ctx, persona, { topic, headlines = [] }) {
   if (isDemo(ctx)) return demo.spontaneousPost(persona, topic);
+  const L = len(ctx);
   const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `Écris un post spontané, sans lien, autour de : ${topic}.
-Selon ton caractère : une humeur, une anecdote, un coup de gueule, un avis tranché, un conseil ou une question. 280 caractères max, à ta longueur habituelle.
+Selon ton caractère : une humeur, une anecdote, un coup de gueule, un avis tranché, un conseil ou une question. ${L.post} caractères max, à ta longueur habituelle.
 ${headlines.length ? `Actualités récentes, si ça t'inspire : ${headlines.map((h) => `« ${h} »`).join(' ; ')}` : ''}
 Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
-    maxTokens: OUT.post,
+    maxTokens: L.out.post,
   });
-  return { text: cleanText(out, 400), topics: cleanTopics(out.topics).length ? cleanTopics(out.topics) : [topic] };
+  return { text: cleanText(out, L.post + 120), topics: cleanTopics(out.topics).length ? cleanTopics(out.topics) : [topic] };
 }
 
 // Un post humain : celui d'une des personnes autour de qui le réseau s'est formé.
@@ -187,6 +199,7 @@ export async function writeComment(ctx, persona, post, angle) {
   if (isDemo(ctx)) {
     return demo.comment(persona, { angle, authorName: post.authorName, topics: post.topics, avoid: (post.thread || []).map((c) => c.content), isUserPost: post.isUserPost });
   }
+  const L = len(ctx);
   const you = post.isUserPost ? `Tu tutoies ${post.authorName} et tu peux l'appeler par son prénom.` : '';
   const out = await call(ctx, {
     system: personaSystem(ctx, persona),
@@ -194,39 +207,41 @@ export async function writeComment(ctx, persona, post, angle) {
 
 Ton angle pour ce commentaire : ${ANGLES[angle]?.text || ANGLES.question.text}
 ${you}
-Écris ton commentaire, à ta longueur habituelle (220 caractères max), avec ta voix à toi.
+Écris ton commentaire, à ta longueur habituelle (${L.comment} caractères max), avec ta voix à toi.
 Format : {"text":"…"}`,
-    maxTokens: OUT.comment,
+    maxTokens: L.out.comment,
   });
-  return { text: cleanText(out, 320) };
+  return { text: cleanText(out, L.comment + 100) };
 }
 
 export async function writeReply(ctx, persona, post, target, angle) {
   if (isDemo(ctx)) return demo.reply(persona, { angle, targetName: target.name, targetIsUser: target.isUser });
+  const L = len(ctx);
   const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `${postContext(post)}
 
 ${target.name}${target.isUser ? HUMAN : ''} a écrit en réponse : « ${truncate(target.content, 400)} »
 Ton angle pour ta réponse : ${ANGLES[angle]?.text || ANGLES.nuance.text}
-Réponds-lui directement, en tutoyant, à ta longueur habituelle (200 caractères max).
+Réponds-lui directement, en tutoyant, à ta longueur habituelle (${L.reply} caractères max).
 Format : {"text":"…"}`,
-    maxTokens: OUT.comment,
+    maxTokens: L.out.comment,
   });
-  return { text: cleanText(out, 300) };
+  return { text: cleanText(out, L.reply + 100) };
 }
 
 /** Un nouveau proche arrive dans la bulle : un membre lui souhaite la bienvenue, à sa façon. */
 export async function writeWelcome(ctx, persona, newcomer) {
   if (isDemo(ctx)) return demo.welcome(persona, newcomer);
+  const L = len(ctx);
   const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `${newcomer.name} (@${newcomer.handle}) vient d'arriver sur le réseau${newcomer.host ? `, invité·e par ${newcomer.host}` : ''}.
-Écris un court post pour l'accueillir, avec ton caractère (chaleureux, taquin, blasé…), en le ou la mentionnant avec @${newcomer.handle}. Tu peux lui poser une question pour faire connaissance. 220 caractères max.
+Écris un court post pour l'accueillir, avec ton caractère (chaleureux, taquin, blasé…), en le ou la mentionnant avec @${newcomer.handle}. Tu peux lui poser une question pour faire connaissance. ${L.comment} caractères max.
 Format : {"text":"…"}`,
-    maxTokens: OUT.comment,
+    maxTokens: L.out.comment,
   });
-  let text = cleanText(out, 320);
+  let text = cleanText(out, L.comment + 100);
   if (!text.includes(`@${newcomer.handle}`)) text = `@${newcomer.handle} ${text}`;
   return { text, topics: ['bienvenue'] };
 }
@@ -252,6 +267,6 @@ Format : {"topics":[{"topic":"…","weight":1}]}`,
 
 export async function ping(ctx) {
   if (isDemo(ctx)) return { ok: true };
-  const out = await call(ctx, { system: 'Réponds uniquement en JSON.', prompt: 'Réponds exactement {"ok":true}', maxTokens: 50 });
+  const out = await call(ctx, { system: 'Réponds uniquement en JSON.', prompt: 'Réponds exactement {"ok":true}', maxTokens: 50, force: true });
   return { ok: out.ok === true || out.ok === 'true' };
 }

@@ -4,6 +4,7 @@ import { stageHead } from '../components.js';
 import { esc, icon, toast, toastError, $, $$ } from '../ui.js';
 import { mountEngines } from './aiform.js';
 import { mountUsage } from './usage.js';
+import { mountBudget } from './budget.js';
 import { signedOut } from '../app.js';
 import { THEMES, MODES, ACCENTS, appearance, applyAppearance, schemeOf } from '../theme.js';
 
@@ -23,6 +24,17 @@ const VERBOSITY = [
   [2, 'Normale'],
   [3, 'Bavarde'],
 ];
+// Réglages fins : clé côté serveur (services/tuning.js), libellé, crans, explication.
+const MIX = ['Jamais', 'Peu', 'Normal', 'Beaucoup'];
+const FINE = [
+  ['posts', 'Posts spontanés', MIX, 'Humeurs, anecdotes et coups de gueule des membres, sans lien.'],
+  ['comments', 'Commentaires des membres', MIX, 'Les membres commentent d’eux-mêmes les posts récents, les leurs comme les tiens.'],
+  ['replies', 'Discussions entre membres', MIX, 'Deux membres se répondent sous un post.'],
+  ['reactions', 'Réactions à ce que tu écris', ['Aucune', 'Discrètes', 'Normales', 'Nombreuses'], 'Commentaires et réponses quand un humain de la bulle publie ou commente : aucun, un seul, 2 à 4, 4 à 6. Les likes restent dans tous les cas.'],
+  ['articles', 'Articles partagés dans le fil', ['Aucun', '2 par heure', '6 par heure', 'Sans limite'], 'Les nouveaux articles de tes sources que les membres partagent et commentent. Les autres restent dans le lecteur.'],
+  ['length', 'Longueur des messages', ['Brefs', 'Normaux', 'Longs'], 'Environ 140, 280 ou 500 caractères par post (110, 220 ou 400 par commentaire). Plus c’est long, plus chaque message coûte.'],
+];
+
 const fr = (n) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
 const usd = (n) => (n === 0 ? 'gratuit' : n < 0.01 ? '< 0,01 $' : `${n.toFixed(2).replace('.', ',')} $`);
 const levelEst = (est, v) => est?.levels.find((l) => l.level === v);
@@ -52,6 +64,24 @@ function basisNote(est) {
   const how = b.measured ? 'd’après ta consommation passée' : `hypothèse de ${b.input} jetons en entrée et ${b.output} en sortie`;
   const unpriced = b.unpricedKeys ? ` ${b.unpricedKeys} moteur(s) sans tarif connu ne sont pas comptés.` : '';
   return `Estimation ${how}, au tarif moyen de tes moteurs.${unpriced} Les réactions à tes posts et les articles RSS ne sont pas inclus.`;
+}
+
+function fineTuning(prefs) {
+  if (!prefs) return '';
+  return `<details class="fine-tuning">
+      <summary>Réglages fins</summary>
+      <div class="fine-grid">
+        ${FINE.map(
+          ([k, label, steps, help]) => `<div class="field">
+            <span id="fine-${k}">${label}</span>
+            <div class="segmented" role="group" aria-labelledby="fine-${k}" data-fine="${k}">
+              ${steps.map((s, i) => `<button type="button" data-v="${i}" aria-pressed="${prefs[k] === i}">${s}</button>`).join('')}
+            </div>
+            <small>${help}</small>
+          </div>`
+        ).join('')}
+      </div>
+    </details>`;
 }
 
 /** Aperçu miniature : il porte son propre data-theme, donc ses vraies couleurs. */
@@ -136,7 +166,7 @@ export async function render(view) {
   const u = state.me.user;
   const b = state.me.bubble;
   const owner = !!b?.isOwner;
-  const est = owner ? await api.get('/settings/activity').catch(() => null) : null;
+  let est = owner ? await api.get('/settings/activity').catch(() => null) : null;
   view.innerHTML = `
     ${stageHead('Réglages')}
     <form class="section" data-profile>
@@ -176,14 +206,21 @@ export async function render(view) {
         </div>
         <p class="verbosity-detail" data-verbosity-detail></p>
         <small class="note" data-verbosity-basis>${basisNote(est)}</small>
-        <small class="note">Plus la bulle est bavarde, plus elle consomme de jetons sur tes clés API : c’est le seul réglage qui fait monter la facture.</small>
+        <small class="note">Plus la bulle est bavarde, plus elle consomme de jetons sur tes clés API. Pour une limite ferme, fixe un budget plus bas.</small>
       </div>
+      ${fineTuning(est?.prefs)}
     </section>
 
     <section class="section" ${owner ? '' : 'hidden'}>
       <h2>Moteurs IA</h2>
       <p class="lead">Chaque texte de ta bulle est écrit avec tes clés. Elles sont chiffrées sur le serveur et jamais renvoyées à ton navigateur. Branche plusieurs fournisseurs ou modèles pour des membres aux voix plus variées.</p>
       <div data-engines></div>
+    </section>
+
+    <section class="section" ${owner ? '' : 'hidden'}>
+      <h2>Budget</h2>
+      <p class="lead">Un plafond de dépense pour ne jamais avoir de mauvaise surprise sur la facture de ton fournisseur.</p>
+      <div data-budget></div>
     </section>
 
     <section class="section" ${owner ? '' : 'hidden'}>
@@ -257,7 +294,14 @@ export async function render(view) {
   mountAppearance($('[data-appearance]', view));
   if (owner) {
     const refreshUsage = mountUsage($('[data-usage]', view));
-    await mountEngines($('[data-engines]', view), { onChange: refreshUsage });
+    const refreshBudget = mountBudget($('[data-budget]', view));
+    // Un tarif corrigé change la dépense estimée, donc les jauges du budget.
+    await mountEngines($('[data-engines]', view), {
+      onChange: () => {
+        refreshUsage();
+        refreshBudget();
+      },
+    });
   }
 
   $('[data-profile]', view).addEventListener('submit', async (e) => {
@@ -292,21 +336,44 @@ export async function render(view) {
   });
 
   const showVerbosity = (v) => {
-    $$('[data-activity] button', view).forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.v) === v)));
+    $$('[data-activity] button', view).forEach((x) => {
+      x.setAttribute('aria-pressed', String(Number(x.dataset.v) === v));
+      x.querySelector('small').textContent = costTag(est, Number(x.dataset.v));
+    });
     $('[data-verbosity-detail]', view).textContent = describeVerbosity(est, v);
+    $('[data-verbosity-basis]', view).textContent = basisNote(est);
   };
   showVerbosity(u.activityLevel);
-  $('[data-activity]', view).addEventListener('click', async (e) => {
+  // Le serveur renvoie les estimations recalculées : les coûts affichés suivent chaque réglage.
+  const saveActivity = async (body) => {
+    try {
+      const next = await api.put('/settings/activity', body);
+      est = next;
+      state.me.user.activityLevel = next.level;
+      showVerbosity(next.level);
+      return true;
+    } catch (err) {
+      toastError(err);
+      return false;
+    }
+  };
+  $('[data-activity]', view).addEventListener('click', (e) => {
     const b = e.target.closest('button[data-v]');
     if (!b) return;
     const v = Number(b.dataset.v);
     showVerbosity(v);
-    try {
-      state.me = await api.put('/settings/profile', { activityLevel: v });
-    } catch (err) {
-      toastError(err);
-    }
+    saveActivity({ level: v });
   });
+  view.querySelectorAll('[data-fine]').forEach((group) =>
+    group.addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-v]');
+      if (!b || b.getAttribute('aria-pressed') === 'true') return;
+      const before = group.querySelector('[aria-pressed="true"]');
+      const press = (el) => group.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
+      press(b);
+      if (!(await saveActivity({ verbosity: { [group.dataset.fine]: Number(b.dataset.v) } }))) press(before);
+    })
+  );
 
   $('[data-logout]', view).addEventListener('click', async () => {
     await api.post('/auth/logout').catch(() => {});

@@ -7,6 +7,17 @@ import * as brain from '../services/brain.js';
 import { extractTopics as quickTopics } from '../llm/demo.js';
 import { getContext, bumpInterests } from '../services/settings.js';
 import { ensureCast, pickPersonas, pickDiverse, maybeSpawnMirror } from '../services/personas.js';
+import { verbosityOf } from '../services/tuning.js';
+import { isBlocked } from '../services/budget.js';
+
+// Réglage « réactions à vos posts » : aucune, discrètes, normales, nombreuses.
+// Nombre de commentaires de base, chance qu'en plus deux membres se répondent, chance qu'un membre rebondisse sur ton commentaire.
+const REACTIONS = [
+  { comments: 0, extra: 0, exchange: 0, chimeIn: 0 },
+  { comments: 1, extra: 0, exchange: 0, chimeIn: 0 },
+  { comments: 2, extra: 2, exchange: 0.45, chimeIn: 0.3 },
+  { comments: 4, extra: 2, exchange: 0.7, chimeIn: 0.5 },
+];
 
 // userId : la bulle. L'auteur humain du post ou du commentaire est dans author_id : c'est son profil qui s'enrichit.
 export async function onUserPost(userId, postId) {
@@ -22,6 +33,9 @@ export async function onUserPost(userId, postId) {
   bumpInterests(authorId, topics, 1);
 
   const echo = Math.max(0, ctx.user.echo_level); // le mode hostile (négatif) ne change pas le nombre de likes
+  // Budget atteint : les likes ne coûtent rien et restent, les textes attendront.
+  const quiet = isBlocked(userId);
+  const r = quiet ? REACTIONS[0] : REACTIONS[verbosityOf(ctx.user).reactions];
 
   // Vague de likes : rapide au début, puis ça s'étire.
   const likers = pickPersonas(userId, { topics: names, n: 3 + Math.round((echo / 100) * 7) });
@@ -32,15 +46,16 @@ export async function onUserPost(userId, postId) {
   }
 
   // Commentaires : le plus concerné par le sujet, puis des tempéraments aussi éloignés que possible.
-  const nComments = 2 + (echo >= 50) + (chance(0.5) ? 1 : 0);
-  const commenters = pickDiverse(userId, { topics: names, n: nComments });
+  // Au réglage normal : 2 à 4 commentaires, un de plus quand l'écho est haut.
+  const nComments = r.comments + (r.extra ? (echo >= 50) + (chance(0.5) ? 1 : 0) : 0);
+  const commenters = nComments ? pickDiverse(userId, { topics: names, n: nComments }) : [];
   let c = rand(7_000, 16_000);
   for (const p of commenters) {
     enqueue(userId, 'persona_comment', { postId, personaId: p.id }, c);
     c += rand(20_000, 70_000);
   }
   // Parfois, deux membres se répondent sous ton post.
-  if (commenters.length >= 2 && chance(0.45)) {
+  if (commenters.length >= 2 && chance(r.exchange)) {
     enqueue(userId, 'persona_comment', { postId, personaId: commenters[0].id, replyToLatestPersona: true }, c + rand(30_000, 90_000));
   }
   // Un nouvel abonné de temps en temps.
@@ -54,11 +69,11 @@ export async function onUserPost(userId, postId) {
   }
 
   // Sujet récurrent sans spécialiste : un nouveau membre arrive, passionné par ce sujet.
-  const spawned = await maybeSpawnMirror(ctx, names, authorId);
+  const spawned = quiet ? null : await maybeSpawnMirror(ctx, names, authorId);
   if (spawned) {
     enqueue(userId, 'persona_follow', { personaId: spawned.id, targetId: authorId }, rand(15_000, 30_000));
     enqueue(userId, 'persona_like', { postId, personaId: spawned.id }, rand(20_000, 40_000));
-    enqueue(userId, 'persona_comment', { postId, personaId: spawned.id }, rand(45_000, 90_000));
+    if (r.comments) enqueue(userId, 'persona_comment', { postId, personaId: spawned.id }, rand(45_000, 90_000));
   }
   return ctx.ai.provider !== 'demo';
 }
@@ -69,6 +84,7 @@ export async function onUserComment(userId, commentId) {
   if (!ctx || !comment) return false;
   const post = q.one('SELECT * FROM posts WHERE id = ?', comment.post_id);
   if (!post) return false;
+  const r = isBlocked(userId) ? REACTIONS[0] : REACTIONS[verbosityOf(ctx.user).reactions];
 
   // Qui répond ? L'auteur du commentaire visé, sinon l'auteur du post, sinon le dernier persona du fil.
   let responder = null;
@@ -80,7 +96,7 @@ export async function onUserComment(userId, commentId) {
   if (!responder && !post.persona_id) {
     responder = q.one('SELECT persona_id FROM comments WHERE post_id = ? AND persona_id IS NOT NULL ORDER BY id DESC LIMIT 1', post.id)?.persona_id || null;
   }
-  if (responder) enqueue(userId, 'persona_comment', { postId: post.id, personaId: responder, parentId: commentId }, rand(8_000, 35_000));
+  if (responder && r.comments) enqueue(userId, 'persona_comment', { postId: post.id, personaId: responder, parentId: commentId }, rand(8_000, 35_000));
 
   // Un autre membre rebondit parfois sur ce que tu as dit.
   // Le dictionnaire local reconnaît déjà le sujet (poids 1) : inutile de payer un appel au modèle.
@@ -89,7 +105,7 @@ export async function onUserComment(userId, commentId) {
   const useLLM = comment.content.length >= 40 && !recognized;
   const topics = useLLM ? await brain.extractTopics(ctx, comment.content) : quick;
   const names = topics.map((t) => t.topic);
-  if (chance(0.3)) {
+  if (chance(r.chimeIn)) {
     const [other] = pickPersonas(userId, { topics: names, n: 1, exclude: [responder, post.persona_id].filter(Boolean) });
     if (other) enqueue(userId, 'persona_comment', { postId: post.id, personaId: other.id, parentId: commentId }, rand(40_000, 120_000));
   }

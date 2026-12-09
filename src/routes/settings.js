@@ -6,11 +6,14 @@ import { HttpError, jsonParse } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
 import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
 import { assertPublicUrl } from '../lib/net.js';
-import { enqueue, pendingCount } from '../engine/jobs.js';
+import { enqueue, pendingCount, BUDGET_WAIT } from '../engine/jobs.js';
 import * as brain from '../services/brain.js';
 import { mePayload } from './auth.js';
 import { usageSummary } from '../services/usage.js';
 import { activityEstimates } from '../services/verbosity.js';
+import { budgetState, sharedBudget, readCap } from '../services/budget.js';
+import { verbosityOf, mergeVerbosity } from '../services/tuning.js';
+import { emitBubble } from '../lib/bubble.js';
 import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
 import { idOf, uuidOf } from '../lib/ids.js';
 import { rerollEchoes } from '../services/personas.js';
@@ -119,8 +122,35 @@ function readPrice(body) {
 
 router.get('/ai/usage', (req, res) => res.json(usageSummary(req.user.id)));
 
-/** Verbosité : volumes et coût estimé par heure de présence, pour chaque niveau. */
+/** Verbosité : volumes et coût estimé par heure de présence, pour chaque niveau, et réglages fins. */
 router.get('/activity', (req, res) => res.json(activityEstimates(req.user.id)));
+
+router.put('/activity', (req, res) => {
+  const u = req.user;
+  const level = req.body.level !== undefined ? Number(req.body.level) : u.activity_level;
+  if (![0, 1, 2, 3].includes(level)) throw new HttpError(400, "Niveau d'activité inconnu.");
+  const prefs = req.body.verbosity !== undefined ? mergeVerbosity(verbosityOf(u), req.body.verbosity) : verbosityOf(u);
+  if (!prefs) throw new HttpError(400, 'Réglage de verbosité inconnu.');
+  q.run('UPDATE users SET activity_level = ?, verbosity = ? WHERE id = ?', level, JSON.stringify(prefs), u.id);
+  res.json({ ...activityEstimates(u.id), level });
+});
+
+/** Plafonds de dépense : par jour et par mois civil (UTC), en dollars ; vide = pas de plafond. */
+router.get('/ai/budget', (req, res) => res.json(budgetState(req.user.id)));
+
+router.put('/ai/budget', (req, res) => {
+  const daily = readCap(req.body.daily);
+  const monthly = readCap(req.body.monthly);
+  if (daily === undefined || monthly === undefined) throw new HttpError(400, 'Un plafond est un montant en dollars, entre 0 et 100 000, ou vide.');
+  const userId = req.user.id;
+  // Nouveaux plafonds : les alertes repartent de zéro.
+  q.run('UPDATE users SET budget_daily = ?, budget_monthly = ?, budget_notice = NULL WHERE id = ?', daily, monthly, userId);
+  const state = budgetState(userId);
+  // Plus de plafond atteint : les articles et le casting mis en attente repartent tout de suite.
+  if (!state.blocked) q.run("UPDATE jobs SET run_at = ?, last_error = NULL WHERE user_id = ? AND status = 'queued' AND last_error = ?", now(), userId, BUDGET_WAIT);
+  emitBubble(userId, 'ai:budget', sharedBudget(state));
+  res.json(state);
+});
 
 const ownKey = (userId, id) => {
   const k = q.one('SELECT * FROM ai_keys WHERE id = ? AND user_id = ?', idOf('ai_keys', id), userId);
@@ -247,7 +277,19 @@ router.get('/export', (req, res) => {
     format: 'solocial-export',
     version: 1,
     exportedAt: new Date().toISOString(),
-    profile: { handle: u.username, name: u.display_name, email: u.email, bio: u.bio, language: u.language, echoLevel: u.echo_level, activityLevel: u.activity_level, followers: u.follower_count, createdAt: u.created_at },
+    profile: {
+      handle: u.username,
+      name: u.display_name,
+      email: u.email,
+      bio: u.bio,
+      language: u.language,
+      echoLevel: u.echo_level,
+      activityLevel: u.activity_level,
+      verbosity: verbosityOf(u),
+      budget: { daily: u.budget_daily, monthly: u.budget_monthly },
+      followers: u.follower_count,
+      createdAt: u.created_at,
+    },
     interests: q.all('SELECT topic, weight, mentions FROM interests WHERE user_id = ? ORDER BY weight DESC', userId),
     feeds: feeds.map((f) => ({ url: f.url, title: f.title, siteUrl: f.site_url, category: f.category, active: !!f.active, createdAt: f.created_at })),
     filters: q.all('SELECT term, mode, feed_id FROM filters WHERE user_id = ?', userId).map((r) => ({ term: r.term, mode: r.mode, feed: r.feed_id ? feedUrl.get(r.feed_id) : null })),

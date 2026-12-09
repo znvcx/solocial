@@ -1,0 +1,129 @@
+// Plafonds de dépense IA et réglages fins de la verbosité, sans serveur : directement sur une base temporaire.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-budget-'));
+process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
+const { q, db } = await import('../src/db/index.js');
+const { budgetState, checkBudget, isBlocked, readCap, sharedBudget } = await import('../src/services/budget.js');
+const { verbosityOf, mergeVerbosity, lifeShares, ambientCommentChance, DEFAULTS, SHARE } = await import('../src/services/tuning.js');
+const { actionsPerHour } = await import('../src/services/verbosity.js');
+
+after(() => {
+  db.close();
+  fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+const today = new Date().toISOString().slice(0, 10);
+let n = 0;
+/** Un hôte avec un moteur à 1 $ / 10 $ le million de jetons. */
+function host() {
+  n++;
+  const id = q.run("INSERT INTO users (email, username, display_name, password_hash, avatar_seed) VALUES (?, ?, 'Test', 'x', 'seed')", `b${n}@example.com`, `budget${n}`).lastInsertRowid;
+  const keyId = q.run("INSERT INTO ai_keys (user_id, provider, model, price_in, price_out) VALUES (?, 'openai', 'gpt-test', 1, 10)", id).lastInsertRowid;
+  return { id, keyId };
+}
+/** Consommation d'un jour : 1 M de jetons lus + 1 M écrits = 11 $. */
+const spend = (u, day = today, millions = 1) =>
+  q.run(
+    `INSERT INTO ai_usage (user_id, key_id, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, 'openai', 'gpt-test', ?, 1, ?, ?)
+     ON CONFLICT (user_id, key_id, model, day) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens`,
+    u.id,
+    u.keyId,
+    day,
+    millions * 1e6,
+    millions * 1e6
+  );
+
+test('readCap : vide = pas de plafond, virgule acceptée, hors bornes refusé', () => {
+  assert.equal(readCap(''), null);
+  assert.equal(readCap(null), null);
+  assert.equal(readCap('2,5'), 2.5);
+  assert.equal(readCap('0'), 0);
+  assert.equal(readCap('-1'), undefined);
+  assert.equal(readCap('abc'), undefined);
+  assert.equal(readCap('1e9'), undefined);
+});
+
+test('sans plafond, rien ne bloque', () => {
+  const u = host();
+  spend(u, today, 100);
+  assert.equal(isBlocked(u.id), false);
+  assert.doesNotThrow(() => checkBudget(u.id));
+  assert.equal(budgetState(u.id).blocked, null);
+});
+
+test('plafond du jour : alerte à 80 %, refus au plafond, sans compter les jours précédents', () => {
+  const u = host();
+  spend(u, '2000-01-01', 50); // vieux : hors du jour et du mois
+  q.run('UPDATE users SET budget_daily = 13 WHERE id = ?', u.id);
+  spend(u); // 11 $ sur 13 $
+  let s = budgetState(u.id);
+  assert.equal(Math.round(s.today), 11);
+  assert.equal(s.warn, 'daily');
+  assert.equal(s.blocked, null);
+  checkBudget(u.id);
+  assert.match(q.one('SELECT budget_notice FROM users WHERE id = ?', u.id).budget_notice, /^warn:daily:/);
+
+  spend(u, today, 0.5); // 16,5 $
+  s = budgetState(u.id);
+  assert.equal(s.blocked, 'daily');
+  assert.ok(Date.parse(s.resetsAt) > Date.now());
+  assert.equal(isBlocked(u.id), true);
+  assert.throws(
+    () => checkBudget(u.id),
+    (err) => err.budget === true && !err.fatal && !!err.resetsAt
+  );
+  assert.match(q.one('SELECT budget_notice FROM users WHERE id = ?', u.id).budget_notice, /^block:daily:/);
+  // Un proche ne voit que l'arrêt, pas les montants.
+  assert.deepEqual(Object.keys(sharedBudget(s)).sort(), ['blocked', 'resetsAt']);
+});
+
+test('plafond du mois : prioritaire, et un plafond à 0 coupe tout', () => {
+  const u = host();
+  q.run('UPDATE users SET budget_daily = 100, budget_monthly = 5 WHERE id = ?', u.id);
+  spend(u);
+  assert.equal(budgetState(u.id).blocked, 'monthly');
+  const v = host();
+  q.run('UPDATE users SET budget_daily = 0 WHERE id = ?', v.id);
+  assert.equal(budgetState(v.id).blocked, 'daily');
+});
+
+test('un moteur sans tarif connu est signalé, pas compté', () => {
+  const u = host();
+  const k = q.run("INSERT INTO ai_keys (user_id, provider, model) VALUES (?, 'openai_compatible', 'mystere')", u.id).lastInsertRowid;
+  q.run("INSERT INTO ai_usage (user_id, key_id, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, 'openai_compatible', 'mystere', ?, 3, 1000, 1000)", u.id, k, today);
+  q.run('UPDATE users SET budget_daily = 1 WHERE id = ?', u.id);
+  const s = budgetState(u.id);
+  assert.equal(s.unpriced, 3);
+  assert.equal(s.today, 0);
+});
+
+test('verbosityOf : valeurs par défaut, valeurs invalides ignorées', () => {
+  assert.deepEqual(verbosityOf({ verbosity: null }), { ...DEFAULTS });
+  assert.deepEqual(verbosityOf({ verbosity: '{"posts":0,"length":9,"bidon":1}' }), { ...DEFAULTS, posts: 0 });
+  assert.equal(mergeVerbosity(DEFAULTS, { posts: 4 }), null);
+  assert.equal(mergeVerbosity(DEFAULTS, { inconnu: 1 }), null);
+  assert.deepEqual(mergeVerbosity(DEFAULTS, { replies: 0, length: 2 }), { ...DEFAULTS, replies: 0, length: 2 });
+});
+
+test('lifeShares : « Normal » reprend les parts historiques, « Jamais » coupe, « Beaucoup » reste une probabilité', () => {
+  assert.deepEqual(lifeShares(DEFAULTS), SHARE);
+  const none = lifeShares({ ...DEFAULTS, posts: 0, comments: 0, replies: 0 });
+  assert.equal(none.post + none.comment + none.reply, 0);
+  assert.equal(none.likes, SHARE.likes);
+  const lots = lifeShares({ ...DEFAULTS, posts: 3, comments: 3, replies: 3 });
+  assert.ok(Math.abs(lots.post + lots.comment + lots.reply + lots.likes - 1) < 1e-9);
+  assert.ok(lots.post > SHARE.post);
+  assert.equal(ambientCommentChance({ ...DEFAULTS, comments: 0 }), 0);
+});
+
+test('actionsPerHour : sans posts ni commentaires spontanés, plus aucun appel IA de la vie autonome', () => {
+  const quiet = { ...DEFAULTS, posts: 0, comments: 0, replies: 0 };
+  assert.equal(actionsPerHour(2, quiet).llmCalls, 0);
+  assert.ok(actionsPerHour(2, quiet).likes > 0);
+  assert.ok(actionsPerHour(2).llmCalls > actionsPerHour(2, { ...DEFAULTS, posts: 1 }).llmCalls);
+});

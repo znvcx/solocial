@@ -125,6 +125,11 @@ export function migrate(db) {
   add('users', 'joined_at', 'TEXT');
   add('users', 'present_at', 'TEXT');
   add('users', 'prev_seen_at', 'TEXT');
+  // Plafonds de dépense IA et réglages fins de la verbosité.
+  add('users', 'verbosity', 'TEXT');
+  add('users', 'budget_daily', 'REAL');
+  add('users', 'budget_monthly', 'REAL');
+  add('users', 'budget_notice', 'TEXT');
   add('feeds', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   add('posts', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
   add('comments', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');

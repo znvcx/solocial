@@ -6,6 +6,7 @@ import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { createSession, destroySession, rateLimit, requireAuth } from '../lib/auth.js';
 import { HttpError, jsonParse, slugHandle } from '../lib/util.js';
 import { publicKeys, sharedKeys, topInterests } from '../services/settings.js';
+import { budgetState, sharedBudget } from '../services/budget.js';
 import { unreadCount } from '../services/notifications.js';
 import { unreadTotal } from '../services/articles.js';
 import { bubbleOf, isAdmin, isOwner, roleOf, publicHuman } from '../lib/bubble.js';
@@ -24,6 +25,7 @@ export function mePayload(userId) {
   const host = bubbleId === u.id ? u : q.one('SELECT * FROM users WHERE id = ?', bubbleId);
   // Les clés, leurs adresses et leurs coûts ne regardent que l'hôte ; ses proches ne voient que l'état des moteurs.
   const keys = isOwner(u) ? publicKeys(bubbleId) : sharedKeys(bubbleId);
+  const budget = budgetState(bubbleId);
   const viewer = { id: u.id, bubble: bubbleId };
   const humans = q.all('SELECT * FROM users WHERE bubble_id = ? ORDER BY joined_at, id', bubbleId).map(publicHuman);
   return {
@@ -44,6 +46,8 @@ export function mePayload(userId) {
     // ai : moteur par défaut (null tant qu'aucun n'est configuré) ; keys : tous les moteurs.
     ai: keys.find((k) => k.isDefault) || keys[0] || null,
     keys,
+    // Plafonds de dépense : les montants pour l'hôte, seulement « à l'arrêt jusqu'à… » pour ses proches.
+    budget: isOwner(u) ? budget : sharedBudget(budget),
     // La bulle : son nom, son hôte, ses humains, et la place de la personne (owner, admin, member).
     bubble: {
       name: bubbleName(host),

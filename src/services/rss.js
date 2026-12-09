@@ -9,6 +9,20 @@ import { humanIds } from '../lib/bubble.js';
 import { loadRules, isFiltered } from './filters.js';
 import { htmlToBlocks, blocksLength } from './reader.js';
 import { unreadTotal } from './articles.js';
+import { verbosityOf, ARTICLES_PER_HOUR } from './tuning.js';
+import { isBlocked } from './budget.js';
+
+/**
+ * Combien d'articles la bulle peut encore confier à ses membres cette heure-ci : le réglage « articles partagés »,
+ * moins ceux déjà programmés depuis une heure. Budget atteint : aucun (ils restent lisibles dans le lecteur).
+ */
+function articleAllowance(bubbleId, wanted) {
+  if (isBlocked(bubbleId)) return 0;
+  const cap = ARTICLES_PER_HOUR[verbosityOf(q.one('SELECT verbosity FROM users WHERE id = ?', bubbleId)).articles];
+  if (cap == null) return wanted;
+  const recent = q.one("SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND type = 'article_post' AND created_at >= ?", bubbleId, now(-3600_000)).n;
+  return Math.max(0, Math.min(wanted, cap - recent));
+}
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*';
 
@@ -145,7 +159,8 @@ export async function fetchFeed(feed, { initial = false } = {}) {
 
     // On ne publie que les plus récents ; le reste est archivé sans appel au LLM.
     const maxAge = 3 * 24 * 3600_000;
-    const toPost = fresh.filter((it) => !it.published || Date.now() - it.published.getTime() < maxAge).slice(0, initial ? 3 : config.maxPostsPerFetch);
+    const recentItems = fresh.filter((it) => !it.published || Date.now() - it.published.getTime() < maxAge);
+    const toPost = recentItems.slice(0, articleAllowance(feed.user_id, initial ? 3 : config.maxPostsPerFetch));
     let delay = initial ? rand(3_000, 8_000) : rand(20_000, 90_000);
     for (const it of toPost) {
       q.run("UPDATE articles SET status = 'pending' WHERE id = ?", it.id);

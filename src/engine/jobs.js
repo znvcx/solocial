@@ -9,6 +9,11 @@ const handlers = new Map();
 const MAX_CONCURRENCY = 3;
 let busy = 0;
 
+// Budget atteint : ces jobs-là attendent la remise à zéro (un article à partager, un casting, un accueil) ;
+// les réactions, elles, n'auraient plus de sens à retardement et sont abandonnées.
+const WAITS_FOR_BUDGET = new Set(['article_post', 'bootstrap_cast', 'welcome_human']);
+export const BUDGET_WAIT = 'en attente : budget atteint';
+
 export function register(type, fn) {
   handlers.set(type, fn);
 }
@@ -48,6 +53,20 @@ async function run(job) {
     await handler(job.user_id, JSON.parse(job.payload));
     q.run("UPDATE jobs SET status = 'done' WHERE id = ?", job.id);
   } catch (err) {
+    if (err.budget) {
+      // Rien n'a été facturé : l'essai ne compte pas.
+      const wait = WAITS_FOR_BUDGET.has(job.type) && err.resetsAt;
+      // Étalés sur la demi-heure qui suit la remise à zéro, pour ne pas repartir d'un bloc.
+      const runAt = now(wait ? Date.parse(err.resetsAt) - Date.now() + Math.random() * 30 * 60_000 : 0);
+      q.run(
+        'UPDATE jobs SET status = ?, attempts = attempts - 1, run_at = ?, last_error = ? WHERE id = ?',
+        wait ? 'queued' : 'failed',
+        runAt,
+        wait ? BUDGET_WAIT : 'abandonné : budget atteint',
+        job.id
+      );
+      return;
+    }
     // Réponse inutilisable : un seul nouvel essai, chaque essai étant un appel facturé en entier.
     let retry = !err.fatal && job.attempts < (err.badOutput ? 2 : 3);
     if (err instanceof LLMError && err.keyId && (err.fatal || job.attempts >= 3)) {

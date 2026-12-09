@@ -5,6 +5,7 @@ import { q } from '../db/index.js';
 import { emit } from './events.js';
 import { HttpError } from './util.js';
 import { activeSince } from './auth.js';
+import { avatarUrl } from '../services/avatars.js';
 
 export const bubbleOf = (user) => user.bubble_id || user.id;
 export const isOwner = (user) => bubbleOf(user) === user.id;
@@ -47,6 +48,7 @@ export const publicHuman = (u) => ({
   handle: u.username,
   name: u.display_name,
   avatarSeed: u.avatar_seed,
+  avatar: avatarUrl(u.avatar_file),
   bio: u.bio,
   role: roleOf(u),
   joinedAt: u.joined_at || u.created_at,

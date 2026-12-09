@@ -15,6 +15,7 @@ import { router as streamRoutes } from './routes/stream.js';
 import { router as bubbleRoutes } from './routes/bubble.js';
 import { startScheduler, stopScheduler } from './engine/scheduler.js';
 import { checkKeyEncryption } from './services/settings.js';
+import { AVATAR_DIR, AVATAR_PATH, AVATAR_MAX_BYTES } from './services/avatars.js';
 
 checkKeyEncryption();
 
@@ -44,11 +45,13 @@ const api = express.Router();
 // L'import OPML peut peser lourd ; le reste de l'API reste limité à 64 Ko.
 api.use('/feeds/opml', express.json({ limit: '3mb' }));
 api.use(express.json({ limit: '64kb' }));
+// Photo de profil : l'image arrive brute, sharp la décode et la réencode (services/avatars.js).
+api.use('/settings/avatar', express.raw({ type: 'image/*', limit: AVATAR_MAX_BYTES }));
 // Données privées : ni le navigateur ni un proxy ne doivent les garder en cache.
 // Corps absent ou qui n'est pas un objet (Express 5 laisse req.body à undefined) : les routes reçoivent {}.
 api.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) req.body = {};
+  if (!Buffer.isBuffer(req.body) && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) req.body = {};
   next();
 });
 api.use(loadUser);
@@ -77,6 +80,19 @@ api.use((err, _req, res, _next) => {
 });
 
 app.use('/api', api);
+// Photos de profil : chaque envoi crée un fichier au nom neuf (UUID), le contenu d'une URL ne change donc jamais.
+// Une image absente renvoie 404 au lieu de retomber sur l'application.
+app.use(
+  `/${AVATAR_PATH}`,
+  express.static(AVATAR_DIR, {
+    index: false,
+    dotfiles: 'deny',
+    fallthrough: false,
+    immutable: true,
+    maxAge: '365d',
+    setHeaders: (res) => res.set('Content-Security-Policy', "default-src 'none'; sandbox"),
+  })
+);
 app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => {
   res.set('Cache-Control', 'no-cache');
   next();

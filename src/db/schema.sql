@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash   TEXT NOT NULL,
   bio             TEXT NOT NULL DEFAULT '',
   avatar_seed     TEXT NOT NULL,
+  avatar_file     TEXT,                         -- photo de profil (data/uploads/avatars/<uuid>.webp) ; NULL = avatar génératif
   language        TEXT NOT NULL DEFAULT 'fr',
   echo_level      INTEGER NOT NULL DEFAULT 70,  -- curseur : -5 = hostile, 0 = débat franc, 100 = fan-club ; centre de la distribution des membres
   activity_level  INTEGER NOT NULL DEFAULT 2,   -- 0 pause, 1 calme, 2 normal, 3 effervescent

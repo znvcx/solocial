@@ -18,6 +18,7 @@
     "@mozilla/readability": "^0.6.0",
     "express": "^5.1.0",
     "linkedom": "^0.18.15",
-    "rss-parser": "^3.13.0"
+    "rss-parser": "^3.13.0",
+    "sharp": "^0.35.6"
   }
 }

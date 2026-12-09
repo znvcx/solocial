@@ -49,8 +49,18 @@ export function avatarSvg(seed = '', name = '') {
   return `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" fill="${bg}"/>${deco}<text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-family="Bricolage Grotesque, system-ui, sans-serif" font-weight="700" font-size="${size}" fill="${fg}" letter-spacing="-0.5">${txt}</text></svg>`;
 }
 
+// Photo de profil envoyée par un humain : le serveur ne renvoie que ce motif (nom UUID, WebP).
+const PHOTO_RE = /^uploads\/avatars\/[0-9a-f-]{36}\.webp$/;
+
+/** Contenu d'un avatar : la photo de profil si la personne en a mis une, sinon l'avatar génératif. */
+export function avatarInner(author) {
+  const src = author?.avatar;
+  if (typeof src === 'string' && PHOTO_RE.test(src)) return `<img src="${src}" alt="" loading="lazy" decoding="async">`;
+  return avatarSvg(author?.avatarSeed, author?.name);
+}
+
 /** Avatar HTML. halo = true pour l'utilisateur : l'anneau irisé le distingue de tous les autres. */
 export function avatar(author, size = 44, { halo = false } = {}) {
-  const inner = `<span class="avatar" style="width:${size}px;height:${size}px">${avatarSvg(author?.avatarSeed, author?.name)}</span>`;
+  const inner = `<span class="avatar" style="width:${size}px;height:${size}px">${avatarInner(author)}</span>`;
   return halo ? `<span class="halo">${inner}</span>` : inner;
 }

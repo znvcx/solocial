@@ -6,6 +6,7 @@ import { mountEngines } from './aiform.js';
 import { mountUsage } from './usage.js';
 import { mountBudget } from './budget.js';
 import { signedOut } from '../app.js';
+import { avatar, avatarInner } from '../avatar.js';
 import { THEMES, MODES, ACCENTS, appearance, applyAppearance, schemeOf } from '../theme.js';
 
 // Le curseur fixe le centre : ~80 % des membres sont proches de ce niveau, les autres sont étalés sur le reste.
@@ -162,6 +163,79 @@ function mountAppearance(root) {
   $('[data-accent-custom]', root).addEventListener('input', (e) => update({ accent: e.target.value.toLowerCase() }));
 }
 
+// ---------------------------------------------------------------- photo de profil
+
+const AVATAR_SIDE = 768; // le serveur garde 256 px : on réduit avant l'envoi pour ménager la connexion
+const AVATAR_SEND_MAX = 4 * 1024 * 1024;
+
+/** Réduit l'image dans le navigateur. Si elle ne s'y décode pas, le fichier part tel quel : le serveur tranchera. */
+async function shrinkImage(file) {
+  if (typeof createImageBitmap !== 'function') return file;
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    return file;
+  }
+  const scale = Math.min(1, AVATAR_SIDE / Math.min(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bmp.width * scale));
+  canvas.height = Math.max(1, Math.round(bmp.height * scale));
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+  return blob && blob.size < file.size ? blob : file;
+}
+
+/** La photo vient de changer : l'avatar du menu et l'aperçu suivent sans recharger la page. */
+function refreshAvatars(view) {
+  const u = state.me.user;
+  $('[data-avatar-preview]', view).innerHTML = avatar(u, 72, { halo: true });
+  const rail = $('.rail-me .avatar');
+  if (rail) rail.innerHTML = avatarInner(u);
+  $('[data-avatar-clear]', view).hidden = !u.avatar;
+}
+
+function bindAvatarEditor(view) {
+  const box = $('[data-avatar-edit]', view);
+  const input = $('[data-avatar-file]', box);
+  const clear = $('[data-avatar-clear]', box);
+  const busy = (on) => {
+    box.setAttribute('aria-busy', String(on));
+    input.disabled = clear.disabled = on;
+  };
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return toastError('Choisis une image.');
+    busy(true);
+    try {
+      const blob = await shrinkImage(file);
+      if (blob.size > AVATAR_SEND_MAX) throw new Error('Cette image est trop lourde (4 Mo au plus).');
+      state.me = await api.upload('/settings/avatar', blob);
+      refreshAvatars(view);
+      toast('Photo de profil mise à jour');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      busy(false);
+    }
+  });
+  clear.addEventListener('click', async () => {
+    busy(true);
+    try {
+      state.me = await api.del('/settings/avatar');
+      refreshAvatars(view);
+      toast('Photo retirée : ton avatar dessiné revient.');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      busy(false);
+    }
+  });
+}
+
 export async function render(view) {
   const u = state.me.user;
   const b = state.me.bubble;
@@ -171,6 +245,16 @@ export async function render(view) {
     ${stageHead('Réglages')}
     <form class="section" data-profile>
       <h2>Ton profil</h2>
+      <div class="avatar-edit" data-avatar-edit>
+        <span data-avatar-preview>${avatar(u, 72, { halo: true })}</span>
+        <div>
+          <div class="actions-row">
+            <label class="btn btn-quiet">Changer la photo<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" data-avatar-file class="sr-only"></label>
+            <button class="btn btn-ghost" type="button" data-avatar-clear ${u.avatar ? '' : 'hidden'}>Retirer</button>
+          </div>
+          <small class="note">JPEG, PNG, WebP, GIF ou AVIF. L’image est recadrée en carré et compressée ; ses métadonnées (lieu, appareil) sont effacées.</small>
+        </div>
+      </div>
       <div class="grid-2">
         <label class="field"><span>Pseudo</span><input class="input" name="name" value="${esc(u.name)}" maxlength="40" required></label>
         <label class="field"><span>Pour te mentionner</span><input class="input" value="@${esc(u.handle)}" disabled></label>
@@ -303,6 +387,8 @@ export async function render(view) {
       },
     });
   }
+
+  bindAvatarEditor(view);
 
   $('[data-profile]', view).addEventListener('submit', async (e) => {
     e.preventDefault();

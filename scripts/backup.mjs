@@ -28,5 +28,6 @@ db.close();
 fs.chmodSync(out, 0o600);
 
 console.log(`Base sauvegardée dans ${out}`);
+console.log(`Les photos de profil ne sont pas dans la base : copie aussi ${path.join(path.dirname(dbPath), 'uploads')} si tu veux les garder.`);
 console.log('Le secret de chiffrement (APP_SECRET ou le fichier .secret) n’est pas inclus : garde-le à part.');
 console.log('Pour restaurer : serveur arrêté, copie ce fichier en data/solocial.db (supprime -wal et -shm), remets le même secret.');

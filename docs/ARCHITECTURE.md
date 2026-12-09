@@ -50,6 +50,7 @@ solocial/
 │   │   ├── circle.js          # Invitations, arrivée, départ, dissolution, résumé d'absence
 │   │   ├── budget.js          # Plafonds de dépense IA (jour, mois), vérifiés avant chaque appel
 │   │   ├── tuning.js          # Réglages fins de la verbosité : dosage des activités, réactions, articles, longueur
+│   │   ├── avatars.js         # Photos de profil : sharp recadre en 256 px, WebP, sans EXIF ; nom UUID dans data/uploads/avatars
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
 │   ├── catalog/feeds.json     # Annuaire de flux vérifiés, par thème
 │   ├── engine/

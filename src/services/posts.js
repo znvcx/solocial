@@ -1,5 +1,6 @@
 import { q } from '../db/index.js';
 import { jsonParse } from '../lib/util.js';
+import { avatarUrl } from './avatars.js';
 
 // viewer : { id, bubble } — la personne qui lit (son like, son état de lecture) et sa bulle.
 // Un viewer null (événement diffusé à toute la bulle) donne l'état neutre : pas liké, lecture par défaut.
@@ -8,7 +9,7 @@ const vid = (viewer) => viewer?.id ?? 0;
 const POST_SELECT = `
   SELECT p.*,
     pe.uuid AS pe_uuid, pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
-    u.uuid AS u_uuid, u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.bio AS u_bio,
+    u.uuid AS u_uuid, u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.avatar_file AS u_avatar, u.bio AS u_bio,
     a.uuid AS a_uuid, a.title AS a_title, a.link AS a_link, a.image_url AS a_image, a.summary AS a_summary,
     CASE WHEN am.read_set = 1 THEN am.read_at ELSE a.read_at END AS a_read,
     f.uuid AS f_uuid, f.title AS f_title, f.site_url AS f_site, f.category AS f_category,
@@ -31,7 +32,7 @@ const domainOf = (url) => {
 function authorOf(row) {
   if (row.persona_id) return { type: 'persona', id: row.pe_uuid, handle: row.pe_handle, name: row.pe_name, avatarSeed: row.pe_seed, bio: row.pe_bio };
   // Auteur humain : une personne de la bulle (compte supprimé entre-temps : son contenu part avec lui).
-  return { type: 'user', id: row.u_uuid, handle: row.u_handle, name: row.u_name, avatarSeed: row.u_seed, bio: row.u_bio };
+  return { type: 'user', id: row.u_uuid, handle: row.u_handle, name: row.u_name, avatarSeed: row.u_seed, avatar: avatarUrl(row.u_avatar), bio: row.u_bio };
 }
 
 export function toPost(row) {
@@ -145,7 +146,7 @@ export function recentFilRows(viewer, { at, days = 10, limit = 500 }) {
 const COMMENT_SELECT = `
   SELECT c.*,
     pe.uuid AS pe_uuid, pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
-    u.uuid AS u_uuid, u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.bio AS u_bio,
+    u.uuid AS u_uuid, u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.avatar_file AS u_avatar, u.bio AS u_bio,
     po.uuid AS post_uuid, par.uuid AS parent_uuid,
     EXISTS (SELECT 1 FROM likes l WHERE l.comment_id = c.id AND l.author_id = ?) AS liked
   FROM comments c

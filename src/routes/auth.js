@@ -12,6 +12,7 @@ import { unreadTotal } from '../services/articles.js';
 import { bubbleOf, isAdmin, isOwner, roleOf, publicHuman } from '../lib/bubble.js';
 import { findInvite, invitePreview, joinBubble, announceArrival, bubbleName } from '../services/circle.js';
 import { enqueue } from '../engine/jobs.js';
+import { avatarUrl } from '../services/avatars.js';
 
 export const router = Router();
 
@@ -36,6 +37,7 @@ export function mePayload(userId) {
       name: u.display_name,
       bio: u.bio,
       avatarSeed: u.avatar_seed,
+      avatar: avatarUrl(u.avatar_file),
       echoLevel: host.echo_level,
       activityLevel: host.activity_level,
       language: host.language,
@@ -55,7 +57,7 @@ export function mePayload(userId) {
       role: roleOf(u),
       isOwner: isOwner(u),
       isAdmin: isAdmin(u),
-      host: { id: host.uuid, handle: host.username, name: host.display_name, avatarSeed: host.avatar_seed },
+      host: { id: host.uuid, handle: host.username, name: host.display_name, avatarSeed: host.avatar_seed, avatar: avatarUrl(host.avatar_file) },
       humans,
     },
     counts: {

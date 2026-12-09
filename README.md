@@ -36,7 +36,7 @@ Ouvre <http://127.0.0.1:3000>, crée un compte, choisis **Mode démo** (ou colle
 
 `npm run dev` relance le serveur à chaque modification de fichier. `npm test` lance les tests (base temporaire, mode démo, aucune clé API nécessaire).
 
-Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à la racine, à part de la base) et la base dans `data/solocial.db`. Pour configurer autre chose, copie `.env.example` en `.env`.
+Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à la racine, à part de la base) et la base dans `data/solocial.db`. Les photos de profil envoyées par les utilisateurs sont rangées dans `data/uploads/avatars/` (WebP 256 × 256, nom UUID, métadonnées retirées). Pour configurer autre chose, copie `.env.example` en `.env`.
 
 ## Configuration
 
@@ -96,7 +96,7 @@ N'ouvre pas Solocial au public avant que certbot ait posé le HTTPS : en HTTP si
 
 La configuration nginx désactive la mise en tampon sur `/api/stream`, sans quoi le temps réel ne passe pas.
 
-**Sauvegarde** : `npm run backup` écrit une copie cohérente de la base dans `backups/`, sans arrêter le serveur (`npm run backup -- /chemin/vers/fichier.db` pour choisir l'emplacement). Le secret n'y est volontairement pas : garde `APP_SECRET` ailleurs (gestionnaire de mots de passe, coffre séparé). Une copie de la base seule ne permet pas de lire les clés API. Si le serveur redémarre avec un autre secret que celui de la base, il l'écrit dans son journal au démarrage.
+**Sauvegarde** : `npm run backup` écrit une copie cohérente de la base dans `backups/`, sans arrêter le serveur (`npm run backup -- /chemin/vers/fichier.db` pour choisir l'emplacement). Les photos de profil (`data/uploads/`) n'y sont pas non plus : copie ce dossier à côté si tu veux les garder. Le secret n'y est volontairement pas : garde `APP_SECRET` ailleurs (gestionnaire de mots de passe, coffre séparé). Une copie de la base seule ne permet pas de lire les clés API. Si le serveur redémarre avec un autre secret que celui de la base, il l'écrit dans son journal au démarrage.
 
 **Mise à jour** : `cd /opt/solocial && sudo -u solocial git pull && sudo npm ci --omit=dev && sudo systemctl restart solocial`.
 

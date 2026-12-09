@@ -130,6 +130,8 @@ export function migrate(db) {
   add('users', 'budget_daily', 'REAL');
   add('users', 'budget_monthly', 'REAL');
   add('users', 'budget_notice', 'TEXT');
+  // Photo de profil envoyée par l'utilisateur (nom de fichier UUID dans data/uploads/avatars).
+  add('users', 'avatar_file', 'TEXT');
   add('feeds', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   add('posts', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
   add('comments', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');

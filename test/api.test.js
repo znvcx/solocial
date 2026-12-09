@@ -21,7 +21,7 @@ function client() {
     const res = await fetch(base + p, {
       method,
       headers: { 'content-type': 'application/json', 'x-solocial': '1', cookie, ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body),
     });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
@@ -232,4 +232,56 @@ test('npm run backup : copie cohérente de la base, sans le secret', () => {
   assert.ok(copy.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0);
   copy.close();
   assert.ok(!fs.readdirSync(path.dirname(out)).some((f) => f.includes('secret')));
+});
+
+test('photo de profil : compressée en WebP 256 px, nom UUID, ancienne effacée, retrait', async () => {
+  const sharp = (await import('sharp')).default;
+  const call = client();
+  await signUp(call);
+  const avatars = path.join(dataDir, 'uploads', 'avatars');
+  // Une grande photo JPEG avec des métadonnées EXIF : elle doit ressortir petite, carrée et sans EXIF.
+  const photo = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#c2410c' } })
+    .jpeg({ quality: 95 })
+    .withExif({ IFD0: { Make: 'TestCam', Copyright: 'secret' } })
+    .toBuffer();
+
+  const refused = await call('PUT', '/settings/avatar', Buffer.from('pas une image'), { 'content-type': 'image/png' });
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /Image illisible/);
+  const notImage = await call('PUT', '/settings/avatar', { x: 1 });
+  assert.equal(notImage.status, 415);
+
+  const r = await call('PUT', '/settings/avatar', photo, { 'content-type': 'image/jpeg' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const url = r.data.user.avatar;
+  const m = /^uploads\/avatars\/(.+)\.webp$/.exec(url);
+  assert.ok(m && UUID.test(m[1]), url);
+  const stored = fs.readFileSync(path.join(avatars, `${m[1]}.webp`));
+  const meta = await sharp(stored).metadata();
+  assert.equal(meta.format, 'webp');
+  assert.equal(meta.width, 256);
+  assert.equal(meta.height, 256);
+  assert.equal(meta.exif, undefined);
+  assert.ok(stored.length < photo.length / 2, `${stored.length} octets`);
+  // Les auteurs humains portent l'URL de leur photo.
+  assert.equal(r.data.bubble.humans[0].avatar, url);
+
+  // Servie en image, cache longue durée, sans retomber sur l'application si absente.
+  const served = await fetch(`http://127.0.0.1:${port}/${url}`);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get('content-type'), 'image/webp');
+  assert.match(served.headers.get('cache-control'), /immutable/);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/uploads/avatars/inconnue.webp`)).status, 404);
+
+  // Nouvelle photo : nouveau nom, l'ancien fichier disparaît.
+  const r2 = await call('PUT', '/settings/avatar', photo, { 'content-type': 'image/jpeg' });
+  assert.notEqual(r2.data.user.avatar, url);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(fs.existsSync(path.join(avatars, `${m[1]}.webp`)), false);
+
+  const cleared = await call('DELETE', '/settings/avatar');
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.data.user.avatar, null);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.deepEqual(fs.readdirSync(avatars), []);
 });

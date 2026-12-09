@@ -20,6 +20,7 @@ import { rerollEchoes } from '../services/personas.js';
 import { clearSessionCookie, rateLimit, revokeOtherSessions } from '../lib/auth.js';
 import { isOwner, requireOwner } from '../lib/bubble.js';
 import { dissolveBubble, recountBubble } from '../services/circle.js';
+import { setAvatar, clearAvatar, dropAvatarFile } from '../services/avatars.js';
 
 export const router = Router();
 
@@ -45,6 +46,19 @@ router.put('/profile', (req, res) => {
   // Le curseur a bougé : chaque membre retire son niveau d'écho autour de la nouvelle position.
   if (Math.round(echo) !== u.echo_level) rerollEchoes(u.id);
   res.json(mePayload(u.id));
+});
+
+// Photo de profil : le corps de la requête est l'image brute (lu par express.raw dans server.js).
+router.put('/avatar', async (req, res) => {
+  rateLimit(`avatar:${req.user.id}`, 30, 3600_000);
+  if (!Buffer.isBuffer(req.body)) throw new HttpError(415, 'Envoie une image (JPEG, PNG, WebP, GIF ou AVIF).');
+  await setAvatar(req.user.id, req.body);
+  res.json(mePayload(req.user.id));
+});
+
+router.delete('/avatar', (req, res) => {
+  clearAvatar(req.user.id);
+  res.json(mePayload(req.user.id));
 });
 
 // ---------------------------------------------------------------- apparence
@@ -396,6 +410,7 @@ router.delete('/account', (req, res) => {
   // L'hôte s'en va : ses proches repartent chacun avec leur propre bulle (vide), la sienne disparaît.
   if (isOwner(req.user)) dissolveBubble(req.user.id);
   q.run('DELETE FROM users WHERE id = ?', req.user.id); // sessions, posts, clés… suivent par ON DELETE CASCADE
+  dropAvatarFile(req.user.avatar_file);
   // Un proche s'en va : ses likes et commentaires partent avec lui, les compteurs de la bulle suivent.
   if (!isOwner(req.user)) recountBubble(req.bubbleId);
   clearSessionCookie(res);

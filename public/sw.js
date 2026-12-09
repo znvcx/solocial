@@ -1,6 +1,6 @@
 // Service worker Solocial : coquille de l'app en cache pour un démarrage instantané et hors ligne.
 // Les appels /api ne sont jamais interceptés (données toujours fraîches, flux SSE intact).
-const CACHE = 'solocial-shell-v1';
+const CACHE = 'solocial-shell-v2';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'favicon.svg', 'manifest.webmanifest'])).then(() => self.skipWaiting()));
@@ -21,6 +21,8 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   const scope = new URL(self.registration.scope).pathname;
   if (url.pathname.startsWith(scope + 'api/')) return;
+  // Photos de profil : URLs immuables, déjà gardées par le cache HTTP ; inutile de les empiler ici.
+  if (url.pathname.startsWith(scope + 'uploads/')) return;
 
   // Réseau d'abord (toujours la dernière version), cache en secours hors ligne.
   e.respondWith(

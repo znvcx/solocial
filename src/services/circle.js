@@ -6,6 +6,7 @@ import { emit } from '../lib/events.js';
 import { emitBubble, publicHuman } from '../lib/bubble.js';
 import { notify } from './notifications.js';
 import { recountFollowers } from './personas.js';
+import { avatarUrl } from './avatars.js';
 
 export const MAX_HUMANS = 24;
 const MAX_OPEN_INVITES = 20;
@@ -66,15 +67,15 @@ export function findInvite(token) {
 export function invitePreview(token) {
   const inv = findInvite(token);
   const host = q.one('SELECT * FROM users WHERE id = ?', inv.bubble_id);
-  const by = inv.created_by ? q.one('SELECT display_name, avatar_seed FROM users WHERE id = ?', inv.created_by) : null;
-  const humans = q.all('SELECT display_name, avatar_seed FROM users WHERE bubble_id = ? ORDER BY joined_at LIMIT 8', inv.bubble_id);
+  const by = inv.created_by ? q.one('SELECT display_name, avatar_seed, avatar_file FROM users WHERE id = ?', inv.created_by) : null;
+  const humans = q.all('SELECT display_name, avatar_seed, avatar_file FROM users WHERE bubble_id = ? ORDER BY joined_at LIMIT 8', inv.bubble_id);
   return {
     bubble: bubbleName(host),
-    host: { name: host.display_name, avatarSeed: host.avatar_seed },
-    invitedBy: by ? { name: by.display_name, avatarSeed: by.avatar_seed } : null,
+    host: { name: host.display_name, avatarSeed: host.avatar_seed, avatar: avatarUrl(host.avatar_file) },
+    invitedBy: by ? { name: by.display_name, avatarSeed: by.avatar_seed, avatar: avatarUrl(by.avatar_file) } : null,
     note: inv.note,
     role: inv.role,
-    humans: humans.map((h) => ({ name: h.display_name, avatarSeed: h.avatar_seed })),
+    humans: humans.map((h) => ({ name: h.display_name, avatarSeed: h.avatar_seed, avatar: avatarUrl(h.avatar_file) })),
     personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND muted = 0', inv.bubble_id).n,
     feeds: q.one('SELECT COUNT(*) AS n FROM feeds WHERE user_id = ?', inv.bubble_id).n,
     expiresAt: inv.expires_at,
@@ -156,7 +157,7 @@ export function digest(viewer, since) {
   if (!since) return null;
   const n = (sql, ...p) => q.one(sql, ...p).n;
   const proches = q.all(
-    `SELECT u.uuid, u.username, u.display_name, u.avatar_seed, COUNT(p.id) AS posts FROM posts p JOIN users u ON u.id = p.author_id
+    `SELECT u.uuid, u.username, u.display_name, u.avatar_seed, u.avatar_file, COUNT(p.id) AS posts FROM posts p JOIN users u ON u.id = p.author_id
      WHERE p.user_id = ? AND p.persona_id IS NULL AND p.author_id <> ? AND p.created_at > ? GROUP BY u.id ORDER BY posts DESC LIMIT 5`,
     viewer.bubble,
     viewer.id,
@@ -164,7 +165,7 @@ export function digest(viewer, since) {
   );
   const out = {
     since,
-    proches: proches.map((r) => ({ id: r.uuid, handle: r.username, name: r.display_name, avatarSeed: r.avatar_seed, posts: r.posts })),
+    proches: proches.map((r) => ({ id: r.uuid, handle: r.username, name: r.display_name, avatarSeed: r.avatar_seed, avatar: avatarUrl(r.avatar_file), posts: r.posts })),
     posts: n('SELECT COUNT(*) AS n FROM posts WHERE user_id = ? AND created_at > ?', viewer.bubble, since),
     articles: n('SELECT COUNT(*) AS n FROM articles WHERE user_id = ? AND filtered = 0 AND created_at > ?', viewer.bubble, since),
     reactions: n("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND type IN ('like','comment','reply','comment_like') AND created_at > ?", viewer.id, since),

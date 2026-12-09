@@ -29,22 +29,23 @@ function ids(table, cols, userId, raw) {
     .map((r) => r.id);
 }
 
-export function searchAll(userId, raw) {
+export function searchAll(viewer, raw) {
   const text = String(raw).trim().slice(0, 100);
   if (text.length < 2) return { query: text, articles: [], posts: [], comments: [] };
+  const userId = viewer.bubble;
 
   const articleIds = ids('articles', ['title', 'summary'], userId, text);
   const articles = articleIds.length
-    ? q.all(`${ARTICLE_SELECT} WHERE a.user_id = ? AND a.filtered = 0 AND a.id IN (${articleIds.map(() => '?').join(',')})`, userId, ...articleIds)
+    ? q.all(`${ARTICLE_SELECT} WHERE a.user_id = ? AND a.filtered = 0 AND a.id IN (${articleIds.map(() => '?').join(',')})`, viewer.id, userId, ...articleIds)
     : [];
   // Les plus pertinents d'abord (ordre du classement), puis on garde les 20 premiers.
   const rank = new Map(articleIds.map((id, i) => [id, i]));
   articles.sort((a, b) => rank.get(a.id) - rank.get(b.id));
 
-  const posts = ids('posts', ['content'], userId, text).slice(0, LIMIT).map((id) => getPost(userId, id)).filter(Boolean);
+  const posts = ids('posts', ['content'], userId, text).slice(0, LIMIT).map((id) => getPost(userId, id, viewer)).filter(Boolean);
   const comments = ids('comments', ['content'], userId, text)
     .slice(0, LIMIT)
-    .map((id) => getComment(userId, id))
+    .map((id) => getComment(userId, id, viewer))
     .filter(Boolean);
   return { query: text, articles: articles.slice(0, LIMIT).map(toArticle), posts, comments };
 }

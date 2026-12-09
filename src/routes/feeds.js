@@ -9,11 +9,12 @@ import { enqueue } from '../engine/jobs.js';
 import { rateLimit } from '../lib/auth.js';
 import { idOf } from '../lib/ids.js';
 import { applyFilters } from '../services/filters.js';
-import { articleCounts } from '../services/articles.js';
+import { articleCounts, MARKS_JOIN, READ_AT } from '../services/articles.js';
+import { viewerOf, isAdmin } from '../lib/bubble.js';
 
 export const router = Router();
 
-const toFeed = (f) => ({
+const toFeed = (f, req) => ({
   id: f.uuid,
   url: f.url,
   title: f.title,
@@ -25,13 +26,17 @@ const toFeed = (f) => ({
   articles: f.articles ?? 0,
   posted: f.posted ?? 0,
   unread: f.unread ?? 0,
+  addedBy: f.adder || null,
+  // Une source se retire ou se règle par la personne qui l'a ajoutée, ou par l'hôte et ses co-hôtes.
+  canEdit: req ? isAdmin(req.user) || f.added_by === req.user.id : false,
 });
 
-const SELECT = `SELECT f.*,
+// Paramètre : l'id de la personne qui lit (ses non lus).
+const SELECT = `SELECT f.*, ad.display_name AS adder,
   (SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id) AS articles,
   (SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id AND a.status = 'posted') AS posted,
-  (SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id AND a.read_at IS NULL AND a.filtered = 0) AS unread
-  FROM feeds f`;
+  (SELECT COUNT(*) FROM articles a ${MARKS_JOIN} WHERE a.feed_id = f.id AND ${READ_AT} IS NULL AND a.filtered = 0) AS unread
+  FROM feeds f LEFT JOIN users ad ON ad.id = f.added_by`;
 
 const cleanCategory = (c) => String(c || '').trim().slice(0, 30) || 'Divers';
 
@@ -39,15 +44,16 @@ const MAX_FEEDS = 150;
 const withScheme = (raw) => (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
 
 /** Ajoute un flux. validate = false pour un import OPML : on fait confiance au fichier, la lecture dira le reste. */
-async function addFeed(userId, { url, category, title }, { validate = true } = {}) {
+async function addFeed(userId, { url, category, title }, { validate = true, addedBy = userId } = {}) {
   if (q.one('SELECT COUNT(*) AS n FROM feeds WHERE user_id = ?', userId).n >= MAX_FEEDS) throw new HttpError(400, `Limite de ${MAX_FEEDS} flux atteinte.`);
   const raw = String(url || '').trim();
   if (!raw) throw new HttpError(400, "Colle l'adresse d'un flux RSS ou d'un site.");
   const found = validate ? await resolveFeed(withScheme(raw)) : { url: (await assertPublicUrl(withScheme(raw))).toString(), title: null, siteUrl: null };
-  if (q.one('SELECT 1 FROM feeds WHERE user_id = ? AND url = ?', userId, found.url)) throw new HttpError(409, 'Tu suis déjà ce flux.');
+  if (q.one('SELECT 1 FROM feeds WHERE user_id = ? AND url = ?', userId, found.url)) throw new HttpError(409, 'Ta bulle suit déjà ce flux.');
   const r = q.run(
-    'INSERT INTO feeds (user_id, url, title, site_url, category) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO feeds (user_id, added_by, url, title, site_url, category) VALUES (?, ?, ?, ?, ?, ?)',
     userId,
+    addedBy,
     found.url,
     String(title || found.title || new URL(found.url).hostname).slice(0, 120),
     found.siteUrl,
@@ -60,14 +66,29 @@ async function addFeed(userId, { url, category, title }, { validate = true } = {
 }
 
 router.get('/', (req, res) => {
-  res.json({ feeds: q.all(`${SELECT} WHERE f.user_id = ? ORDER BY f.category, f.title`, req.user.id).map(toFeed) });
+  res.json({ feeds: q.all(`${SELECT} WHERE f.user_id = ? ORDER BY f.category, f.title`, req.user.id, req.bubbleId).map((f) => toFeed(f, req)) });
 });
 
+const feedOf = (req, id) => q.one(`${SELECT} WHERE f.id = ?`, req.user.id, id);
+
+/** Tout le monde peut enrichir la bulle d'une source ; elle profite à tous. */
 router.post('/', async (req, res) => {
   rateLimit(`add:${req.user.id}`, 60, 10 * 60_000);
-  const feed = await addFeed(req.user.id, req.body);
-  res.status(201).json({ feed: toFeed(feed) });
+  const feed = await addFeed(req.bubbleId, req.body, { addedBy: req.user.id });
+  res.status(201).json({ feed: toFeed(feedOf(req, feed.id), req) });
 });
+
+const adminOnly = (req, what = 'faire ça') => {
+  if (!isAdmin(req.user)) throw new HttpError(403, `Seuls l’hôte de la bulle et ses co-hôtes peuvent ${what}.`);
+};
+
+/** Une source de la bulle que la personne a le droit de régler. */
+const editableFeed = (req, uuid) => {
+  const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', uuid), req.bubbleId);
+  if (!feed) throw new HttpError(404, 'Flux introuvable.');
+  if (!isAdmin(req.user) && feed.added_by !== req.user.id) throw new HttpError(403, 'Seule la personne qui a ajouté cette source, ou l’hôte de la bulle, peut la régler.');
+  return feed;
+};
 
 // ---------------------------------------------------------------- découverte
 
@@ -102,7 +123,8 @@ router.post('/bulk', async (req, res) => {
   const results = [];
   for (const item of list) {
     try {
-      results.push({ url: item.url, ok: true, feed: toFeed(await addFeed(req.user.id, item)) });
+      const feed = await addFeed(req.bubbleId, item, { addedBy: req.user.id });
+      results.push({ url: item.url, ok: true, feed: toFeed(feedOf(req, feed.id), req) });
     } catch (err) {
       results.push({ url: item.url, ok: false, error: err.message });
     }
@@ -111,6 +133,7 @@ router.post('/bulk', async (req, res) => {
 });
 
 router.post('/opml', async (req, res) => {
+  adminOnly(req, 'importer un fichier OPML');
   rateLimit(`opml:${req.user.id}`, 6, 3600_000);
   const entries = parseOpml(String(req.body.opml || '')).slice(0, MAX_FEEDS);
   if (!entries.length) throw new HttpError(400, "Aucun abonnement trouvé dans ce fichier. Exporte-le en OPML depuis ton ancien lecteur RSS.");
@@ -118,16 +141,16 @@ router.post('/opml', async (req, res) => {
   const errors = [];
   for (const e of entries) {
     try {
-      await addFeed(req.user.id, e, { validate: false });
+      await addFeed(req.bubbleId, e, { validate: false, addedBy: req.user.id });
       added++;
     } catch (err) {
       if (err.status !== 409) errors.push(`${e.title || e.url} : ${err.message}`);
       if (/Limite/.test(err.message)) break;
     }
   }
-  if (added && hasAI(req.user.id)) {
-    for (const f of q.all('SELECT id FROM feeds WHERE user_id = ? AND last_fetched_at IS NULL LIMIT 20', req.user.id)) {
-      enqueue(req.user.id, 'fetch_feed', { feedId: f.id, initial: true }, 1_000);
+  if (added && hasAI(req.bubbleId)) {
+    for (const f of q.all('SELECT id FROM feeds WHERE user_id = ? AND last_fetched_at IS NULL LIMIT 20', req.bubbleId)) {
+      enqueue(req.bubbleId, 'fetch_feed', { feedId: f.id, initial: true }, 1_000);
     }
   }
   res.json({ found: entries.length, added, errors: errors.slice(0, 10) });
@@ -139,7 +162,7 @@ const xmlEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;'
 
 /** Les abonnements au format OPML, lisible par tous les lecteurs RSS, rangés par catégorie. */
 router.get('/opml', (req, res) => {
-  const feeds = q.all('SELECT * FROM feeds WHERE user_id = ? ORDER BY category, title', req.user.id);
+  const feeds = q.all('SELECT * FROM feeds WHERE user_id = ? ORDER BY category, title', req.bubbleId);
   const groups = feeds.reduce((acc, f) => ((acc[f.category] ||= []).push(f), acc), {});
   const outline = (f) =>
     `      <outline type="rss" text="${xmlEsc(f.title)}" title="${xmlEsc(f.title)}" xmlUrl="${xmlEsc(f.url)}"${f.site_url ? ` htmlUrl="${xmlEsc(f.site_url)}"` : ''}/>`;
@@ -168,15 +191,17 @@ const MAX_FILTERS = 100;
 const toFilter = (r) => ({ id: r.uuid, term: r.term, mode: r.mode, feedId: r.f_uuid || null, feedTitle: r.f_title || null });
 const listFilters = (userId) =>
   q.all('SELECT r.*, f.uuid AS f_uuid, f.title AS f_title FROM filters r LEFT JOIN feeds f ON f.id = r.feed_id WHERE r.user_id = ? ORDER BY r.mode, r.term', userId).map(toFilter);
-const filtersPayload = (userId) => {
-  const counts = articleCounts(userId);
-  return { filters: listFilters(userId), filtered: counts.filtered, unread: counts.unread };
+const filtersPayload = (req) => {
+  const counts = articleCounts(viewerOf(req));
+  return { filters: listFilters(req.bubbleId), filtered: counts.filtered, unread: counts.unread, canEdit: isAdmin(req.user) };
 };
 
-router.get('/filters', (req, res) => res.json(filtersPayload(req.user.id)));
+router.get('/filters', (req, res) => res.json(filtersPayload(req)));
 
+// Les filtres valent pour toute la bulle (un article écarté n'est partagé par personne) : hôte et co-hôtes.
 router.post('/filters', (req, res) => {
-  const userId = req.user.id;
+  adminOnly(req, 'gérer les filtres');
+  const userId = req.bubbleId;
   const term = String(req.body.term || '').trim().replace(/\s+/g, ' ');
   const mode = req.body.mode === 'only' ? 'only' : 'mute';
   if (term.length < 2 || term.length > 60) throw new HttpError(400, 'Un filtre fait entre 2 et 60 caractères.');
@@ -191,39 +216,40 @@ router.post('/filters', (req, res) => {
   }
   q.run('INSERT INTO filters (user_id, feed_id, term, mode) VALUES (?, ?, ?, ?)', userId, feedId, term, mode);
   applyFilters(userId);
-  res.status(201).json(filtersPayload(userId));
+  res.status(201).json(filtersPayload(req));
 });
 
 router.delete('/filters/:id', (req, res) => {
-  const r = q.run('DELETE FROM filters WHERE id = ? AND user_id = ?', idOf('filters', req.params.id), req.user.id);
+  adminOnly(req, 'gérer les filtres');
+  const r = q.run('DELETE FROM filters WHERE id = ? AND user_id = ?', idOf('filters', req.params.id), req.bubbleId);
   if (!r.changes) throw new HttpError(404, 'Filtre introuvable.');
-  applyFilters(req.user.id);
-  res.json(filtersPayload(req.user.id));
+  applyFilters(req.bubbleId);
+  res.json(filtersPayload(req));
 });
 
 router.patch('/:id', (req, res) => {
-  const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.user.id);
-  if (!feed) throw new HttpError(404, 'Flux introuvable.');
+  const feed = editableFeed(req, req.params.id);
   const category = req.body.category !== undefined ? cleanCategory(req.body.category) : feed.category;
   const active = req.body.active !== undefined ? (req.body.active ? 1 : 0) : feed.active;
   const title = req.body.title !== undefined ? String(req.body.title).trim().slice(0, 120) || feed.title : feed.title;
   q.run('UPDATE feeds SET category = ?, active = ?, title = ? WHERE id = ?', category, active, title, feed.id);
-  res.json({ feed: toFeed(q.one(`${SELECT} WHERE f.id = ?`, feed.id)) });
+  res.json({ feed: toFeed(feedOf(req, feed.id), req) });
 });
 
+/** Lire une source tout de suite : tout le monde peut le demander (c'est la même lecture pour toute la bulle). */
 router.post('/:id/refresh', async (req, res) => {
   rateLimit(`refresh:${req.user.id}`, 30, 10 * 60_000);
-  const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.user.id);
+  const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.bubbleId);
   if (!feed) throw new HttpError(404, 'Flux introuvable.');
-  if (!hasAI(req.user.id)) throw new HttpError(400, 'Configure ton moteur IA avant de lire tes flux.');
+  if (!hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA avant de lire tes flux.');
   const result = await fetchFeed(feed, { initial: !feed.last_fetched_at });
-  res.json({ result, feed: toFeed(q.one(`${SELECT} WHERE f.id = ?`, feed.id)) });
+  res.json({ result, feed: toFeed(feedOf(req, feed.id), req) });
 });
 
 router.delete('/:id', (req, res) => {
-  const r = q.run('DELETE FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.user.id);
-  if (!r.changes) throw new HttpError(404, 'Flux introuvable.');
+  const feed = editableFeed(req, req.params.id);
+  q.run('DELETE FROM feeds WHERE id = ?', feed.id);
   // Ses filtres propres partent avec lui ; ceux qui visaient toutes les sources restent.
-  applyFilters(req.user.id);
+  applyFilters(req.bubbleId);
   res.json({ ok: true, at: now() });
 });

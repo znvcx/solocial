@@ -1,7 +1,31 @@
 import { api } from '../api.js';
 import { state, onLive } from '../state.js';
-import { postCard, composer, skeletons, stageHead, aiBanner, isMe } from '../components.js';
-import { toastError, autosize, esc, icon, $, $$ } from '../ui.js';
+import { postCard, composer, skeletons, stageHead, aiBanner, isMe, mentionAssist } from '../components.js';
+import { avatar } from '../avatar.js';
+import { toastError, autosize, esc, icon, timeAgo, $, $$ } from '../ui.js';
+
+// Le fil entier se lit « Pour toi » (classé selon tes goûts) ou « Récent » (chronologique). Le choix est retenu.
+const MODE_KEY = 'solocial:fil';
+const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+
+/** « Pendant ton absence » : ce qui s'est passé depuis ta dernière visite, en une carte. */
+function digestCard(d) {
+  const lines = [];
+  if (d.proches.length) lines.push(`${d.proches.map((p) => `<a href="#/@${esc(p.handle)}">${esc(p.name.split(' ')[0])}</a>`).join(', ')} ${d.proches.length > 1 ? 'ont' : 'a'} publié`);
+  if (d.mentions) lines.push(`${plural(d.mentions, 'message')} pour toi (mentions, partages)`);
+  if (d.reactions) lines.push(`${plural(d.reactions, 'réaction')} à ce que tu as écrit`);
+  if (d.newcomers.length) lines.push(`${d.newcomers.map(esc).join(', ')} ${d.newcomers.length > 1 ? 'ont' : 'a'} rejoint la bulle`);
+  if (d.posts) lines.push(`${plural(d.posts, 'post')} dans la bulle${d.articles ? `, ${plural(d.articles, 'article')} reçus` : ''}`);
+  return `<section class="digest" data-digest>
+    <div class="digest-faces">${d.proches.slice(0, 4).map((p) => avatar(p, 30)).join('')}</div>
+    <div class="digest-body">
+      <h2>Pendant ton absence <small>depuis ${esc(timeAgo(d.since))}</small></h2>
+      <ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul>
+      ${d.mentions ? '<a class="btn btn-quiet btn-small" href="#/notifications">Voir ce qui t’attend</a>' : ''}
+    </div>
+    <button class="icon-btn" type="button" data-digest-close aria-label="Fermer le résumé" title="Fermer">${icon.close}</button>
+  </section>`;
+}
 
 /**
  * Le fil, entier ou filtré : #/fil?c=<catégorie>, #/fil?f=<source>, #/sujet/<sujet>.
@@ -15,6 +39,8 @@ export async function render(view, query = '', topicParam = null) {
   } catch {}
   const filter = { category: params.get('c'), feed: params.get('f'), topic };
   const filtered = !!(filter.category || filter.feed || filter.topic);
+  if (params.get('m')) localStorage.setItem(MODE_KEY, params.get('m') === 'recent' ? 'recent' : 'pourtoi');
+  const mode = filtered ? 'recent' : localStorage.getItem(MODE_KEY) === 'recent' ? 'recent' : 'pourtoi';
   const feeds = await api.get('/feeds').then((r) => r.feeds).catch(() => []);
   const feed = filter.feed ? feeds.find((f) => f.id === filter.feed) : null;
   const cats = [...new Set(feeds.map((f) => f.category))].sort((a, b) => a.localeCompare(b, 'fr'));
@@ -31,6 +57,15 @@ export async function render(view, query = '', topicParam = null) {
     ${aiBanner()}
     ${cats.length > 1 && !filter.topic && !feed ? `<nav class="tabs fil-tabs" role="tablist" aria-label="Filtrer le fil par catégorie">${tab('#/', 'Tout', !filtered)}${cats.map((c) => tab(`#/fil?c=${encodeURIComponent(c)}`, c, filter.category === c)).join('')}</nav>` : ''}
     ${filtered ? '' : composer()}
+    ${
+      filtered
+        ? ''
+        : `<div class="fil-mode"><div class="segmented" role="group" aria-label="Ordre du fil">
+            <a href="#/fil?m=pourtoi" role="button" aria-pressed="${mode === 'pourtoi'}" title="Classé selon ce que tu aimes, commentes et lis">${icon.spark}Pour toi</a>
+            <a href="#/fil?m=recent" role="button" aria-pressed="${mode === 'recent'}" title="Du plus récent au plus ancien">Récent</a>
+          </div><span class="note" data-mode-note>${mode === 'pourtoi' ? 'Tes proches d’abord, puis ce qui colle à tes goûts.' : 'Tout, du plus récent au plus ancien.'}</span></div>
+          <div data-digest-host></div>`
+    }
     <div class="new-pill" data-pill hidden><button type="button"></button></div>
     <div data-list>${skeletons(4)}</div>
     <div data-sentinel class="loader" hidden>Chargement…</div>`;
@@ -40,6 +75,9 @@ export async function render(view, query = '', topicParam = null) {
   const sentinel = $('[data-sentinel]', view);
   let oldest = null;
   let done = false;
+  // « Pour toi » : pages par rang dans un ensemble figé à l'heure du premier chargement, puis suite chronologique.
+  let ranked = mode === 'pourtoi' ? { at: null, offset: 0 } : null;
+  const shown = new Set();
   let loading = false;
   const waiting = [];
 
@@ -60,17 +98,36 @@ export async function render(view, query = '', topicParam = null) {
     if (loading || done) return;
     loading = true;
     try {
-      const qs = new URLSearchParams();
-      if (oldest) qs.set('before', oldest);
-      if (filter.feed) qs.set('feed', filter.feed);
-      else if (filter.category) qs.set('category', filter.category);
-      if (filter.topic) qs.set('topic', filter.topic);
-      const { posts } = await api.get(`/posts${qs.toString() ? `?${qs}` : ''}`);
-      if (!oldest) list.innerHTML = '';
-      if (!oldest && !posts.length) empty();
+      const first = !shown.size && !oldest;
+      let posts;
+      if (ranked) {
+        const qs = new URLSearchParams({ mode: 'pourtoi', offset: String(ranked.offset) });
+        if (ranked.at) qs.set('at', ranked.at);
+        const r = await api.get(`/posts?${qs}`);
+        posts = r.posts;
+        ranked.at = r.at;
+        if (r.next != null) ranked.offset = r.next;
+        else {
+          // Classement épuisé : la suite, plus ancienne, arrive dans l'ordre chronologique.
+          ranked = null;
+          oldest = r.olderBefore;
+          done = !oldest;
+        }
+      } else {
+        const qs = new URLSearchParams();
+        if (oldest) qs.set('before', oldest);
+        if (filter.feed) qs.set('feed', filter.feed);
+        else if (filter.category) qs.set('category', filter.category);
+        if (filter.topic) qs.set('topic', filter.topic);
+        ({ posts } = await api.get(`/posts${qs.toString() ? `?${qs}` : ''}`));
+        if (posts.length) oldest = posts[posts.length - 1].id;
+        done = posts.length < 20;
+      }
+      posts = posts.filter((p) => !shown.has(p.id));
+      posts.forEach((p) => shown.add(p.id));
+      if (first) list.innerHTML = '';
+      if (first && !posts.length && done) empty();
       list.insertAdjacentHTML('beforeend', posts.map((p) => postCard(p)).join(''));
-      if (posts.length) oldest = posts[posts.length - 1].id;
-      done = posts.length < 20;
       sentinel.hidden = done;
     } catch (err) {
       toastError(err);
@@ -102,12 +159,36 @@ export async function render(view, query = '', topicParam = null) {
     return () => io.disconnect();
   }
 
+  // Résumé « pendant ton absence »
+  api
+    .get('/digest')
+    .then(({ digest }) => {
+      const host = $('[data-digest-host]', view);
+      if (!digest || !host) return;
+      host.innerHTML = digestCard(digest);
+      $('[data-digest-close]', host).addEventListener('click', () => {
+        host.innerHTML = '';
+        api.post('/digest/seen').catch(() => {});
+      });
+    })
+    .catch(() => {});
+
   // Composer
   const form = $('[data-composer]', view);
   const ta = form.querySelector('textarea');
   const submit = form.querySelector('[type=submit]');
   const counter = $('[data-count]', form);
+  mentionAssist(ta);
   autosize(ta);
+  // Venu du profil d'un proche (« L'interpeller dans un post ») : la mention est déjà prête.
+  if (/^[a-z0-9_]{2,30}$/i.test(params.get('a') || '')) {
+    ta.value = `@${params.get('a')} `;
+    queueMicrotask(() => {
+      ta.dispatchEvent(new Event('input'));
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  }
   ta.addEventListener('input', () => {
     const n = ta.value.trim().length;
     submit.disabled = !n;
@@ -129,6 +210,7 @@ export async function render(view, query = '', topicParam = null) {
       const host = $('.ripple-host', form);
       for (let i = 0; i < 3; i++) host.insertAdjacentHTML('beforeend', '<span class="ripple"></span>');
       setTimeout(() => $$('.ripple', host).forEach((r) => r.remove()), 2000);
+      shown.add(post.id);
       prepend([post]);
       state.me.counts.posts++;
     } catch (err) {
@@ -139,7 +221,8 @@ export async function render(view, query = '', topicParam = null) {
 
   const off = onLive((type, data) => {
     if (type !== 'post:new' || !data.post || isMe(data.post.author)) return;
-    if ($(`[data-post-id="${data.post.id}"]`, list)) return;
+    if ($(`[data-post-id="${data.post.id}"]`, list) || shown.has(data.post.id)) return;
+    shown.add(data.post.id);
     if (window.scrollY < 140 && document.activeElement !== ta) prepend([data.post]);
     else {
       waiting.push(data.post);

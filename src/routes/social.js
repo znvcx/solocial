@@ -1,15 +1,28 @@
 import { Router } from 'express';
 import { q, now, parseTime } from '../db/index.js';
 import { HttpError } from '../lib/util.js';
-import { publicPersona, createPersona, deletePersona, cleanInterests, MAX_CAST, MIN_CAST, activeCount } from '../services/personas.js';
+import {
+  publicPersona,
+  personaFor,
+  PERSONA_VIEW,
+  createPersona,
+  deletePersona,
+  cleanInterests,
+  recountFollowers,
+  MAX_CAST,
+  MIN_CAST,
+  activeCount,
+} from '../services/personas.js';
 import { ARCHETYPES, REGISTERS } from '../services/traits.js';
 import { idOf } from '../lib/ids.js';
 import { rateLimit } from '../lib/auth.js';
 import { emit } from '../lib/events.js';
+import { viewerOf, isAdmin, humanByHandle, publicHuman, emitBubble } from '../lib/bubble.js';
 import { searchAll } from '../services/search.js';
 import { listPosts } from '../services/posts.js';
 import { listNotifications, unreadCount } from '../services/notifications.js';
-import { topInterests, hasAI, keyLabel } from '../services/settings.js';
+import { topInterests, bubbleInterests, hasAI, keyLabel, setInterest, bumpInterests } from '../services/settings.js';
+import { digest } from '../services/circle.js';
 import { plan as planLife } from '../engine/life.js';
 
 export const router = Router();
@@ -23,15 +36,22 @@ router.post('/notifications/read', (req, res) => {
   res.json({ unread: 0 });
 });
 
+const adminOnly = (req) => {
+  if (!isAdmin(req.user)) throw new HttpError(403, 'Seuls l’hôte de la bulle et ses co-hôtes gèrent les membres.');
+};
+
 router.get('/personas', (req, res) => {
+  const me = req.user.id;
   const rows = q.all(
-    `SELECT pe.*, (SELECT MAX(created_at) FROM comments c WHERE c.persona_id = pe.id) AS last_comment,
-       (SELECT MAX(created_at) FROM posts p WHERE p.persona_id = pe.id) AS last_post
-     FROM personas pe WHERE pe.user_id = ?`,
-    req.user.id
+    `SELECT v.*, (SELECT MAX(created_at) FROM comments c WHERE c.persona_id = v.id) AS last_comment,
+       (SELECT MAX(created_at) FROM posts p WHERE p.persona_id = v.id) AS last_post
+     FROM (${PERSONA_VIEW} WHERE pe.user_id = ?) v`,
+    me,
+    me,
+    req.bubbleId
   );
   const withActivity = rows
-    .map((p) => ({ ...publicPersona(p), followsYou: !!p.follows_user, joinedAt: p.created_at, lastActiveAt: [p.last_comment, p.last_post].filter(Boolean).sort().pop() || p.created_at }))
+    .map((p) => ({ ...publicPersona(p), joinedAt: p.created_at, lastActiveAt: [p.last_comment, p.last_post].filter(Boolean).sort().pop() || p.created_at }))
     .sort((a, b) => parseTime(b.lastActiveAt) - parseTime(a.lastActiveAt));
   res.json({ personas: withActivity });
 });
@@ -40,27 +60,35 @@ router.get('/personas', (req, res) => {
 router.get('/personas/traits', (_req, res) => res.json({ archetypes: ARCHETYPES, registers: REGISTERS }));
 
 router.post('/personas', (req, res) => {
-  const userId = req.user.id;
-  rateLimit(`persona:${userId}`, 30, 3600_000);
-  if (q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n >= MAX_CAST) throw new HttpError(400, `Ta bulle compte déjà ${MAX_CAST} membres, le maximum.`);
+  adminOnly(req);
+  const bubbleId = req.bubbleId;
+  rateLimit(`persona:${bubbleId}`, 30, 3600_000);
+  if (q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', bubbleId).n >= MAX_CAST) throw new HttpError(400, `Ta bulle compte déjà ${MAX_CAST} membres, le maximum.`);
   const name = String(req.body.name || '').trim();
   if (name.length < 2 || name.length > 40) throw new HttpError(400, 'Le nom du membre doit faire 2 à 40 caractères.');
   if (!cleanInterests(req.body.interests).length) throw new HttpError(400, 'Donne-lui au moins un centre d’intérêt : c’est ce qui guide ses lectures.');
-  const p = createPersona(userId, req.body);
-  res.status(201).json({ persona: { ...publicPersona(p), followsYou: false } });
+  const p = createPersona(bubbleId, req.body);
+  res.status(201).json({ persona: publicPersona(personaFor(req.user.id, p.id)) });
 });
 
-const ownPersona = (userId, uuid) => {
-  const p = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ?', idOf('personas', uuid), userId);
+const bubblePersona = (req, uuid) => {
+  const p = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ?', idOf('personas', uuid), req.bubbleId);
   if (!p) throw new HttpError(404, "Ce membre n'existe pas dans ta bulle.");
   return p;
 };
 
-/** Suivre, mettre en sourdine, ou retoucher le portrait d'un membre. */
+/**
+ * Suivre (choix de chaque personne : ses posts arrivent ou non dans son fil) ;
+ * sourdine et portrait (pour toute la bulle : hôte et co-hôtes seulement).
+ */
 router.patch('/personas/:id', (req, res) => {
-  const userId = req.user.id;
-  const p = ownPersona(userId, req.params.id);
+  const me = req.user.id;
+  const p = bubblePersona(req, req.params.id);
   const b = req.body;
+  if (b.followed !== undefined) {
+    if (b.followed) q.run('DELETE FROM persona_unfollows WHERE user_id = ? AND persona_id = ?', me, p.id);
+    else q.run('INSERT OR IGNORE INTO persona_unfollows (user_id, persona_id) VALUES (?, ?)', me, p.id);
+  }
   const text = (key, max, min = 0) => {
     if (b[key] === undefined) return undefined;
     const v = String(b[key]).trim();
@@ -68,7 +96,6 @@ router.patch('/personas/:id', (req, res) => {
     return v;
   };
   const sets = {
-    followed: b.followed === undefined ? undefined : b.followed ? 1 : 0,
     muted: b.muted === undefined ? undefined : b.muted ? 1 : 0,
     display_name: text('name', 40, 2),
     bio: text('bio', 200),
@@ -81,29 +108,32 @@ router.patch('/personas/:id', (req, res) => {
   };
   if (sets.interests === '[]') throw new HttpError(400, 'Garde au moins un centre d’intérêt.');
   const entries = Object.entries(sets).filter(([, v]) => v !== undefined);
-  if (entries.length) q.run(`UPDATE personas SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`, ...entries.map(([, v]) => v), p.id);
+  if (entries.length) {
+    adminOnly(req);
+    q.run(`UPDATE personas SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`, ...entries.map(([, v]) => v), p.id);
+  }
   // Mis en sourdine : ses réactions déjà programmées tombent.
-  if (sets.muted === 1) q.run("UPDATE jobs SET status = 'failed', last_error = 'membre en sourdine' WHERE user_id = ? AND status = 'queued' AND json_extract(payload, '$.personaId') = ?", userId, p.id);
-  const fresh = q.one('SELECT * FROM personas WHERE id = ?', p.id);
-  res.json({ persona: { ...publicPersona(fresh), followsYou: !!fresh.follows_user } });
+  if (sets.muted === 1) q.run("UPDATE jobs SET status = 'failed', last_error = 'membre en sourdine' WHERE user_id = ? AND status = 'queued' AND json_extract(payload, '$.personaId') = ?", req.bubbleId, p.id);
+  res.json({ persona: publicPersona(personaFor(me, p.id)) });
 });
 
 router.delete('/personas/:id', (req, res) => {
-  const userId = req.user.id;
-  const p = ownPersona(userId, req.params.id);
-  deletePersona(userId, p.id);
-  emit(userId, 'me', { followerCount: q.one('SELECT follower_count FROM users WHERE id = ?', userId).follower_count });
+  adminOnly(req);
+  const p = bubblePersona(req, req.params.id);
+  deletePersona(req.bubbleId, p.id);
+  for (const h of q.all('SELECT id FROM users WHERE bubble_id = ?', req.bubbleId)) emit(h.id, 'me', { followerCount: recountFollowers(h.id) });
   // Sous le minimum, un nouveau membre viendra compléter la bulle.
-  res.json({ ok: true, replaced: activeCount(userId) < MIN_CAST });
+  res.json({ ok: true, replaced: activeCount(req.bubbleId) < MIN_CAST });
 });
 
 router.get('/search', (req, res) => {
   rateLimit(`find:${req.user.id}`, 120, 60_000);
-  res.json(searchAll(req.user.id, String(req.query.q || '')));
+  res.json(searchAll(viewerOf(req), String(req.query.q || '')));
 });
 
 router.get('/personas/:handle', (req, res) => {
-  const p = q.one('SELECT * FROM personas WHERE user_id = ? AND handle = ?', req.user.id, req.params.handle);
+  const me = req.user.id;
+  const p = q.one(`${PERSONA_VIEW} WHERE pe.user_id = ? AND pe.handle = ?`, me, me, req.bubbleId, req.params.handle);
   if (!p) throw new HttpError(404, "Ce membre n'existe pas dans ta bulle.");
   const stats = q.one(
     `SELECT (SELECT COUNT(*) FROM posts WHERE persona_id = ?) AS posts,
@@ -113,27 +143,94 @@ router.get('/personas/:handle', (req, res) => {
   );
   const key = p.ai_key_id ? q.one('SELECT * FROM ai_keys WHERE id = ?', p.ai_key_id) : null;
   res.json({
-    persona: { ...publicPersona(p), followsYou: !!p.follows_user, joinedAt: p.created_at, tone: p.tone, worldview: p.worldview, register: p.register, voice: key ? keyLabel(key) : null, ...stats },
-    posts: listPosts(req.user.id, { personaId: p.id, limit: 30 }),
+    persona: { ...publicPersona(p), joinedAt: p.created_at, tone: p.tone, worldview: p.worldview, register: p.register, voice: key ? keyLabel(key) : null, ...stats },
+    posts: listPosts(viewerOf(req), { personaId: p.id, limit: 30 }),
   });
 });
 
-router.get('/me/posts', (req, res) => res.json({ posts: listPosts(req.user.id, { mine: true, limit: 30 }) }));
+/**
+ * Profil d'un proche : ses posts, et les centres d'intérêt que vous avez en commun
+ * (ses autres goûts restent à lui : on ne montre que ce qui vous rapproche).
+ */
+router.get('/people/:handle', (req, res) => {
+  const u = humanByHandle(req.bubbleId, req.params.handle);
+  if (!u) throw new HttpError(404, "Cette personne n'est pas dans ta bulle.");
+  const mine = new Map(topInterests(req.user.id, 30).map((i) => [i.topic, i.weight]));
+  const common = u.id === req.user.id ? [] : topInterests(u.id, 30).filter((i) => mine.has(i.topic)).map((i) => i.topic).slice(0, 8);
+  const stats = q.one(
+    `SELECT (SELECT COUNT(*) FROM posts WHERE author_id = ? AND user_id = ? AND persona_id IS NULL) AS posts,
+            (SELECT COUNT(*) FROM comments WHERE author_id = ? AND user_id = ?) AS comments`,
+    u.id,
+    req.bubbleId,
+    u.id,
+    req.bubbleId
+  );
+  res.json({
+    person: { ...publicHuman(u), followers: u.follower_count, common, ...stats },
+    posts: listPosts(viewerOf(req), { authorId: u.id, limit: 30 }),
+  });
+});
+
+router.get('/me/posts', (req, res) => res.json({ posts: listPosts(viewerOf(req), { authorId: req.user.id, limit: 30 }) }));
 
 // Signe de présence envoyé par le navigateur quand l'onglet est visible et que l'utilisateur interagit.
 // (Le marquage lui-même est fait par loadUser pour toute requête non-GET.)
 router.post('/presence', (_req, res) => res.json({ ok: true }));
 
-router.get('/interests', (req, res) => res.json({ interests: topInterests(req.user.id, 14) }));
+// ---------------------------------------------------------------- profil d'intérêts (chacun le sien)
 
-// "Réveiller la bulle" : un battement de vie immédiat, limité à un toutes les 20 s.
+const interestsPayload = (userId, bubbleId) => ({
+  interests: topInterests(userId, 40),
+  // Suggestions pour démarrer ou compléter : les sujets de la bulle que la personne n'a pas encore.
+  suggestions: [
+    ...new Set([
+      ...bubbleInterests(bubbleId, 24).map((i) => i.topic),
+      ...q.all('SELECT DISTINCT lower(category) AS c FROM feeds WHERE user_id = ?', bubbleId).map((r) => r.c),
+    ]),
+  ]
+    .filter((t) => t && t !== 'divers' && !q.one('SELECT 1 FROM interests WHERE user_id = ? AND topic = ? AND weight > 0.05', userId, t))
+    .slice(0, 24),
+});
+
+router.get('/interests', (req, res) => res.json(interestsPayload(req.user.id, req.bubbleId)));
+
+/** Ajouter des sujets à la main (choix au premier pas dans la bulle, ou depuis son profil). */
+router.post('/interests', (req, res) => {
+  rateLimit(`interests:${req.user.id}`, 60, 600_000);
+  const topics = cleanInterests(Array.isArray(req.body.topics) ? req.body.topics.slice(0, 16) : [req.body.topic]).slice(0, 16);
+  if (!topics.length) throw new HttpError(400, 'Indique au moins un sujet.');
+  // Un choix explicite vaut plusieurs posts sur le sujet.
+  bumpInterests(req.user.id, topics.map((topic) => ({ topic, weight: 1 })), 2);
+  res.status(201).json(interestsPayload(req.user.id, req.bubbleId));
+});
+
+/** Retirer un sujet : il passe en négatif, et le fil « Pour toi » l'évite au lieu de l'ignorer. */
+router.delete('/interests/:topic', (req, res) => {
+  setInterest(req.user.id, String(req.params.topic).slice(0, 32), -1);
+  res.json(interestsPayload(req.user.id, req.bubbleId));
+});
+
+/** « Pendant ton absence » : le résumé depuis la visite précédente (null s'il n'y a rien à dire). */
+router.get('/digest', (req, res) => {
+  const since = req.user.prev_seen_at;
+  res.json({ digest: since && Date.now() - parseTime(since) < 30 * 24 * 3600_000 ? digest(viewerOf(req), since) : null });
+});
+
+/** Le résumé a été lu : il ne revient qu'après la prochaine absence. */
+router.post('/digest/seen', (req, res) => {
+  q.run('UPDATE users SET prev_seen_at = NULL WHERE id = ?', req.user.id);
+  res.json({ ok: true });
+});
+
+// "Réveiller la bulle" : un battement de vie immédiat, limité à un toutes les 20 s pour toute la bulle.
 const lastNudge = new Map();
 router.post('/life/nudge', (req, res) => {
-  const t = lastNudge.get(req.user.id) || 0;
+  const t = lastNudge.get(req.bubbleId) || 0;
   if (Date.now() - t < 20_000) throw new HttpError(429, 'Ta bulle se réveille déjà. Patiente quelques secondes.');
-  if (!hasAI(req.user.id)) throw new HttpError(400, 'Configure ton moteur IA pour réveiller ta bulle.');
-  lastNudge.set(req.user.id, Date.now());
-  planLife(req.user.id);
-  planLife(req.user.id);
+  if (!hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA pour réveiller ta bulle.');
+  lastNudge.set(req.bubbleId, Date.now());
+  planLife(req.bubbleId);
+  planLife(req.bubbleId);
+  emitBubble(req.bubbleId, 'nudge', { by: req.user.display_name }, { except: req.user.id });
   res.json({ ok: true });
 });

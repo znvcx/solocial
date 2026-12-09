@@ -134,7 +134,9 @@ function mountAppearance(root) {
 
 export async function render(view) {
   const u = state.me.user;
-  const est = await api.get('/settings/activity').catch(() => null);
+  const b = state.me.bubble;
+  const owner = !!b?.isOwner;
+  const est = owner ? await api.get('/settings/activity').catch(() => null) : null;
   view.innerHTML = `
     ${stageHead('Réglages')}
     <form class="section" data-profile>
@@ -149,7 +151,16 @@ export async function render(view) {
 
     ${appearanceSection()}
 
-    <section class="section">
+    ${
+      owner
+        ? ''
+        : `<section class="section">
+      <h2>Ta bulle</h2>
+      <p class="lead">Tu fais partie de <b>${esc(b.name)}</b>, la bulle de ${esc(b.host.name)}. Ses membres IA écrivent avec son moteur : l’écho, la verbosité et les clés API se règlent de son côté. Ton fil, tes centres d’intérêt, tes notifications et tes lectures restent à toi.</p>
+      <div class="actions-row"><a class="btn btn-quiet" href="#/proches">${icon.people}Voir les proches</a><a class="btn btn-ghost" href="#/moi">Régler mes centres d’intérêt</a></div>
+    </section>`
+    }
+    <section class="section" ${owner ? '' : 'hidden'}>
       <h2>Ta bulle</h2>
       <div class="echo">
         <label class="field" for="echo"><span>Niveau d’écho : <span class="echo-now" data-echo-now></span></span></label>
@@ -169,20 +180,24 @@ export async function render(view) {
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" ${owner ? '' : 'hidden'}>
       <h2>Moteurs IA</h2>
       <p class="lead">Chaque texte de ta bulle est écrit avec tes clés. Elles sont chiffrées sur le serveur et jamais renvoyées à ton navigateur. Branche plusieurs fournisseurs ou modèles pour des membres aux voix plus variées.</p>
       <div data-engines></div>
     </section>
 
-    <section class="section">
+    <section class="section" ${owner ? '' : 'hidden'}>
       <h2>Consommation</h2>
       <div data-usage></div>
     </section>
 
     <section class="section">
       <h2>Tes données</h2>
-      <p class="lead">Emporte tout ce que contient ton compte : profil, sources, filtres, articles reçus avec leur état (lu, enregistré), membres de ta bulle, posts et discussions. Un fichier JSON lisible ; tes clés API n’y figurent pas.</p>
+      <p class="lead">${
+        owner
+          ? 'Emporte tout ce que contient ta bulle : profil, sources, filtres, articles reçus avec leur état (lu, enregistré), membres, posts et discussions de chacun. Un fichier JSON lisible ; tes clés API n’y figurent pas.'
+          : 'Emporte ce qui est à toi : ton profil, tes centres d’intérêt, tes posts, tes commentaires et tes articles enregistrés. Un fichier JSON lisible.'
+      }</p>
       <div class="actions-row">
         <a class="btn btn-quiet" href="api/settings/export" download>${icon.download}Exporter mes données</a>
         <a class="btn btn-quiet" href="api/feeds/opml" download>${icon.rss}Exporter mes sources (OPML)</a>
@@ -216,7 +231,11 @@ export async function render(view) {
         </div>
       </form>
       <form class="delete-account" id="delete-account" data-delete-form hidden>
-        <p class="lead">Ton compte, ta bulle, tes posts, tes sources et tes clés API seront effacés. C’est définitif.</p>
+        <p class="lead">${
+          owner
+            ? `Ton compte, ta bulle, tes posts, tes sources et tes clés API seront effacés. C’est définitif.${b.humans.length > 1 ? ' Tes proches garderont leur compte, avec chacun une bulle à lui, vide.' : ''}`
+            : 'Ton compte, tes posts, tes commentaires et tes likes seront effacés. C’est définitif.'
+        }</p>
         <label class="field">
           <span>Ton mot de passe, pour confirmer</span>
           <input class="input" type="password" name="password" autocomplete="current-password" required>
@@ -236,8 +255,10 @@ export async function render(view) {
     </section>`;
 
   mountAppearance($('[data-appearance]', view));
-  const refreshUsage = mountUsage($('[data-usage]', view));
-  await mountEngines($('[data-engines]', view), { onChange: refreshUsage });
+  if (owner) {
+    const refreshUsage = mountUsage($('[data-usage]', view));
+    await mountEngines($('[data-engines]', view), { onChange: refreshUsage });
+  }
 
   $('[data-profile]', view).addEventListener('submit', async (e) => {
     e.preventDefault();

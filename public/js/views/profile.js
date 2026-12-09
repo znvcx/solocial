@@ -8,13 +8,53 @@ import { refreshPersonas } from '../app.js';
 
 const agreement = (v = 50) => (v >= 80 ? 'Presque toujours' : v >= 60 ? 'Souvent' : v >= 40 ? 'Une fois sur deux' : v >= 20 ? 'Rarement' : 'Presque jamais');
 const month = (s) => parseTime(s).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+const ROLE = { owner: 'Hôte de la bulle', admin: 'Co-hôte', member: 'Proche' };
+
+/** Tes centres d'intérêt, réglables : ce sont eux qui ordonnent ton fil « Pour toi ». */
+function interestsEditor(interests) {
+  return `<section class="section interests-editor" data-interests>
+    <h2>Ce qui fait ton fil</h2>
+    <p class="lead">Ton fil <b>Pour toi</b> met en avant ces sujets. Ils se nourrissent de ce que tu publies, commentes, aimes, lis et enregistres, et s’estompent quand tu t’en détournes. Retire un sujet pour que ton fil l’évite.</p>
+    <div class="chips">${
+      interests.length
+        ? interests.map((i) => `<span class="chip removable" style="--w:${Math.min(1, i.weight / (interests[0].weight || 1)).toFixed(2)}">${esc(i.topic)}<button type="button" data-drop="${esc(i.topic)}" aria-label="Retirer ${esc(i.topic)}" title="Retirer">${icon.close}</button></span>`).join('')
+        : '<span class="note">Pas encore de sujet : publie, aime, lis, ou ajoute-en un ci-dessous.</span>'
+    }</div>
+    <form class="topic-add" data-add-topic><label class="sr-only" for="topic-add">Ajouter un sujet</label><input class="input" id="topic-add" maxlength="32" placeholder="Ajouter un sujet : rugby, jardinage…"><button class="btn btn-quiet btn-small" type="submit">${icon.plus}Ajouter</button></form>
+  </section>`;
+}
+
+/** Profil d'un proche : ses posts, et ce que vous avez en commun. */
+async function renderHuman(view, handle) {
+  const { person: h, posts } = await api.get(`/people/${encodeURIComponent(handle)}`);
+  view.innerHTML = `
+    ${stageHead(esc(h.name), { back: true, sub: `${h.posts} post${h.posts > 1 ? 's' : ''}` })}
+    <section class="profile">
+      <div class="profile-top">${avatar(h, 96, { halo: true })}</div>
+      <h2>${esc(h.name)} <span class="tag-proche">${ROLE[h.role] || 'Proche'}</span></h2>
+      <div class="handle">@${esc(h.handle)}</div>
+      ${h.bio ? `<p class="bio">${esc(h.bio)}</p>` : ''}
+      <div class="profile-stats">
+        <span><b>${nf(h.followers)}</b> abonné${h.followers > 1 ? 's' : ''}</span>
+        <span><b>${nf(h.comments)}</b> commentaires</span>
+        <span>${h.online ? '<span class="dot-live" aria-hidden="true"></span> là en ce moment' : `Dans la bulle depuis ${month(h.joinedAt)}`}</span>
+      </div>
+      ${h.common.length ? `<p class="note common-title">Vous avez en commun</p><div class="chips">${h.common.map((t) => `<a class="chip follows" href="${topicHref(t)}">${esc(t)}</a>`).join('')}</div>` : ''}
+      <div class="actions-row persona-acts"><a class="btn btn-small btn-primary" href="#/fil?a=${encodeURIComponent(h.handle)}">${icon.chat}L’interpeller dans un post</a></div>
+    </section>
+    <div>${posts.length ? posts.map((p) => postCard(p)).join('') : `<div class="empty"><h2>Pas encore de post</h2><p>${esc(h.name.split(' ')[0])} n’a rien publié pour l’instant. Interpelle-le ou la avec @${esc(h.handle)} !</p></div>`}</div>`;
+  return null;
+}
 
 export async function render(view, handle) {
   view.innerHTML = `${stageHead('Profil', { back: true })}${skeletons(2)}`;
   const me = state.me.user;
+  if (handle && handle.toLowerCase() !== me.handle.toLowerCase() && (state.me.bubble?.humans || []).some((h) => h.handle.toLowerCase() === handle.toLowerCase())) {
+    return renderHuman(view, handle);
+  }
   if (!handle || handle.toLowerCase() === me.handle.toLowerCase()) {
     if (handle) return go('#/moi');
-    const { posts } = await api.get('/me/posts');
+    const [{ posts }, { interests: allInterests }] = await Promise.all([api.get('/me/posts'), api.get('/interests')]);
     const interests = state.me.interests || [];
     view.innerHTML = `
       ${stageHead(esc(me.name), { sub: `${posts.length} post${posts.length > 1 ? 's' : ''}` })}
@@ -25,12 +65,43 @@ export async function render(view, handle) {
         ${me.bio ? `<p class="bio">${esc(me.bio)}</p>` : '<p class="bio note"><a href="#/reglages">Ajoute une bio</a> : les membres la lisent pour mieux te connaître.</p>'}
         <div class="profile-stats">
           <span><b>${nf(me.followerCount)}</b> abonné${me.followerCount > 1 ? 's' : ''}</span>
-          <a href="#/membres"><b>${nf(state.me.counts.personas)}</b> membres dans ta bulle</a>
+          <a href="#/membres"><b>${nf(state.me.counts.personas)}</b> membres IA</a>
+          <a href="#/proches"><b>${nf(state.me.bubble?.humans.length || 1)}</b> dans ${esc(state.me.bubble?.name || 'ta bulle')}</a>
           <span>Membre depuis ${month(me.createdAt)}</span>
         </div>
         ${interests.length ? `<div class="chips" aria-label="Tes centres d’intérêt">${interests.slice(0, 10).map((i) => `<a class="chip" href="${topicHref(i.topic)}" title="Les posts sur ce sujet">${esc(i.topic)}</a>`).join('')}</div>` : ''}
       </section>
+      ${interestsEditor(allInterests)}
       <div>${posts.length ? posts.map((p) => postCard(p)).join('') : '<div class="empty"><h2>Rien publié pour l’instant</h2><p>Ton premier post déclenchera une vague de réactions. Lance-toi depuis ton fil.</p><a class="btn btn-quiet" href="#/">Aller au fil</a></div>'}</div>`;
+    function bindEditor() {
+      const el = $('[data-interests]', view);
+      el.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-drop]');
+        if (!b) return;
+        try {
+          const r = await api.del(`/interests/${encodeURIComponent(b.dataset.drop)}`);
+          toast(`« ${esc(b.dataset.drop)} » retiré : ton fil l’évitera.`);
+          el.outerHTML = interestsEditor(r.interests);
+          bindEditor();
+        } catch (err) {
+          toastError(err);
+        }
+      });
+      el.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const input = e.target.querySelector('input');
+        if (!input.value.trim()) return;
+        try {
+          const r = await api.post('/interests', { topics: [input.value] });
+          el.outerHTML = interestsEditor(r.interests);
+          bindEditor();
+          $('#topic-add', view)?.focus();
+        } catch (err) {
+          toastError(err);
+        }
+      });
+    }
+    bindEditor();
     return null;
   }
 
@@ -55,9 +126,13 @@ export async function render(view, handle) {
       </div>
       <div class="actions-row persona-acts" data-acts>
         <button class="btn btn-small ${p.followed === false ? 'btn-primary' : 'btn-quiet'}" type="button" data-act="follow">${p.followed === false ? 'Suivre' : 'Suivi'}</button>
-        <button class="btn btn-small btn-quiet" type="button" data-act="mute">${p.muted ? `${icon.bell}Réactiver` : `${icon.mute}Sourdine`}</button>
+        ${
+          state.me.bubble?.isAdmin
+            ? `<button class="btn btn-small btn-quiet" type="button" data-act="mute">${p.muted ? `${icon.bell}Réactiver` : `${icon.mute}Sourdine`}</button>
         <button class="btn btn-small btn-quiet" type="button" data-act="edit">${icon.pencil}Modifier</button>
-        <button class="btn btn-small btn-danger" type="button" data-act="exclude">Exclure</button>
+        <button class="btn btn-small btn-danger" type="button" data-act="exclude">Exclure</button>`
+            : ''
+        }
       </div>
       <div data-edit hidden></div>
       <dl class="persona-card">

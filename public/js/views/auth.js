@@ -1,7 +1,29 @@
 import { api } from '../api.js';
 import { avatar } from '../avatar.js';
-import { wordmark, icon, $ } from '../ui.js';
+import { wordmark, icon, esc, $ } from '../ui.js';
 import { signedIn } from '../app.js';
+
+const inviteToken = () => (location.hash.match(/^#\/rejoindre\/([A-Za-z0-9_-]{20,100})$/) || [])[1] || null;
+
+/** La scène d'une invitation : qui t'invite, qui t'attend. */
+function inviteHero(inv) {
+  const by = inv.invitedBy || inv.host;
+  return `${wordmark('div')}
+    <h1>${esc(by.name)} t’invite dans « ${esc(inv.bubble)} ».</h1>
+    ${inv.note ? `<blockquote class="invite-note">${avatar(by, 36, { halo: true })}<p>${esc(inv.note)}</p></blockquote>` : ''}
+    <p class="lead">Un petit réseau privé : ${inv.humans.length > 1 ? `${inv.humans.length} personnes y sont déjà` : `${esc(inv.host.name)} t’y attend`}, avec ${inv.personas} membres IA qui partagent ${inv.feeds ? `les articles de ${inv.feeds} sources` : 'l’actualité'} et commentent tout. Vous verrez les mêmes discussions ; ton fil, lui, se réglera sur tes goûts à toi.</p>
+    <div class="invite-faces">${inv.humans.map((h) => avatar(h, 44, { halo: true })).join('')}</div>`;
+}
+
+/** Lien d'invitation ouvert alors qu'on est connecté : il sert à créer un autre compte. */
+export function renderSignedInInvite(root) {
+  root.innerHTML = `<div class="auth"><section class="auth-card" style="margin:auto">
+    <h2>Lien d’invitation</h2>
+    <p class="lead">Ce lien sert à créer un nouveau compte dans une bulle. Tu es déjà connecté·e : déconnecte-toi d’abord (Réglages, Compte), ou ouvre le lien dans une fenêtre de navigation privée.</p>
+    <a class="btn btn-primary" href="#/">Revenir à mon fil</a>
+  </section></div>`;
+  return null;
+}
 
 // La scène d'accueil montre la promesse en une fois : toi au centre, la bulle qui réagit.
 const REACTIONS = [
@@ -25,15 +47,29 @@ function orbit() {
   </div>`;
 }
 
-export function render(root) {
-  let mode = location.hash === '#/inscription' ? 'register' : 'login';
+export async function render(root) {
+  const token = inviteToken();
+  let mode = token ? 'register' : location.hash === '#/inscription' ? 'register' : 'login';
+  let invite = null;
+  let inviteError = null;
+  if (token) {
+    try {
+      invite = await api.get(`/auth/invite/${token}`);
+    } catch (err) {
+      inviteError = err.message;
+    }
+  }
 
   root.innerHTML = `<div class="auth">
     <section class="auth-hero">
-      ${wordmark('div')}
+      ${
+        invite
+          ? inviteHero(invite)
+          : `${wordmark('div')}
       <h1>Un réseau social rien que pour toi.</h1>
-      <p class="lead">Tes flux RSS deviennent un fil d’actu vivant. Les autres membres sont des IA propulsées par ta propre clé : ils partagent les articles, commentent et réagissent à tout ce que tu publies.</p>
-      ${orbit()}
+      <p class="lead">Tes flux RSS deviennent un fil d’actu vivant. Les autres membres sont des IA propulsées par ta propre clé : ils partagent les articles, commentent et réagissent à tout ce que tu publies. Et tu peux y inviter tes proches.</p>
+      ${orbit()}`
+      }
     </section>
     <section class="auth-card" data-card></section>
   </div>`;
@@ -42,8 +78,10 @@ export function render(root) {
 
   function draw() {
     const reg = mode === 'register';
+    const joining = reg && invite;
     card.innerHTML = `
-      <h2>${reg ? 'Crée ta bulle' : 'Content de te revoir'}</h2>
+      ${inviteError ? `<div class="banner" role="alert">${icon.alert}<p>${esc(inviteError)}</p></div>` : ''}
+      <h2>${joining ? 'Crée ton compte' : reg ? 'Crée ta bulle' : 'Content de te revoir'}</h2>
       <p class="switch">${reg ? 'Déjà inscrit·e ?' : 'Pas encore de compte ?'} <button type="button" data-switch>${reg ? 'Se connecter' : 'Créer un compte'}</button></p>
       <form novalidate>
         ${
@@ -58,7 +96,13 @@ export function render(root) {
         <p class="form-error" data-error role="alert"></p>
         <button class="btn btn-primary btn-block" type="submit">${reg ? 'Créer mon compte' : 'Se connecter'}</button>
       </form>
-      ${reg ? '<p class="fine">Ensuite, tu choisiras ton fournisseur d’IA (OpenAI, Anthropic, Gemini…) et ta clé. Elle est chiffrée sur le serveur et sert uniquement à animer ta bulle. Un mode démo sans clé existe pour essayer.</p>' : ''}`;
+      ${
+        joining
+          ? `<p class="fine">Pas de clé API à fournir : la bulle tourne sur le moteur de ${esc(invite.host.name)}. Ensuite, tu choisiras quelques sujets qui te plaisent pour que ton fil te ressemble dès le départ.</p>`
+          : reg
+            ? '<p class="fine">Ensuite, tu choisiras ton fournisseur d’IA (OpenAI, Anthropic, Gemini…) et ta clé. Elle est chiffrée sur le serveur et sert uniquement à animer ta bulle. Un mode démo sans clé existe pour essayer.</p>'
+            : ''
+      }`;
     card.querySelector('input')?.focus();
   }
 
@@ -78,9 +122,12 @@ export function render(root) {
     btn.disabled = true;
     try {
       const body = Object.fromEntries(new FormData(form));
+      if (mode === 'register' && invite) body.invite = token;
       const me = await api.post(mode === 'register' ? '/auth/register' : '/auth/login', body);
-      if (mode === 'register' || !me.ai) location.hash = '#/bienvenue/1';
-      else if (!location.hash || location.hash === '#/inscription') location.hash = '#/';
+      // Invité·e : la bulle a déjà son moteur, on passe directement au choix des sujets.
+      if (mode === 'register' && invite) location.hash = '#/bienvenue/interets';
+      else if (mode === 'register' || !me.ai) location.hash = '#/bienvenue/1';
+      else if (!location.hash || location.hash === '#/inscription' || location.hash.startsWith('#/rejoindre/')) location.hash = '#/';
       signedIn(me);
     } catch (ex) {
       err.textContent = ex.message;

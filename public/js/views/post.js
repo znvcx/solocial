@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { state, onLive } from '../state.js';
 import { avatar } from '../avatar.js';
-import { postCard, commentItem, stageHead, typingHtml, skeletons, editInPlace } from '../components.js';
+import { postCard, commentItem, stageHead, typingHtml, skeletons, editInPlace, mentionAssist } from '../components.js';
 import { esc, toast, toastError, autosize, $, $$ } from '../ui.js';
 
 const countLabel = (n) => (n ? `${n} commentaire${n > 1 ? 's' : ''}` : '');
@@ -56,6 +56,7 @@ export async function render(view, id) {
   const submit = form.querySelector('[type=submit]');
   const replying = $('[data-replying]', view);
   let replyTo = null;
+  mentionAssist(ta);
   autosize(ta);
   ta.addEventListener('input', () => (submit.disabled = !ta.value.trim()));
   ta.addEventListener('keydown', (e) => {

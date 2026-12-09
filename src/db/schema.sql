@@ -1,4 +1,6 @@
--- Solocial : chaque ligne porte un user_id. Une bulle = un utilisateur.
+-- Solocial : chaque ligne de contenu porte un user_id, celui de la bulle (= l'id de son hôte).
+-- Une bulle peut accueillir plusieurs humains (users.bubble_id) : ils partagent sources, membres IA,
+-- posts et moteurs de l'hôte ; intérêts, notifications et état de lecture restent à chacun.
 
 CREATE TABLE IF NOT EXISTS users (
   id              INTEGER PRIMARY KEY,
@@ -16,6 +18,12 @@ CREATE TABLE IF NOT EXISTS users (
   active_at       TEXT,
   last_life_at    TEXT,
   appearance      TEXT,                         -- JSON { theme, mode, accent } : couleurs choisies dans les réglages
+  bubble_id       INTEGER,                      -- bulle de l'utilisateur : son propre id s'il en est l'hôte
+  bubble_role     TEXT NOT NULL DEFAULT 'member', -- dans la bulle d'un autre : 'admin' (co-hôte) ou 'member'
+  bubble_name     TEXT,                         -- nom de la bulle, choisi par son hôte
+  joined_at       TEXT,                         -- arrivée dans la bulle actuelle
+  present_at      TEXT,                         -- présence réelle de la personne (active_at : celle de sa bulle)
+  prev_seen_at    TEXT,                         -- visite précédente, pour le résumé « pendant ton absence »
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -60,6 +68,7 @@ CREATE TABLE IF NOT EXISTS feeds (
   last_error       TEXT,
   etag             TEXT,              -- en-têtes de cache du serveur : la lecture suivante est conditionnelle
   last_modified    TEXT,
+  added_by         INTEGER REFERENCES users(id) ON DELETE SET NULL, -- qui l'a ajoutée à la bulle
   created_at       TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, url)
 );
@@ -76,8 +85,8 @@ CREATE TABLE IF NOT EXISTS articles (
   published_at  TEXT,
   status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','posted','skipped')),
   sort_at       TEXT,                 -- date de tri : publication, ramenée à l'arrivée si elle est dans le futur
-  read_at       TEXT,                 -- lu par l'utilisateur
-  starred_at    TEXT,                 -- enregistré (favori, à lire plus tard)
+  read_at       TEXT,                 -- lu d'office (vieil article d'une source qu'on vient d'ajouter) ; sinon voir article_marks
+  starred_at    TEXT,                 -- ancien état d'enregistrement, repris dans article_marks
   filtered      INTEGER NOT NULL DEFAULT 0, -- écarté par un filtre de mots-clés : ni partagé ni listé
   full_text     TEXT,                 -- JSON : texte intégral extrait (blocs), en cache
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
@@ -111,12 +120,13 @@ CREATE TABLE IF NOT EXISTS personas (
   UNIQUE (user_id, handle)
 );
 
--- persona_id NULL : écrit par l'utilisateur lui-même.
+-- persona_id NULL : écrit par un humain de la bulle (author_id).
 CREATE TABLE IF NOT EXISTS posts (
   id             INTEGER PRIMARY KEY,
   uuid           TEXT,              -- identifiant public (UUID v4), rempli par déclencheur
   user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   persona_id     INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  author_id      INTEGER REFERENCES users(id) ON DELETE CASCADE,
   article_id     INTEGER REFERENCES articles(id) ON DELETE SET NULL,
   content        TEXT NOT NULL,
   topics         TEXT NOT NULL DEFAULT '[]',
@@ -134,6 +144,7 @@ CREATE TABLE IF NOT EXISTS comments (
   post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   parent_id   INTEGER REFERENCES comments(id) ON DELETE CASCADE,
   persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  author_id   INTEGER REFERENCES users(id) ON DELETE CASCADE,
   content     TEXT NOT NULL,
   angle       TEXT,                 -- angle choisi pour un commentaire de persona
   like_count  INTEGER NOT NULL DEFAULT 0,
@@ -148,11 +159,11 @@ CREATE TABLE IF NOT EXISTS likes (
   post_id     INTEGER REFERENCES posts(id) ON DELETE CASCADE,
   comment_id  INTEGER REFERENCES comments(id) ON DELETE CASCADE,
   persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  author_id   INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- like d'un humain
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   CHECK ((post_id IS NULL) <> (comment_id IS NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS likes_unique
-  ON likes (user_id, IFNULL(post_id, 0), IFNULL(comment_id, 0), IFNULL(persona_id, 0));
+-- Index d'unicité (un like par auteur) : créé par migrate.js, qui connaît la colonne author_id.
 
 -- Filtres de mots-clés : « mute » écarte les articles qui contiennent le terme,
 -- « only » ne garde que ceux qui en contiennent au moins un. feed_id NULL : toutes les sources.
@@ -179,8 +190,10 @@ CREATE TABLE IF NOT EXISTS interests (
 CREATE TABLE IF NOT EXISTS notifications (
   id          INTEGER PRIMARY KEY,
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  type        TEXT NOT NULL CHECK (type IN ('like','comment','reply','follow','comment_like')),
+  type        TEXT NOT NULL CHECK (type IN ('like','comment','reply','follow','comment_like','mention','share','join')),
   persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  actor_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- un humain de la bulle (sinon : persona_id)
+  note        TEXT,                                            -- mot joint à un partage
   post_id     INTEGER REFERENCES posts(id) ON DELETE CASCADE,
   comment_id  INTEGER REFERENCES comments(id) ON DELETE CASCADE,
   read_at     TEXT,
@@ -229,3 +242,52 @@ CREATE INDEX IF NOT EXISTS notifications_post ON notifications (post_id) WHERE p
 CREATE INDEX IF NOT EXISTS notifications_comment ON notifications (comment_id) WHERE comment_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS articles_user_status ON articles (user_id, status);
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions (expires_at);
+
+-- ---------------------------------------------------------------- bulle partagée
+
+-- Liens d'invitation : seul le haché du jeton est gardé, le lien n'est montré qu'une fois.
+CREATE TABLE IF NOT EXISTS invites (
+  id          INTEGER PRIMARY KEY,
+  uuid        TEXT,
+  bubble_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  token_hash  TEXT NOT NULL UNIQUE,
+  role        TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member','admin')),
+  note        TEXT,
+  max_uses    INTEGER NOT NULL DEFAULT 1,
+  uses        INTEGER NOT NULL DEFAULT 0,
+  expires_at  TEXT NOT NULL,
+  revoked_at  TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- État de lecture propre à chaque humain. read_set = 1 : l'état « lu » a été choisi (read_at NULL = non lu).
+CREATE TABLE IF NOT EXISTS article_marks (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  article_id  INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  read_set    INTEGER NOT NULL DEFAULT 0,
+  read_at     TEXT,
+  starred_at  TEXT,
+  PRIMARY KEY (user_id, article_id)
+);
+
+-- Les membres IA qui suivent chaque humain, et ceux que chaque humain ne suit plus.
+CREATE TABLE IF NOT EXISTS persona_follows (
+  persona_id  INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (persona_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS persona_unfollows (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  persona_id  INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, persona_id)
+);
+
+-- « Moins de ce genre » : le post quitte le fil de cette personne seulement.
+CREATE TABLE IF NOT EXISTS post_hides (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, post_id)
+);

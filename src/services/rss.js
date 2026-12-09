@@ -5,6 +5,7 @@ import { HttpError, stripHtml, truncate, rand } from '../lib/util.js';
 import { assertPublicUrl, safeGet, safeFetch } from '../lib/net.js';
 import { enqueue } from '../engine/jobs.js';
 import { emit } from '../lib/events.js';
+import { humanIds } from '../lib/bubble.js';
 import { loadRules, isFiltered } from './filters.js';
 import { htmlToBlocks, blocksLength } from './reader.js';
 import { unreadTotal } from './articles.js';
@@ -161,7 +162,8 @@ export async function fetchFeed(feed, { initial = false } = {}) {
       String(res.headers['last-modified'] || '').slice(0, 100) || null,
       feed.id
     );
-    if (fresh.length) emit(feed.user_id, 'articles', { unread: unreadTotal(feed.user_id) });
+    // Chaque humain de la bulle voit son propre compteur de non lus.
+    if (fresh.length) for (const id of humanIds(feed.user_id)) emit(id, 'articles', { unread: unreadTotal({ id, bubble: feed.user_id }) });
     return { found: items.length, fresh: fresh.length, queued: toPost.length };
   } catch (err) {
     q.run('UPDATE feeds SET last_fetched_at = ?, last_error = ? WHERE id = ?', now(), truncate(err.message, 300), feed.id);

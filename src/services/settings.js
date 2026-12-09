@@ -1,6 +1,7 @@
 import { q, tx, now } from '../db/index.js';
 import { apiKeyContext, decrypt, encrypt, isLegacyCipher } from '../lib/crypto.js';
 import { emit } from '../lib/events.js';
+import { emitBubble } from '../lib/bubble.js';
 import { uuidOf } from '../lib/ids.js';
 import { PROVIDERS } from '../llm/index.js';
 import { priceFor, knownPrice } from '../llm/pricing.js';
@@ -111,16 +112,20 @@ export function publicKey(row) {
 
 export const publicKeys = (userId) => listKeyRows(userId).map(publicKey);
 
+/** Ce qu'un proche voit des moteurs de l'hôte : leur état, jamais leur clé, leur adresse ni leur coût. */
+export const sharedKeys = (bubbleId) =>
+  listKeyRows(bubbleId).map((row) => ({ id: row.uuid, provider: row.provider, label: keyLabel(row), isDefault: !!row.is_default, status: row.status, lastError: row.last_error, shared: true }));
+
 export function markKeyError(userId, keyId, err) {
   const r = q.run("UPDATE ai_keys SET status = 'error', last_error = ?, last_error_at = ? WHERE id = ? AND user_id = ?", err.message, now(), keyId, userId);
   if (!r.changes) return;
   const row = q.one('SELECT * FROM ai_keys WHERE id = ?', keyId);
-  emit(userId, 'ai:error', { keyId: row.uuid, label: keyLabel(row), message: err.message });
+  emitBubble(userId, 'ai:error', { keyId: row.uuid, label: keyLabel(row), message: err.message });
 }
 
 export function markKeyOk(userId, keyId) {
   const r = q.run("UPDATE ai_keys SET status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ? AND user_id = ? AND status <> 'ok'", keyId, userId);
-  if (r.changes) emit(userId, 'ai:ok', { keyId: uuidOf('ai_keys', keyId) });
+  if (r.changes) emitBubble(userId, 'ai:ok', { keyId: uuidOf('ai_keys', keyId) });
 }
 
 /** Le moteur le moins chargé, pour un nouveau persona. */
@@ -140,22 +145,42 @@ export function rebalance(userId) {
   tx(() => personas.forEach((p, i) => q.run('UPDATE personas SET ai_key_id = ? WHERE id = ?', keys[i % keys.length].id, p.id)));
 }
 
-// ---------------------------------------------------------------- intérêts
+// ---------------------------------------------------------------- intérêts (propres à chaque humain)
 
+/** Centres d'intérêt d'une personne, du plus fort au plus faible (les sujets écartés, négatifs, n'en font pas partie). */
 export function topInterests(userId, limit = 8) {
-  return q.all('SELECT topic, weight FROM interests WHERE user_id = ? ORDER BY weight DESC LIMIT ?', userId, limit);
+  return q.all('SELECT topic, weight FROM interests WHERE user_id = ? AND weight > 0.05 ORDER BY weight DESC LIMIT ?', userId, limit);
 }
 
+/** Tout le profil d'une personne, sujets écartés compris : sujet → poids. */
+export const interestMap = (userId) => new Map(q.all('SELECT topic, weight FROM interests WHERE user_id = ?', userId).map((r) => [r.topic, r.weight]));
+
+/** Intérêts cumulés de tous les humains d'une bulle : ce dont la bulle parle, pour le casting. */
+export function bubbleInterests(bubbleId, limit = 8) {
+  return q.all(
+    `SELECT i.topic, SUM(i.weight) AS weight FROM interests i JOIN users u ON u.id = i.user_id
+     WHERE u.bubble_id = ? AND i.weight > 0 GROUP BY i.topic ORDER BY weight DESC LIMIT ?`,
+    bubbleId,
+    limit
+  );
+}
+
+const cleanTopic = (t) => String(t ?? '').toLowerCase().trim().replace(/\s+/g, ' ').slice(0, 32);
+
+/**
+ * Nourrit le profil d'une personne. factor négatif : « moins de ce genre ».
+ * Un poids reste borné (-3 à 12) : un sujet très aimé ne doit pas écraser tout le reste.
+ */
 export function bumpInterests(userId, topics, factor = 1) {
-  if (!topics.length) return;
+  if (!topics?.length) return;
   tx(() => {
     for (const t of topics) {
-      const topic = String(t.topic ?? t).toLowerCase().trim().slice(0, 32);
+      const topic = cleanTopic(t?.topic ?? t);
       if (!topic) continue;
-      const w = (t.weight ?? 1) * factor;
+      const w = (t?.weight ?? 1) * factor;
       q.run(
         `INSERT INTO interests (user_id, topic, weight, mentions, updated_at) VALUES (?, ?, ?, 1, ?)
-         ON CONFLICT (user_id, topic) DO UPDATE SET weight = weight + excluded.weight, mentions = mentions + 1, updated_at = excluded.updated_at`,
+         ON CONFLICT (user_id, topic) DO UPDATE SET weight = MIN(12, MAX(-3, weight + excluded.weight)), mentions = mentions + 1, updated_at = excluded.updated_at`,
         userId,
         topic,
         w,
@@ -164,4 +189,28 @@ export function bumpInterests(userId, topics, factor = 1) {
     }
   });
   emit(userId, 'interests', { interests: topInterests(userId, 14) });
+}
+
+/** Choix explicite : un sujet ajouté à la main compte comme plusieurs posts ; retiré, il est écarté. */
+export function setInterest(userId, topic, weight) {
+  const t = cleanTopic(topic);
+  if (!t) return;
+  q.run(
+    `INSERT INTO interests (user_id, topic, weight, mentions, updated_at) VALUES (?, ?, ?, 1, ?)
+     ON CONFLICT (user_id, topic) DO UPDATE SET weight = excluded.weight, updated_at = excluded.updated_at`,
+    userId,
+    t,
+    weight,
+    now()
+  );
+  emit(userId, 'interests', { interests: topInterests(userId, 14) });
+}
+
+/**
+ * Les goûts changent : chaque heure, tous les poids s'érodent un peu (demi-vie d'environ un mois),
+ * et les sujets devenus insignifiants sont oubliés.
+ */
+export function decayInterests() {
+  q.run('UPDATE interests SET weight = weight * 0.999');
+  q.run('DELETE FROM interests WHERE ABS(weight) < 0.05');
 }

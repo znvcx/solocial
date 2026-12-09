@@ -66,7 +66,8 @@ export async function render(view, id) {
       toastError(err);
     }
   }
-  if (!a.read) patch({ read: true });
+  // opened : l'article a vraiment été ouvert, ce qui nourrit le profil d'intérêts de la personne.
+  if (!a.read) patch({ read: true, opened: true });
 
   root.addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]');

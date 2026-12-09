@@ -8,16 +8,18 @@ import { extractTopics as quickTopics } from '../llm/demo.js';
 import { getContext, bumpInterests } from '../services/settings.js';
 import { ensureCast, pickPersonas, pickDiverse, maybeSpawnMirror } from '../services/personas.js';
 
+// userId : la bulle. L'auteur humain du post ou du commentaire est dans author_id : c'est son profil qui s'enrichit.
 export async function onUserPost(userId, postId) {
   const ctx = getContext(userId);
   const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ? AND persona_id IS NULL', postId, userId);
   if (!ctx || !post) return false;
   await ensureCast(ctx);
+  const authorId = post.author_id || userId;
 
   const topics = await brain.extractTopics(ctx, post.content);
   const names = topics.map((t) => t.topic);
   q.run('UPDATE posts SET topics = ? WHERE id = ?', JSON.stringify(names), postId);
-  bumpInterests(userId, topics, 1);
+  bumpInterests(authorId, topics, 1);
 
   const echo = Math.max(0, ctx.user.echo_level); // le mode hostile (négatif) ne change pas le nombre de likes
 
@@ -43,14 +45,18 @@ export async function onUserPost(userId, postId) {
   }
   // Un nouvel abonné de temps en temps.
   if (chance(0.3)) {
-    const [f] = q.all('SELECT id FROM personas WHERE user_id = ? AND follows_user = 0 AND muted = 0 ORDER BY RANDOM() LIMIT 1', userId);
-    if (f) enqueue(userId, 'persona_follow', { personaId: f.id }, rand(60_000, 5 * 60_000));
+    const [f] = q.all(
+      'SELECT id FROM personas pe WHERE user_id = ? AND muted = 0 AND NOT EXISTS (SELECT 1 FROM persona_follows x WHERE x.persona_id = pe.id AND x.user_id = ?) ORDER BY RANDOM() LIMIT 1',
+      userId,
+      authorId
+    );
+    if (f) enqueue(userId, 'persona_follow', { personaId: f.id, targetId: authorId }, rand(60_000, 5 * 60_000));
   }
 
   // Sujet récurrent sans spécialiste : un nouveau membre arrive, passionné par ce sujet.
-  const spawned = await maybeSpawnMirror(ctx, names);
+  const spawned = await maybeSpawnMirror(ctx, names, authorId);
   if (spawned) {
-    enqueue(userId, 'persona_follow', { personaId: spawned.id }, rand(15_000, 30_000));
+    enqueue(userId, 'persona_follow', { personaId: spawned.id, targetId: authorId }, rand(15_000, 30_000));
     enqueue(userId, 'persona_like', { postId, personaId: spawned.id }, rand(20_000, 40_000));
     enqueue(userId, 'persona_comment', { postId, personaId: spawned.id }, rand(45_000, 90_000));
   }
@@ -95,12 +101,12 @@ export async function onUserComment(userId, commentId) {
     t += rand(5_000, 45_000);
   }
 
-  bumpInterests(userId, topics, 0.5);
+  bumpInterests(comment.author_id || userId, topics, 0.5);
   return ctx.ai.provider !== 'demo' && useLLM;
 }
 
-/** Un like de l'utilisateur sur le post d'un persona renforce légèrement ses intérêts. */
-export function onUserLike(userId, post) {
+/** Un like renforce légèrement les intérêts de la personne qui aime (humainId : la personne, pas la bulle). */
+export function onUserLike(humanId, post) {
   const topics = jsonParse(post.topics, []);
-  if (topics.length) bumpInterests(userId, topics, 0.3);
+  if (topics.length) bumpInterests(humanId, topics, 0.3);
 }

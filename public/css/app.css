@@ -1158,3 +1158,106 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; }
   .reaction { opacity: 1; }
 }
+
+/* ---------- Bulle partagée : proches, fil « Pour toi », invitations ---------- */
+
+/* Une vraie personne : sa marque ne se confond jamais avec un membre IA. */
+.tag-proche { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; margin-left: 2px; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--menthe); background: color-mix(in srgb, var(--menthe) 13%, transparent); vertical-align: 2px; }
+.profile h2 .tag-proche { vertical-align: 5px; margin-left: 6px; }
+.post.is-proche { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--menthe) 70%, transparent); }
+.comment.is-proche .comment-bubble { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--menthe) 30%, transparent); }
+
+/* Pourquoi ce post est là. */
+.why { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; color: var(--ardoise); font-size: var(--t-xs); font-weight: 550; }
+.why svg { width: 14px; height: 14px; flex: none; color: var(--lien); }
+.why a { color: var(--lien); font-weight: 650; }
+.why a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.art .why { margin-bottom: 2px; }
+
+.fil-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 20px; border-bottom: 1px solid var(--filet); }
+.fil-mode .note { font-size: var(--t-xs); }
+.segmented a { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: var(--t-s); font-weight: 600; color: var(--ardoise); transition: background-color 0.18s, color 0.18s, box-shadow 0.18s; }
+.segmented a svg { width: 15px; height: 15px; }
+.segmented a:hover { color: var(--encre); }
+.segmented a[aria-pressed='true'] { background: var(--papier); color: var(--encre); box-shadow: 0 1px 2px color-mix(in srgb, var(--encre) 12%, transparent), 0 2px 8px -2px color-mix(in srgb, var(--encre) 10%, transparent); }
+
+/* « Pendant ton absence » */
+.digest { position: relative; display: flex; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--filet); background: linear-gradient(120deg, color-mix(in srgb, var(--lien) 9%, var(--papier)), var(--papier) 70%); animation: fresh 1.2s ease-out; }
+.digest-faces { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.digest-faces:empty { display: none; }
+.digest-body { flex: 1; min-width: 0; display: grid; gap: 8px; justify-items: start; }
+.digest h2 { margin: 0; font-size: var(--t-l); font-weight: 720; }
+.digest h2 small { font-size: var(--t-xs); font-weight: 550; color: var(--ardoise); margin-left: 6px; }
+.digest ul { margin: 0; padding-left: 18px; color: var(--encre); font-size: var(--t-s); display: grid; gap: 2px; }
+.digest ul a { font-weight: 700; }
+.digest .icon-btn { position: absolute; top: 10px; right: 12px; }
+
+.hidden-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--filet); color: var(--ardoise); font-size: var(--t-s); background: var(--papier-2); }
+.hidden-note p { margin: 0; }
+
+/* Aide à la mention */
+.composer-main, .comment-form form { position: relative; }
+.mention-box { position: absolute; z-index: 40; left: 0; top: 100%; min-width: 240px; max-width: 100%; margin-top: 4px; padding: 4px; border-radius: var(--r-m); background: var(--papier); box-shadow: var(--ombre), 0 0 0 1px var(--filet); display: grid; }
+.mention-box button { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--r-s); text-align: left; font-size: var(--t-s); color: var(--ardoise); }
+.mention-box button b { color: var(--encre); }
+.mention-box button[aria-selected='true'], .mention-box button:hover { background: var(--papier-2); }
+.mention-box .tag-proche { margin-left: auto; }
+
+/* Fenêtre « Montrer à un proche » */
+.dialog { border: 0; padding: 0; border-radius: var(--r-l); background: var(--papier); color: var(--encre); box-shadow: var(--ombre); width: min(420px, calc(100vw - 32px)); }
+.dialog::backdrop { background: color-mix(in srgb, var(--encre) 40%, transparent); backdrop-filter: blur(2px); }
+.dialog form { display: grid; gap: 14px; padding: 22px; }
+.dialog h2 { margin: 0; font-size: var(--t-xl); font-weight: 720; }
+.send-people { display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.send-person { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r-s); cursor: pointer; font-weight: 600; }
+.send-person:hover { background: var(--papier-2); }
+.send-person input { width: 18px; height: 18px; }
+
+/* Page Proches */
+.bubble-name { grid-template-columns: 1fr auto; align-items: end; }
+.member.human .member-info p { display: flex; align-items: center; gap: 6px; -webkit-line-clamp: unset; }
+.member.human .dot-live { margin-left: 0; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.invite-form { display: grid; gap: 14px; }
+.new-link { display: grid; gap: 10px; padding: 14px; border-radius: var(--r-m); background: color-mix(in srgb, var(--menthe) 10%, var(--papier)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--menthe) 30%, transparent); }
+.new-link p { margin: 0; font-size: var(--t-s); }
+.link-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.link-row .input { flex: 1 1 260px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--t-xs); }
+.subhead { margin: 4px 0 0; font-size: var(--t-m); font-weight: 700; }
+.invite-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.invite-list li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-m); background: var(--papier-2); }
+.invite-what { flex: 1; min-width: 0; display: grid; font-size: var(--t-s); }
+.invite-what small { color: var(--ardoise); font-size: var(--t-xs); }
+.shared-grid h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: var(--t-m); }
+.shared-grid h3 svg { width: 18px; height: 18px; color: var(--lien); }
+ul.plain { margin: 0; padding-left: 18px; color: var(--ardoise); font-size: var(--t-s); display: grid; gap: 4px; }
+
+/* Invitation (accueil) */
+.invite-note { display: flex; gap: 12px; align-items: flex-start; margin: 20px 0 0; padding: 14px 16px; border-radius: var(--r-m); background: var(--papier); box-shadow: var(--ombre); max-width: 46ch; }
+.invite-note p { margin: 0; font-size: var(--t-l); line-height: 1.45; }
+.invite-faces { display: flex; margin-top: 24px; }
+.invite-faces > * + * { margin-left: -10px; }
+
+/* Sujets : choix au premier pas, réglage depuis le profil */
+.topic-picker { margin-top: 0; }
+.chip.pick { cursor: pointer; border: 1.5px solid transparent; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
+.chip.pick:hover { border-color: var(--filet); }
+.chip.pick[aria-pressed='true'] { background: var(--accent); color: var(--sur-accent); }
+.topic-add { display: flex; gap: 8px; max-width: 460px; }
+.topic-add .input { flex: 1; }
+.interests-editor .chips { margin-top: 0; }
+.chip.removable { padding-right: 4px; background: color-mix(in srgb, var(--lien) calc(6% + var(--w, 0.5) * 16%), var(--papier)); }
+.chip.removable button { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center; color: var(--ardoise); }
+.chip.removable button:hover { background: var(--papier); color: var(--accent); }
+.chip.removable svg { width: 13px; height: 13px; }
+.common-title { margin: 14px 0 0; }
+.common-title + .chips { margin-top: 6px; }
+
+.notif-icon.n-share svg { color: var(--menthe); }
+.notif.from-proche .notif-body p:first-of-type b { color: var(--menthe); }
+
+@media (max-width: 640px) {
+  .grid-3 { grid-template-columns: 1fr; }
+  .bubble-name { grid-template-columns: 1fr; }
+  .fil-mode .note { display: none; }
+}

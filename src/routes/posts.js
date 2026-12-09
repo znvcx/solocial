@@ -1,48 +1,53 @@
 import { Router } from 'express';
 import { q, tx, now } from '../db/index.js';
-import { HttpError } from '../lib/util.js';
+import { HttpError, jsonParse } from '../lib/util.js';
 import { enqueue } from '../engine/jobs.js';
 import { onUserLike } from '../engine/mirror.js';
 import { getPost, listPosts, listComments, getComment } from '../services/posts.js';
-import { hasAI } from '../services/settings.js';
-import { idOf } from '../lib/ids.js';
+import { rankedFil } from '../services/ranking.js';
+import { hasAI, bumpInterests } from '../services/settings.js';
+import { notify, notifyMentions } from '../services/notifications.js';
+import { idOf, uuidOf } from '../lib/ids.js';
+import { rateLimit } from '../lib/auth.js';
+import { emitBubble, isAdmin, viewerOf } from '../lib/bubble.js';
 
 export const router = Router();
 
-/** Post de l'utilisateur depuis l'UUID public (404 s'il n'existe pas ou n'est pas à lui). */
-const ownPost = (userId, uuid) => {
-  const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', idOf('posts', uuid), userId);
+/** Post de la bulle depuis l'UUID public (404 s'il n'existe pas ou n'est pas dans la bulle). */
+const bubblePost = (req, uuid) => {
+  const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', idOf('posts', uuid), req.bubbleId);
   if (!post) throw new HttpError(404, "Ce post n'existe pas ou plus.");
   return post;
 };
+const isAuthor = (req, row) => !row.persona_id && row.author_id === req.user.id;
+const TIME_RE = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
 
+/**
+ * Le fil. mode=pourtoi : classé pour la personne (at + offset pour les pages suivantes) ;
+ * sinon chronologique (before). Un fil filtré (source, catégorie, sujet) est toujours chronologique.
+ */
 router.get('/', (req, res) => {
-  const userId = req.user.id;
+  const viewer = viewerOf(req);
   const before = req.query.before ? idOf('posts', String(req.query.before)) : null;
   let feedId = null;
   if (req.query.feed) {
-    feedId = q.one('SELECT id FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', String(req.query.feed)), userId)?.id;
+    feedId = q.one('SELECT id FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', String(req.query.feed)), req.bubbleId)?.id;
     if (!feedId) throw new HttpError(404, 'Source introuvable.');
   }
   const category = req.query.category ? String(req.query.category).slice(0, 30) : null;
   const topic = req.query.topic ? String(req.query.topic).trim().slice(0, 40) : null;
-  const mine = req.query.mine === '1';
-  res.json({ posts: listPosts(userId, { before, limit: 20, mine, fil: !mine, feedId, category, topic }) });
+  if (req.query.mode === 'pourtoi' && !before && !feedId && !category && !topic) {
+    const at = TIME_RE.test(String(req.query.at || '')) ? String(req.query.at) : now();
+    const offset = Math.max(0, Math.min(2000, Number.parseInt(req.query.offset, 10) || 0));
+    return res.json(rankedFil(viewer, { at, offset, username: req.user.username }));
+  }
+  res.json({ posts: listPosts(viewer, { before, limit: 20, fil: true, feedId, category, topic }) });
 });
 
 router.get('/:id', (req, res) => {
-  const row = ownPost(req.user.id, req.params.id);
-  res.json({ post: getPost(req.user.id, row.id), comments: listComments(req.user.id, row.id) });
-});
-
-router.post('/', (req, res) => {
-  const content = String(req.body.content || '').trim();
-  if (!content) throw new HttpError(400, 'Écris quelque chose avant de publier.');
-  if (content.length > 1000) throw new HttpError(400, 'Un post est limité à 1000 caractères.');
-  if (!hasAI(req.user.id)) throw new HttpError(400, 'Configure ton moteur IA pour que ta bulle puisse te répondre.');
-  const r = q.run('INSERT INTO posts (user_id, content) VALUES (?, ?)', req.user.id, content);
-  enqueue(req.user.id, 'analyze_user_post', { postId: r.lastInsertRowid });
-  res.status(201).json({ post: getPost(req.user.id, r.lastInsertRowid) });
+  const row = bubblePost(req, req.params.id);
+  const viewer = viewerOf(req);
+  res.json({ post: getPost(req.bubbleId, row.id, viewer), comments: listComments(viewer, row.id) });
 });
 
 const readContent = (body, max, what) => {
@@ -52,76 +57,150 @@ const readContent = (body, max, what) => {
   return content;
 };
 
-/** Corriger son post : le texte change, les réactions déjà reçues restent. */
-router.patch('/:id', (req, res) => {
-  const post = ownPost(req.user.id, req.params.id);
-  if (post.persona_id) throw new HttpError(403, 'Tu ne peux modifier que tes propres posts.');
+router.post('/', (req, res) => {
   const content = readContent(req.body, 1000, 'post');
-  if (content !== post.content) q.run('UPDATE posts SET content = ?, edited_at = ? WHERE id = ?', content, now(), post.id);
-  res.json({ post: getPost(req.user.id, post.id) });
+  if (!hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA pour que ta bulle puisse te répondre.');
+  // Chaque post déclenche une vague de réactions sur les moteurs de l'hôte : un plafond raisonnable par personne.
+  rateLimit(`post:${req.user.id}`, 40, 3600_000);
+  const r = q.run('INSERT INTO posts (user_id, author_id, content) VALUES (?, ?, ?)', req.bubbleId, req.user.id, content);
+  const postId = r.lastInsertRowid;
+  enqueue(req.bubbleId, 'analyze_user_post', { postId });
+  notifyMentions(req.bubbleId, content, { actorId: req.user.id, postId });
+  emitBubble(req.bubbleId, 'post:new', { post: getPost(req.bubbleId, postId) }, { except: req.user.id });
+  res.status(201).json({ post: getPost(req.bubbleId, postId, viewerOf(req)) });
 });
 
+/** Corriger son post : le texte change, les réactions déjà reçues restent. */
+router.patch('/:id', (req, res) => {
+  const post = bubblePost(req, req.params.id);
+  if (!isAuthor(req, post)) throw new HttpError(403, 'Tu ne peux modifier que tes propres posts.');
+  const content = readContent(req.body, 1000, 'post');
+  if (content !== post.content) {
+    q.run('UPDATE posts SET content = ?, edited_at = ? WHERE id = ?', content, now(), post.id);
+    notifyMentions(req.bubbleId, content, { actorId: req.user.id, postId: post.id });
+  }
+  res.json({ post: getPost(req.bubbleId, post.id, viewerOf(req)) });
+});
+
+/** Son propre post ; l'hôte et ses co-hôtes peuvent aussi retirer n'importe quel post de la bulle (modération). */
 router.delete('/:id', (req, res) => {
-  const r = q.run('DELETE FROM posts WHERE id = ? AND user_id = ? AND persona_id IS NULL', idOf('posts', req.params.id), req.user.id);
-  if (!r.changes) throw new HttpError(404, 'Tu ne peux supprimer que tes propres posts.');
+  const post = bubblePost(req, req.params.id);
+  if (!isAuthor(req, post) && !isAdmin(req.user)) throw new HttpError(403, 'Tu ne peux supprimer que tes propres posts.');
+  q.run('DELETE FROM posts WHERE id = ?', post.id);
+  emitBubble(req.bubbleId, 'post:removed', { postId: post.uuid }, { except: req.user.id });
   res.json({ ok: true });
 });
 
 router.post('/:id/like', (req, res) => {
-  const userId = req.user.id;
-  const post = ownPost(userId, req.params.id);
+  const me = req.user.id;
+  const post = bubblePost(req, req.params.id);
   const liked = tx(() => {
-    const del = q.run('DELETE FROM likes WHERE user_id = ? AND post_id = ? AND persona_id IS NULL', userId, post.id);
+    const del = q.run('DELETE FROM likes WHERE post_id = ? AND author_id = ?', post.id, me);
     if (del.changes) {
       q.run('UPDATE posts SET like_count = MAX(0, like_count - 1) WHERE id = ?', post.id);
       return false;
     }
-    q.run('INSERT INTO likes (user_id, post_id) VALUES (?, ?)', userId, post.id);
+    q.run('INSERT INTO likes (user_id, post_id, author_id) VALUES (?, ?, ?)', req.bubbleId, post.id, me);
     q.run('UPDATE posts SET like_count = like_count + 1 WHERE id = ?', post.id);
     return true;
   });
-  if (liked && post.persona_id) onUserLike(userId, post);
-  res.json({ liked, likeCount: q.one('SELECT like_count FROM posts WHERE id = ?', post.id).like_count });
+  const likeCount = q.one('SELECT like_count FROM posts WHERE id = ?', post.id).like_count;
+  if (liked) {
+    if (!isAuthor(req, post)) onUserLike(me, post);
+    if (!post.persona_id) notify(post.author_id, 'like', { actorId: me, postId: post.id });
+  }
+  emitBubble(req.bubbleId, 'like', { postId: post.uuid, likeCount }, { except: me });
+  res.json({ liked, likeCount });
+});
+
+/**
+ * « Moins de ce genre » : le post quitte le fil de la personne et ses sujets perdent du poids dans son profil.
+ * undo : on revient en arrière (le post revient, le profil est rétabli).
+ */
+router.post('/:id/hide', (req, res) => {
+  const post = bubblePost(req, req.params.id);
+  const topics = jsonParse(post.topics, []);
+  if (req.body.undo) {
+    const r = q.run('DELETE FROM post_hides WHERE user_id = ? AND post_id = ?', req.user.id, post.id);
+    if (r.changes) bumpInterests(req.user.id, topics, 0.6);
+    return res.json({ hidden: false });
+  }
+  const r = q.run('INSERT OR IGNORE INTO post_hides (user_id, post_id) VALUES (?, ?)', req.user.id, post.id);
+  if (r.changes) bumpInterests(req.user.id, topics, -0.6);
+  res.json({ hidden: true, topics });
+});
+
+/** Montrer un post à un ou plusieurs proches, avec un mot : ils le reçoivent en notification. */
+router.post('/:id/send', (req, res) => {
+  const post = bubblePost(req, req.params.id);
+  rateLimit(`send:${req.user.id}`, 60, 3600_000);
+  const to = (Array.isArray(req.body.to) ? req.body.to : [req.body.to]).filter(Boolean).slice(0, 24);
+  if (!to.length) throw new HttpError(400, 'Choisis au moins un proche.');
+  const note = String(req.body.note || '').trim().slice(0, 200) || null;
+  let sent = 0;
+  for (const uuid of to) {
+    const target = q.one('SELECT id FROM users WHERE id = ? AND bubble_id = ?', idOf('users', String(uuid)), req.bubbleId);
+    if (!target || target.id === req.user.id) continue;
+    notify(target.id, 'share', { actorId: req.user.id, postId: post.id, note });
+    sent++;
+  }
+  if (!sent) throw new HttpError(404, 'Personne à qui l’envoyer dans ta bulle.');
+  res.json({ sent });
 });
 
 router.post('/:id/comments', (req, res) => {
-  const userId = req.user.id;
-  const post = ownPost(userId, req.params.id);
-  const content = String(req.body.content || '').trim();
-  if (!content) throw new HttpError(400, 'Ton commentaire est vide.');
-  if (content.length > 600) throw new HttpError(400, 'Un commentaire est limité à 600 caractères.');
-  let parentId = null;
+  const me = req.user.id;
+  const post = bubblePost(req, req.params.id);
+  const content = readContent(req.body, 600, 'comment');
+  rateLimit(`comment:${me}`, 120, 3600_000);
+  let parent = null;
   if (req.body.parentId) {
-    const parent = q.one('SELECT id, parent_id FROM comments WHERE id = ? AND post_id = ?', idOf('comments', req.body.parentId), post.id);
+    parent = q.one('SELECT id, parent_id, author_id, persona_id FROM comments WHERE id = ? AND post_id = ?', idOf('comments', req.body.parentId), post.id);
     if (!parent) throw new HttpError(404, 'Le commentaire auquel tu réponds a disparu.');
-    parentId = parent.id;
   }
   const commentId = tx(() => {
     // On stocke le parent réel (pour savoir à qui on répond) ; l'affichage aplatit sur un niveau.
-    const r = q.run('INSERT INTO comments (user_id, post_id, parent_id, content) VALUES (?, ?, ?, ?)', userId, post.id, parentId, content);
+    const r = q.run('INSERT INTO comments (user_id, post_id, parent_id, author_id, content) VALUES (?, ?, ?, ?, ?)', req.bubbleId, post.id, parent?.id ?? null, me, content);
     q.run('UPDATE posts SET comment_count = comment_count + 1 WHERE id = ?', post.id);
     return r.lastInsertRowid;
   });
-  enqueue(userId, 'analyze_user_comment', { commentId });
-  res.status(201).json({ comment: getComment(userId, commentId), commentCount: post.comment_count + 1 });
+  enqueue(req.bubbleId, 'analyze_user_comment', { commentId });
+
+  // Les proches concernés sont prévenus : celui à qui on répond, l'auteur du post, les personnes mentionnées.
+  const told = [];
+  if (parent && !parent.persona_id && parent.author_id !== me) {
+    notify(parent.author_id, 'reply', { actorId: me, postId: post.id, commentId });
+    told.push(parent.author_id);
+  }
+  if (!post.persona_id && post.author_id !== me && !told.includes(post.author_id)) {
+    notify(post.author_id, 'comment', { actorId: me, postId: post.id, commentId });
+    told.push(post.author_id);
+  }
+  notifyMentions(req.bubbleId, content, { actorId: me, postId: post.id, commentId, skip: told });
+
+  const commentCount = q.one('SELECT comment_count FROM posts WHERE id = ?', post.id).comment_count;
+  emitBubble(req.bubbleId, 'comment:new', { postId: post.uuid, comment: getComment(req.bubbleId, commentId), commentCount }, { except: me });
+  res.status(201).json({ comment: getComment(req.bubbleId, commentId, viewerOf(req)), commentCount });
 });
 
-const ownComment = (userId, uuid) => {
-  const c = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ? AND persona_id IS NULL', idOf('comments', uuid), userId);
-  if (!c) throw new HttpError(404, 'Tu ne peux modifier que tes propres commentaires.');
+const bubbleComment = (req, uuid) => {
+  const c = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ?', idOf('comments', uuid), req.bubbleId);
+  if (!c) throw new HttpError(404, 'Commentaire introuvable.');
   return c;
 };
 
 router.patch('/comments/:id', (req, res) => {
-  const c = ownComment(req.user.id, req.params.id);
+  const c = bubbleComment(req, req.params.id);
+  if (!isAuthor(req, c)) throw new HttpError(404, 'Tu ne peux modifier que tes propres commentaires.');
   const content = readContent(req.body, 600, 'comment');
   if (content !== c.content) q.run('UPDATE comments SET content = ?, edited_at = ? WHERE id = ?', content, now(), c.id);
-  res.json({ comment: getComment(req.user.id, c.id) });
+  res.json({ comment: getComment(req.bubbleId, c.id, viewerOf(req)) });
 });
 
 /** Supprimer son commentaire emporte les réponses qui lui sont adressées ; le compteur du post suit. */
 router.delete('/comments/:id', (req, res) => {
-  const c = ownComment(req.user.id, req.params.id);
+  const c = bubbleComment(req, req.params.id);
+  if (!isAuthor(req, c) && !isAdmin(req.user)) throw new HttpError(404, 'Tu ne peux supprimer que tes propres commentaires.');
   const removed = tx(() => {
     const ids = q
       .all(
@@ -135,22 +214,25 @@ router.delete('/comments/:id', (req, res) => {
     return ids;
   });
   const commentCount = q.one('SELECT comment_count FROM posts WHERE id = ?', c.post_id).comment_count;
+  emitBubble(req.bubbleId, 'comment:removed', { postId: uuidOf('posts', c.post_id), removed, commentCount }, { except: req.user.id });
   res.json({ removed, commentCount });
 });
 
 router.post('/comments/:id/like', (req, res) => {
-  const userId = req.user.id;
-  const c = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ?', idOf('comments', req.params.id), userId);
-  if (!c) throw new HttpError(404, 'Commentaire introuvable.');
+  const me = req.user.id;
+  const c = bubbleComment(req, req.params.id);
   const liked = tx(() => {
-    const del = q.run('DELETE FROM likes WHERE user_id = ? AND comment_id = ? AND persona_id IS NULL', userId, c.id);
+    const del = q.run('DELETE FROM likes WHERE comment_id = ? AND author_id = ?', c.id, me);
     if (del.changes) {
       q.run('UPDATE comments SET like_count = MAX(0, like_count - 1) WHERE id = ?', c.id);
       return false;
     }
-    q.run('INSERT INTO likes (user_id, comment_id) VALUES (?, ?)', userId, c.id);
+    q.run('INSERT INTO likes (user_id, comment_id, author_id) VALUES (?, ?, ?)', req.bubbleId, c.id, me);
     q.run('UPDATE comments SET like_count = like_count + 1 WHERE id = ?', c.id);
     return true;
   });
-  res.json({ liked, likeCount: q.one('SELECT like_count FROM comments WHERE id = ?', c.id).like_count });
+  const likeCount = q.one('SELECT like_count FROM comments WHERE id = ?', c.id).like_count;
+  if (liked && !c.persona_id) notify(c.author_id, 'comment_like', { actorId: me, postId: c.post_id, commentId: c.id });
+  emitBubble(req.bubbleId, 'like', { commentId: c.uuid, postId: uuidOf('posts', c.post_id), likeCount }, { except: me });
+  res.json({ liked, likeCount });
 });

@@ -102,7 +102,7 @@ export async function generatePersonas(ctx, { count, focusTopics = [], userInter
 
   const focus = focusTopics.length
     ? `Tous partagent une vraie passion pour : ${focusTopics.join(', ')} (mais pas forcément les mêmes opinions dessus).`
-    : `Le membre principal du réseau s'intéresse à : ${userInterests.join(', ') || 'actualité, tech, culture'}. Une partie des profils partage ces intérêts, avec des avis différents ; les autres apportent de la variété.`;
+    : `Les membres principaux du réseau s'intéressent à : ${userInterests.join(', ') || 'actualité, tech, culture'}. Une partie des profils partage ces intérêts, avec des avis différents ; les autres apportent de la variété.`;
   const sheets = slots
     .map((s, i) => `Fiche ${i + 1} : caractère « ${s.archetype} » ; d'accord avec les autres ${s.agreeableness} % du temps ; registre ${s.register} ; longueur ${s.lengthPref} ; ${s.age} ans.`)
     .join('\n');
@@ -133,14 +133,19 @@ Format : {"personas":[{"displayName":"Prénom Nom ou pseudo","handle":"identifia
   }));
 }
 
-export async function writeArticlePost(ctx, persona, article) {
-  if (isDemo(ctx)) return demo.articlePost(persona, article);
+/** Phrase qui invite à interpeller un proche que l'article devrait intéresser (« @leo, regarde ça »). */
+const audienceLine = (a) =>
+  a ? `Tu sais que ${a.name} (@${a.handle}) s'intéresse à ${a.topics.join(', ')}. Interpelle-le ou la en passant avec @${a.handle}, naturellement, comme on identifie un ami sous un lien.` : '';
+
+export async function writeArticlePost(ctx, persona, article, audience = null) {
+  if (isDemo(ctx)) return demo.articlePost(persona, article, audience);
   const out = await call(ctx, {
     system: personaSystem(ctx, persona),
     prompt: `Tu partages cet article sur ton fil.
 Titre : ${article.title}
 Source : ${article.feed_title || article.category || ''}
 Résumé : ${truncate(article.summary || '', 500)}
+${audienceLine(audience)}
 
 Écris le texte qui accompagne le lien, fidèle à ton caractère et à ta longueur habituelle (280 caractères max).
 Ta réaction découle de tes convictions : elle peut être enthousiaste, critique, inquiète, moqueuse, blasée ou perplexe. Ne recopie pas le titre.
@@ -163,9 +168,12 @@ Format : {"text":"…","topics":["1 à 3 sujets courts en minuscules"]}`,
   return { text: cleanText(out, 400), topics: cleanTopics(out.topics).length ? cleanTopics(out.topics) : [topic] };
 }
 
+// Un post humain : celui d'une des personnes autour de qui le réseau s'est formé.
+const HUMAN = ' (un des membres fondateurs du réseau, que tu connais bien)';
+
 function postContext(post) {
   return [
-    `Post de ${post.authorName}${post.isUserPost ? ' (le membre principal du réseau)' : ''} : « ${truncate(post.content, 500)} »`,
+    `Post de ${post.authorName}${post.isUserPost ? HUMAN : ''} : « ${truncate(post.content, 500)} »`,
     post.articleTitle ? `Article partagé : « ${post.articleTitle} »` : '',
     post.thread?.length
       ? `Commentaires déjà publiés (n'en reprends ni l'idée, ni la formulation, ni le premier mot) :\n${post.thread.map((c) => `- ${c.name} : ${truncate(c.content, 160)}`).join('\n')}`
@@ -199,13 +207,28 @@ export async function writeReply(ctx, persona, post, target, angle) {
     system: personaSystem(ctx, persona),
     prompt: `${postContext(post)}
 
-${target.name}${target.isUser ? ' (le membre principal)' : ''} a écrit en réponse : « ${truncate(target.content, 400)} »
+${target.name}${target.isUser ? HUMAN : ''} a écrit en réponse : « ${truncate(target.content, 400)} »
 Ton angle pour ta réponse : ${ANGLES[angle]?.text || ANGLES.nuance.text}
 Réponds-lui directement, en tutoyant, à ta longueur habituelle (200 caractères max).
 Format : {"text":"…"}`,
     maxTokens: OUT.comment,
   });
   return { text: cleanText(out, 300) };
+}
+
+/** Un nouveau proche arrive dans la bulle : un membre lui souhaite la bienvenue, à sa façon. */
+export async function writeWelcome(ctx, persona, newcomer) {
+  if (isDemo(ctx)) return demo.welcome(persona, newcomer);
+  const out = await call(ctx, {
+    system: personaSystem(ctx, persona),
+    prompt: `${newcomer.name} (@${newcomer.handle}) vient d'arriver sur le réseau${newcomer.host ? `, invité·e par ${newcomer.host}` : ''}.
+Écris un court post pour l'accueillir, avec ton caractère (chaleureux, taquin, blasé…), en le ou la mentionnant avec @${newcomer.handle}. Tu peux lui poser une question pour faire connaissance. 220 caractères max.
+Format : {"text":"…"}`,
+    maxTokens: OUT.comment,
+  });
+  let text = cleanText(out, 320);
+  if (!text.includes(`@${newcomer.handle}`)) text = `@${newcomer.handle} ${text}`;
+  return { text, topics: ['bienvenue'] };
 }
 
 export async function extractTopics(ctx, text) {

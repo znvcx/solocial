@@ -2,7 +2,7 @@
 import { randomTraits, spreadEchoes } from '../services/traits.js';
 
 /** Tables dont les lignes ont un identifiant public (UUID v4) : voir lib/ids.js. */
-export const PUBLIC_ID_TABLES = ['posts', 'comments', 'feeds', 'ai_keys', 'personas', 'notifications', 'users', 'articles', 'filters'];
+export const PUBLIC_ID_TABLES = ['posts', 'comments', 'feeds', 'ai_keys', 'personas', 'notifications', 'users', 'articles', 'filters', 'invites'];
 
 /** Recherche plein texte (FTS5) disponible : sinon, la recherche se rabat sur LIKE. */
 export let ftsEnabled = false;
@@ -10,10 +10,47 @@ export let ftsEnabled = false;
 const columns = (db, table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
 const tableExists = (db, name) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
 
+// Types de notification : la contrainte CHECK ne s'élargit qu'en reconstruisant la table (voir plus bas).
+const NOTIFICATIONS_DDL = `CREATE TABLE notifications (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL CHECK (type IN ('like','comment','reply','follow','comment_like','mention','share','join')),
+  persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  actor_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  note        TEXT,
+  post_id     INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  comment_id  INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  read_at     TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  uuid        TEXT
+)`;
+
+/** v0.6 : nouveaux types de notification (mention, partage, arrivée d'un proche) et auteur humain. */
+function widenNotifications(db) {
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'").get()?.sql || '';
+  if (sql.includes("'join'")) return;
+  const keep = columns(db, 'notifications').filter((c) => ['id', 'user_id', 'type', 'persona_id', 'post_id', 'comment_id', 'read_at', 'created_at', 'uuid'].includes(c)).join(', ');
+  db.exec('BEGIN');
+  try {
+    db.exec(`${NOTIFICATIONS_DDL.replace('CREATE TABLE notifications', 'CREATE TABLE notifications_v6')};
+      INSERT INTO notifications_v6 (${keep}) SELECT ${keep} FROM notifications;
+      DROP TABLE notifications;
+      ALTER TABLE notifications_v6 RENAME TO notifications;
+      CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, id DESC);
+      CREATE INDEX IF NOT EXISTS notifications_post ON notifications (post_id) WHERE post_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS notifications_comment ON notifications (comment_id) WHERE comment_id IS NOT NULL;`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 export function migrate(db) {
   const add = (table, column, def) => {
     if (!columns(db, table).includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
   };
+  widenNotifications(db);
 
   // v0.2 : personnalités plus marquées, angle des commentaires, plusieurs moteurs IA.
   add('personas', 'archetype', "TEXT NOT NULL DEFAULT ''");
@@ -79,6 +116,55 @@ export function migrate(db) {
            CREATE INDEX IF NOT EXISTS articles_starred ON articles (user_id, starred_at) WHERE starred_at IS NOT NULL;
            CREATE INDEX IF NOT EXISTS posts_article ON posts (article_id) WHERE article_id IS NOT NULL;`);
   setupFts(db);
+
+  // v0.6 : bulle partagée. users.bubble_id désigne l'hôte ; toutes les tables de contenu gardent
+  // user_id = la bulle, et l'auteur humain d'un post, d'un commentaire ou d'un like est dans author_id.
+  add('users', 'bubble_id', 'INTEGER');
+  add('users', 'bubble_role', "TEXT NOT NULL DEFAULT 'member'");
+  add('users', 'bubble_name', 'TEXT');
+  add('users', 'joined_at', 'TEXT');
+  add('users', 'present_at', 'TEXT');
+  add('users', 'prev_seen_at', 'TEXT');
+  add('feeds', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  add('posts', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  add('comments', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  add('likes', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  // Un compte créé sans bulle est l'hôte de la sienne. Une bulle disparue (hôte supprimé) rend chacun à la sienne.
+  db.exec(`CREATE TRIGGER IF NOT EXISTS users_bubble_fill AFTER INSERT ON users WHEN NEW.bubble_id IS NULL
+           BEGIN UPDATE users SET bubble_id = NEW.id, joined_at = NEW.created_at WHERE id = NEW.id; END`);
+  db.exec(`UPDATE users SET bubble_id = id, joined_at = COALESCE(joined_at, created_at)
+           WHERE bubble_id IS NULL OR bubble_id NOT IN (SELECT id FROM users)`);
+
+  if (db.prepare('PRAGMA user_version').get().user_version < 6) {
+    db.exec('BEGIN');
+    try {
+      db.exec(`UPDATE posts SET author_id = user_id WHERE persona_id IS NULL AND author_id IS NULL;
+        UPDATE comments SET author_id = user_id WHERE persona_id IS NULL AND author_id IS NULL;
+        UPDATE likes SET author_id = user_id WHERE persona_id IS NULL AND author_id IS NULL;
+        UPDATE feeds SET added_by = user_id WHERE added_by IS NULL;
+        INSERT OR IGNORE INTO persona_follows (persona_id, user_id) SELECT id, user_id FROM personas WHERE follows_user = 1;
+        INSERT OR IGNORE INTO persona_unfollows (user_id, persona_id) SELECT user_id, id FROM personas WHERE followed = 0;
+        INSERT OR IGNORE INTO article_marks (user_id, article_id, read_set, read_at, starred_at)
+          SELECT user_id, id, 1, read_at, starred_at FROM articles WHERE read_at IS NOT NULL OR starred_at IS NOT NULL;
+        UPDATE articles SET read_at = CASE WHEN published_at IS NOT NULL AND published_at < datetime(created_at, '-7 days') THEN created_at END;`);
+      db.exec('PRAGMA user_version = 6');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+  db.exec(`DROP INDEX IF EXISTS likes_unique;
+    CREATE UNIQUE INDEX IF NOT EXISTS likes_once ON likes (user_id, IFNULL(post_id, 0), IFNULL(comment_id, 0), IFNULL(persona_id, 0), IFNULL(author_id, 0));
+    CREATE INDEX IF NOT EXISTS likes_author ON likes (author_id) WHERE author_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS posts_author ON posts (author_id, created_at) WHERE author_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS comments_author ON comments (author_id) WHERE author_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS notifications_actor ON notifications (actor_id) WHERE actor_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS users_bubble ON users (bubble_id);
+    CREATE INDEX IF NOT EXISTS article_marks_article ON article_marks (article_id);
+    CREATE INDEX IF NOT EXISTS persona_follows_user ON persona_follows (user_id);
+    CREATE INDEX IF NOT EXISTS invites_bubble ON invites (bubble_id);
+    CREATE INDEX IF NOT EXISTS posts_created ON posts (user_id, created_at);`);
 
   if (tableExists(db, 'ai_settings')) {
     db.exec(`INSERT INTO ai_keys (user_id, provider, model, api_key_enc, key_hint, base_url, is_default, status, last_error, last_error_at)

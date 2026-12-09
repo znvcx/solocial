@@ -15,7 +15,7 @@ export const AMBIENT_COMMENT_CHANCE = 0.45; // un post d'un membre attire parfoi
 export function sweep() {
   const users = q.all(
     `SELECT u.id, u.activity_level, u.last_life_at FROM users u
-     WHERE u.activity_level > 0 AND u.active_at >= ? AND EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id = u.id)`,
+     WHERE u.bubble_id = u.id AND u.activity_level > 0 AND u.active_at >= ? AND EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id = u.id)`,
     activeSince()
   );
   for (const u of users) {

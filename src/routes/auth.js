@@ -1,13 +1,16 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { q } from '../db/index.js';
+import { q, tx } from '../db/index.js';
 import { config } from '../config.js';
 import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { createSession, destroySession, rateLimit, requireAuth } from '../lib/auth.js';
 import { HttpError, jsonParse } from '../lib/util.js';
-import { publicKeys, topInterests } from '../services/settings.js';
+import { publicKeys, sharedKeys, topInterests } from '../services/settings.js';
 import { unreadCount } from '../services/notifications.js';
 import { unreadTotal } from '../services/articles.js';
+import { bubbleOf, isAdmin, isOwner, roleOf, publicHuman } from '../lib/bubble.js';
+import { findInvite, invitePreview, joinBubble, announceArrival, bubbleName } from '../services/circle.js';
+import { enqueue } from '../engine/jobs.js';
 
 export const router = Router();
 
@@ -17,7 +20,12 @@ const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
 
 export function mePayload(userId) {
   const u = q.one('SELECT * FROM users WHERE id = ?', userId);
-  const keys = publicKeys(userId);
+  const bubbleId = bubbleOf(u);
+  const host = bubbleId === u.id ? u : q.one('SELECT * FROM users WHERE id = ?', bubbleId);
+  // Les clés, leurs adresses et leurs coûts ne regardent que l'hôte ; ses proches ne voient que l'état des moteurs.
+  const keys = isOwner(u) ? publicKeys(bubbleId) : sharedKeys(bubbleId);
+  const viewer = { id: u.id, bubble: bubbleId };
+  const humans = q.all('SELECT * FROM users WHERE bubble_id = ? ORDER BY joined_at, id', bubbleId).map(publicHuman);
   return {
     user: {
       id: u.uuid,
@@ -26,9 +34,9 @@ export function mePayload(userId) {
       name: u.display_name,
       bio: u.bio,
       avatarSeed: u.avatar_seed,
-      echoLevel: u.echo_level,
-      activityLevel: u.activity_level,
-      language: u.language,
+      echoLevel: host.echo_level,
+      activityLevel: host.activity_level,
+      language: host.language,
       followerCount: u.follower_count,
       createdAt: u.created_at,
       appearance: u.appearance ? jsonParse(u.appearance, null) : null,
@@ -36,20 +44,38 @@ export function mePayload(userId) {
     // ai : moteur par défaut (null tant qu'aucun n'est configuré) ; keys : tous les moteurs.
     ai: keys.find((k) => k.isDefault) || keys[0] || null,
     keys,
+    // La bulle : son nom, son hôte, ses humains, et la place de la personne (owner, admin, member).
+    bubble: {
+      name: bubbleName(host),
+      customName: host.bubble_name || null,
+      role: roleOf(u),
+      isOwner: isOwner(u),
+      isAdmin: isAdmin(u),
+      host: { id: host.uuid, handle: host.username, name: host.display_name, avatarSeed: host.avatar_seed },
+      humans,
+    },
     counts: {
-      feeds: q.one('SELECT COUNT(*) AS n FROM feeds WHERE user_id = ?', userId).n,
-      personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n,
-      posts: q.one('SELECT COUNT(*) AS n FROM posts WHERE user_id = ? AND persona_id IS NULL', userId).n,
+      feeds: q.one('SELECT COUNT(*) AS n FROM feeds WHERE user_id = ?', bubbleId).n,
+      personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', bubbleId).n,
+      posts: q.one('SELECT COUNT(*) AS n FROM posts WHERE user_id = ? AND persona_id IS NULL AND author_id = ?', bubbleId, userId).n,
       unread: unreadCount(userId),
-      unreadArticles: unreadTotal(userId),
+      unreadArticles: unreadTotal(viewer),
     },
     interests: topInterests(userId, 14),
   };
 }
 
+/** Aperçu d'une invitation, avant inscription : qui invite, qui attend dans la bulle. */
+router.get('/invite/:token', (req, res) => {
+  rateLimit(`invite:${req.ip}`, 60, 15 * 60_000);
+  res.json(invitePreview(req.params.token));
+});
+
 router.post('/register', (req, res) => {
-  if (!config.allowRegistration) throw new HttpError(403, 'Les inscriptions sont fermées sur ce serveur.');
+  // Une invitation ouvre la porte même quand les inscriptions sont fermées : une instance peut être réservée aux invités.
   rateLimit(`register:${req.ip}`, 10, 3600_000);
+  const invite = req.body.invite ? findInvite(String(req.body.invite)) : null;
+  if (!config.allowRegistration && !invite) throw new HttpError(403, 'Les inscriptions sont fermées sur ce serveur. Il faut un lien d’invitation.');
   const email = String(req.body.email || '').trim();
   const username = String(req.body.username || '').trim();
   const name = String(req.body.name || '').trim();
@@ -60,16 +86,29 @@ router.post('/register', (req, res) => {
   if (password.length < 8 || password.length > 256) throw new HttpError(400, 'Le mot de passe doit faire entre 8 et 256 caractères.');
   if (q.one('SELECT 1 FROM users WHERE email = ?', email)) throw new HttpError(409, 'Un compte existe déjà avec cette adresse.');
   if (q.one('SELECT 1 FROM users WHERE username = ?', username)) throw new HttpError(409, 'Cet identifiant est déjà pris.');
-  const r = q.run(
-    'INSERT INTO users (email, username, display_name, password_hash, avatar_seed, last_seen_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\'))',
-    email,
-    username,
-    name,
-    hashPassword(password),
-    crypto.randomBytes(6).toString('hex')
-  );
-  createSession(res, r.lastInsertRowid);
-  res.status(201).json(mePayload(r.lastInsertRowid));
+  // Une @mention doit désigner une seule personne : pas d'homonyme parmi les membres IA de la bulle.
+  if (invite && q.one('SELECT 1 FROM personas WHERE user_id = ? AND handle = ?', invite.bubble_id, username)) {
+    throw new HttpError(409, 'Un membre de cette bulle porte déjà cet identifiant. Choisis-en un autre.');
+  }
+  const passwordHash = hashPassword(password);
+  const userId = tx(() => {
+    const r = q.run(
+      "INSERT INTO users (email, username, display_name, password_hash, avatar_seed, last_seen_at) VALUES (?, ?, ?, ?, ?, datetime('now'))",
+      email,
+      username,
+      name,
+      passwordHash,
+      crypto.randomBytes(6).toString('hex')
+    );
+    if (invite) joinBubble(r.lastInsertRowid, invite);
+    return r.lastInsertRowid;
+  });
+  if (invite) {
+    announceArrival(invite.bubble_id, userId);
+    enqueue(invite.bubble_id, 'welcome_human', { humanId: userId }, 20_000);
+  }
+  createSession(res, userId);
+  res.status(201).json(mePayload(userId));
 });
 
 router.post('/login', (req, res) => {

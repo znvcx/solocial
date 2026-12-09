@@ -7,6 +7,7 @@ import { setArticlesBadge } from '../app.js';
 
 const VIEWS = [
   ['unread', 'Non lus'],
+  ['foryou', 'Pour toi'],
   ['all', 'Tous'],
   ['starred', 'Enregistrés'],
 ];
@@ -83,12 +84,14 @@ export async function render(view, query = '') {
   const scopeUnread = () => (scope.feed ? counts.feeds[scope.feed] : scope.category ? counts.categories[scope.category] : counts.unread) || 0;
   const setSub = () => {
     const n = scopeUnread();
-    sub.textContent = scope.view === 'filtered' ? 'écartés par tes filtres' : n ? `${n} non lu${n > 1 ? 's' : ''}` : 'tout est lu';
+    sub.textContent =
+      scope.view === 'filtered' ? 'écartés par tes filtres' : scope.view === 'foryou' ? (n ? `${n} non lu${n > 1 ? 's' : ''}, les plus proches de tes goûts d’abord` : 'tout est lu') : n ? `${n} non lu${n > 1 ? 's' : ''}` : 'tout est lu';
   };
   setSub();
 
   function empty() {
     const msg = {
+      foryou: ['Tout est lu', 'Les non lus arriveront ici, classés selon ce que tu lis, aimes et enregistres.'],
       unread: feeds.length ? ['Tout est lu', 'Les nouveaux articles de tes sources arriveront ici. Les anciens restent dans « Tous ».'] : ['Aucune source', 'Ajoute des flux RSS : leurs articles arriveront ici, et les membres de ta bulle en discuteront dans le fil.'],
       all: ['Aucun article', 'Tes sources n’ont encore rien publié, ou elles n’ont pas encore été lues.'],
       starred: ['Rien d’enregistré', 'Le signet d’un article le garde ici, pour le lire plus tard. Raccourci : s.'],
@@ -102,12 +105,14 @@ export async function render(view, query = '') {
     loading = true;
     try {
       const last = items[items.length - 1];
-      const { articles, at } = await api.get(`/articles?${apiQuery(scope)}${last ? `&before=${last.id}` : ''}`);
+      // « Pour toi » se pagine par rang (offset), les autres vues par curseur (before).
+      const page = scope.view === 'foryou' ? (items.length ? `&offset=${items.length}` : '') : last ? `&before=${last.id}` : '';
+      const { articles, at, next } = await api.get(`/articles?${apiQuery(scope)}${page}`);
       if (!last) loadedAt = at;
       if (!last && !articles.length) empty();
       items.push(...articles);
       list.insertAdjacentHTML('beforeend', articles.map(articleRow).join(''));
-      done = articles.length < 30;
+      done = scope.view === 'foryou' ? next == null : articles.length < 30;
       sentinel.hidden = done;
       state.readerList = items.map((a) => a.id);
     } catch (err) {
@@ -180,7 +185,7 @@ export async function render(view, query = '') {
       Object.assign(counts, r);
       setArticlesBadge(r.unread);
       toast(`${r.marked} article${r.marked > 1 ? 's' : ''} marqué${r.marked > 1 ? 's' : ''} comme lu${r.marked > 1 ? 's' : ''}.`);
-      if (scope.view === 'unread') {
+      if (scope.view === 'unread' || scope.view === 'foryou') {
         items = [];
         list.innerHTML = '';
         done = false;

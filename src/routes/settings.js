@@ -15,8 +15,13 @@ import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
 import { idOf, uuidOf } from '../lib/ids.js';
 import { rerollEchoes } from '../services/personas.js';
 import { clearSessionCookie, rateLimit, revokeOtherSessions } from '../lib/auth.js';
+import { isOwner, requireOwner } from '../lib/bubble.js';
+import { dissolveBubble, recountBubble } from '../services/circle.js';
 
 export const router = Router();
+
+// Moteurs IA, consommation, écho et verbosité : la bulle tourne sur les clés de l'hôte, lui seul les règle.
+router.use(['/ai', '/activity'], requireOwner);
 
 router.get('/providers', (_req, res) => res.json(PROVIDERS));
 
@@ -31,6 +36,8 @@ router.put('/profile', (req, res) => {
   if (bio.length > 200) throw new HttpError(400, 'La bio est limitée à 200 caractères.');
   if (!(echo >= ECHO_MIN && echo <= ECHO_MAX)) throw new HttpError(400, `Le niveau d'écho va de ${ECHO_MIN} (hostile) à ${ECHO_MAX}.`);
   if (![0, 1, 2, 3].includes(activity)) throw new HttpError(400, "Niveau d'activité inconnu.");
+  const bubbleWide = ['echoLevel', 'activityLevel', 'language'].some((k) => req.body[k] !== undefined);
+  if (bubbleWide && !isOwner(u)) throw new HttpError(403, 'L’écho, la verbosité et la langue de la bulle se règlent par son hôte.');
   q.run('UPDATE users SET display_name = ?, bio = ?, echo_level = ?, activity_level = ?, language = ? WHERE id = ?', name, bio, Math.round(echo), activity, language, u.id);
   // Le curseur a bougé : chaque membre retire son niveau d'écho autour de la nouvelle position.
   if (Math.round(echo) !== u.echo_level) rerollEchoes(u.id);
@@ -220,15 +227,17 @@ router.post('/sessions/revoke-others', (req, res) => {
  * membres, posts et discussions. Les clés API n'y figurent jamais.
  */
 router.get('/export', (req, res) => {
+  rateLimit(`export:${req.user.id}`, 10, 3600_000);
+  if (!isOwner(req.user)) return exportPersonal(req, res);
   const userId = req.user.id;
-  rateLimit(`export:${userId}`, 10, 3600_000);
   const u = q.one('SELECT * FROM users WHERE id = ?', userId);
   const json = (s) => jsonParse(s, []);
   const feeds = q.all('SELECT * FROM feeds WHERE user_id = ? ORDER BY category, title', userId);
   const feedUrl = new Map(feeds.map((f) => [f.id, f.url]));
   const personas = q.all('SELECT * FROM personas WHERE user_id = ? ORDER BY id', userId);
   const handle = new Map(personas.map((p) => [p.id, p.handle]));
-  const author = (personaId) => (personaId ? `@${handle.get(personaId)}` : `@${u.username}`);
+  const humans = new Map(q.all('SELECT id, username FROM users WHERE id IN (SELECT author_id FROM posts WHERE user_id = ? UNION SELECT author_id FROM comments WHERE user_id = ?)', userId, userId).map((h) => [h.id, h.username]));
+  const author = (personaId, authorId) => (personaId ? `@${handle.get(personaId)}` : `@${humans.get(authorId) || u.username}`);
   const comments = q.all('SELECT * FROM comments WHERE user_id = ? ORDER BY id', userId);
   const byPost = comments.reduce((acc, c) => ((acc[c.post_id] ||= []).push(c), acc), {});
   const commentUuid = new Map(comments.map((c) => [c.id, c.uuid]));
@@ -242,7 +251,12 @@ router.get('/export', (req, res) => {
     interests: q.all('SELECT topic, weight, mentions FROM interests WHERE user_id = ? ORDER BY weight DESC', userId),
     feeds: feeds.map((f) => ({ url: f.url, title: f.title, siteUrl: f.site_url, category: f.category, active: !!f.active, createdAt: f.created_at })),
     filters: q.all('SELECT term, mode, feed_id FROM filters WHERE user_id = ?', userId).map((r) => ({ term: r.term, mode: r.mode, feed: r.feed_id ? feedUrl.get(r.feed_id) : null })),
-    articles: q.all('SELECT * FROM articles WHERE user_id = ? ORDER BY sort_at DESC', userId).map((a) => ({
+    articles: q.all(
+      `SELECT a.*, CASE WHEN m.read_set = 1 THEN m.read_at ELSE a.read_at END AS read_at, m.starred_at AS starred_at
+       FROM articles a LEFT JOIN article_marks m ON m.article_id = a.id AND m.user_id = ? WHERE a.user_id = ? ORDER BY a.sort_at DESC`,
+      userId,
+      userId
+    ).map((a) => ({
       title: a.title,
       link: a.link,
       feed: feedUrl.get(a.feed_id),
@@ -265,12 +279,12 @@ router.get('/export', (req, res) => {
       echoLevel: p.echo_level,
       followed: !!p.followed,
       muted: !!p.muted,
-      followsYou: !!p.follows_user,
+      followsYou: !!q.one('SELECT 1 FROM persona_follows WHERE persona_id = ? AND user_id = ?', p.id, userId),
       joinedAt: p.created_at,
     })),
     posts: q.all('SELECT * FROM posts WHERE user_id = ? ORDER BY id', userId).map((p) => ({
       id: p.uuid,
-      author: author(p.persona_id),
+      author: author(p.persona_id, p.author_id),
       content: p.content,
       article: p.article_id ? articleLink.get(p.article_id) || null : null,
       topics: json(p.topics),
@@ -280,7 +294,7 @@ router.get('/export', (req, res) => {
       comments: (byPost[p.id] || []).map((c) => ({
         id: c.uuid,
         replyTo: c.parent_id ? commentUuid.get(c.parent_id) || null : null,
-        author: author(c.persona_id),
+        author: author(c.persona_id, c.author_id),
         content: c.content,
         likes: c.like_count,
         createdAt: c.created_at,
@@ -292,6 +306,44 @@ router.get('/export', (req, res) => {
   res.type('application/json').send(JSON.stringify(data, null, 2));
 });
 
+/**
+ * Export d'un proche : son profil, ses centres d'intérêt, ce qu'il a écrit dans la bulle et ses articles enregistrés.
+ * Le reste (sources, membres, discussions des autres) appartient à la bulle de l'hôte.
+ */
+function exportPersonal(req, res) {
+  const u = req.user;
+  const json = (s) => jsonParse(s, []);
+  const data = {
+    format: 'solocial-export',
+    version: 1,
+    scope: 'personal',
+    exportedAt: new Date().toISOString(),
+    profile: { handle: u.username, name: u.display_name, email: u.email, bio: u.bio, createdAt: u.created_at, joinedAt: u.joined_at },
+    interests: q.all('SELECT topic, weight, mentions FROM interests WHERE user_id = ? ORDER BY weight DESC', u.id),
+    posts: q.all('SELECT * FROM posts WHERE author_id = ? AND persona_id IS NULL ORDER BY id', u.id).map((p) => ({
+      id: p.uuid,
+      content: p.content,
+      topics: json(p.topics),
+      likes: p.like_count,
+      createdAt: p.created_at,
+      editedAt: p.edited_at,
+    })),
+    comments: q.all('SELECT c.*, p.uuid AS post_uuid FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.author_id = ? ORDER BY c.id', u.id).map((c) => ({
+      id: c.uuid,
+      post: c.post_uuid,
+      content: c.content,
+      createdAt: c.created_at,
+      editedAt: c.edited_at,
+    })),
+    starred: q.all(
+      'SELECT a.title, a.link, m.starred_at FROM article_marks m JOIN articles a ON a.id = m.article_id WHERE m.user_id = ? AND m.starred_at IS NOT NULL ORDER BY m.starred_at DESC',
+      u.id
+    ).map((a) => ({ title: a.title, link: a.link, starredAt: a.starred_at })),
+  };
+  res.set('Content-Disposition', `attachment; filename="solocial-${u.username}-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.type('application/json').send(JSON.stringify(data, null, 2));
+}
+
 router.delete('/account', (req, res) => {
   // Mot de passe redemandé : une session volée ne suffit pas à tout effacer. 403 et non 401 :
   // la session reste valide, seule la confirmation est fausse.
@@ -299,7 +351,11 @@ router.delete('/account', (req, res) => {
   if (!verifyPassword(String(req.body?.password || ''), req.user.password_hash)) {
     throw new HttpError(403, 'Mot de passe incorrect.');
   }
+  // L'hôte s'en va : ses proches repartent chacun avec leur propre bulle (vide), la sienne disparaît.
+  if (isOwner(req.user)) dissolveBubble(req.user.id);
   q.run('DELETE FROM users WHERE id = ?', req.user.id); // sessions, posts, clés… suivent par ON DELETE CASCADE
+  // Un proche s'en va : ses likes et commentaires partent avec lui, les compteurs de la bulle suivent.
+  if (!isOwner(req.user)) recountBubble(req.bubbleId);
   clearSessionCookie(res);
   res.json({ ok: true });
 });

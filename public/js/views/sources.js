@@ -24,33 +24,42 @@ function row(f) {
         <span>${f.posted} partagé${f.posted > 1 ? 's' : ''} sur ${f.articles}</span>
         ${f.active ? '' : '<span>en pause</span>'}
         ${f.lastError ? `<span class="err" title="${esc(f.lastError)}">erreur de lecture</span>` : ''}
+        ${f.addedBy && (state.me.bubble?.humans || []).length > 1 ? `<span>ajoutée par ${esc(f.addedBy)}</span>` : ''}
       </span>
     </div>
     <button class="icon-btn" type="button" data-act="refresh" aria-label="Lire maintenant" title="Lire maintenant">${icon.refresh}</button>
-    <button class="icon-btn" type="button" data-act="toggle" aria-label="${f.active ? 'Mettre en pause' : 'Reprendre'}" title="${f.active ? 'Mettre en pause' : 'Reprendre'}">${f.active ? icon.pause : icon.play}</button>
-    <button class="icon-btn" type="button" data-act="delete" aria-label="Retirer ce flux" title="Retirer">${icon.trash}</button>
+    ${
+      f.canEdit
+        ? `<button class="icon-btn" type="button" data-act="toggle" aria-label="${f.active ? 'Mettre en pause' : 'Reprendre'}" title="${f.active ? 'Mettre en pause' : 'Reprendre'}">${f.active ? icon.pause : icon.play}</button>
+    <button class="icon-btn" type="button" data-act="delete" aria-label="Retirer ce flux" title="Retirer">${icon.trash}</button>`
+        : ''
+    }
   </div>`;
 }
 
 const modeLabel = { mute: 'Masquer', only: 'Ne garder que' };
 
-function filtersSection(feeds, data) {
-  const list = data.filters;
-  return `<section class="section" id="filtres" data-filters>
-    <h2>Filtres de mots-clés</h2>
-    <p class="lead">Un article écarté n’est ni partagé par les membres, ni compté dans les non lus. « Masquer » écarte les articles qui contiennent le mot ; « Ne garder que » écarte tous ceux qui n’en contiennent aucun. Sans tenir compte des accents ni des majuscules, en début de mot : « crypto » écarte aussi « cryptomonnaie ».</p>
-    <form class="filter-form" data-filter-add>
+const filterForm = (feeds) => `<form class="filter-form" data-filter-add>
       <label class="field"><span>Mot ou expression</span><input class="input" name="term" minlength="2" maxlength="60" required placeholder="crypto, ligue 1…"></label>
       <label class="field"><span>Action</span><select class="select" name="mode"><option value="mute">Masquer</option><option value="only">Ne garder que</option></select></label>
       <label class="field"><span>Sources</span><select class="select" name="feedId"><option value="">Toutes</option>${feeds.map((f) => `<option value="${esc(f.id)}">${esc(f.title)}</option>`).join('')}</select></label>
       <button class="btn btn-primary" type="submit">${icon.filter}Ajouter</button>
     </form>
-    <p class="form-error" data-filter-error role="alert"></p>
+    <p class="form-error" data-filter-error role="alert"></p>`;
+
+function filtersSection(feeds, data) {
+  const list = data.filters;
+  if (!data.canEdit && !list.length) return '';
+  return `<section class="section" id="filtres" data-filters>
+    <h2>Filtres de mots-clés</h2>
+    ${data.canEdit ? '' : `<p class="note">Les filtres valent pour toute la bulle : ${esc(state.me.bubble?.host.name || 'l’hôte')} les règle.</p>`}
+    <p class="lead">Un article écarté n’est ni partagé par les membres, ni compté dans les non lus. « Masquer » écarte les articles qui contiennent le mot ; « Ne garder que » écarte tous ceux qui n’en contiennent aucun. Sans tenir compte des accents ni des majuscules, en début de mot : « crypto » écarte aussi « cryptomonnaie ».</p>
+    ${data.canEdit ? filterForm(feeds) : ''}
     ${
       list.length
         ? `<ul class="filter-list">${list
             .map(
-              (r) => `<li data-filter-id="${esc(r.id)}"><span class="chip ${r.mode === 'mute' ? 'muted' : 'follows'}">${modeLabel[r.mode]}</span><b>${esc(r.term)}</b><span class="note">${r.feedTitle ? `dans ${esc(r.feedTitle)}` : 'partout'}</span><button class="icon-btn" type="button" data-filter-del aria-label="Retirer le filtre ${esc(r.term)}" title="Retirer">${icon.close}</button></li>`
+              (r) => `<li data-filter-id="${esc(r.id)}"><span class="chip ${r.mode === 'mute' ? 'muted' : 'follows'}">${modeLabel[r.mode]}</span><b>${esc(r.term)}</b><span class="note">${r.feedTitle ? `dans ${esc(r.feedTitle)}` : 'partout'}</span>${data.canEdit ? `<button class="icon-btn" type="button" data-filter-del aria-label="Retirer le filtre ${esc(r.term)}" title="Retirer">${icon.close}</button>` : ''}</li>`
             )
             .join('')}</ul>`
         : ''
@@ -80,7 +89,7 @@ export async function render(view, query = '') {
           <div class="actions-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Ajouter</button><span class="form-error" data-error role="alert"></span></div>
         </form>
         <div class="actions-row">
-          <label class="btn btn-quiet btn-small file-btn">${icon.upload}Importer un fichier OPML<input type="file" accept=".opml,.xml,text/xml,application/xml" data-opml hidden></label>
+          ${state.me.bubble?.isAdmin ? `<label class="btn btn-quiet btn-small file-btn">${icon.upload}Importer un fichier OPML<input type="file" accept=".opml,.xml,text/xml,application/xml" data-opml hidden></label>` : ''}
           <a class="btn btn-quiet btn-small" href="api/feeds/opml" download>${icon.download}Exporter en OPML</a>
         </div>
         <p class="note">L’import récupère d’un coup tes abonnements d’un autre lecteur RSS (Feedly, Inoreader, NetNewsWire…) ; l’export les emporte vers n’importe quel autre.</p>

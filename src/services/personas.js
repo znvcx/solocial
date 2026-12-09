@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import { q, tx, parseTime } from '../db/index.js';
 import { norm, jsonParse, slugHandle } from '../lib/util.js';
-import { emit } from '../lib/events.js';
+import { emitBubble } from '../lib/bubble.js';
 import * as brain from './brain.js';
-import { topInterests, leastLoadedKey } from './settings.js';
+import { bubbleInterests, leastLoadedKey } from './settings.js';
 import { spreadEchoes, makeSlots } from './traits.js';
 
 export const MIN_CAST = 10;
@@ -13,6 +13,18 @@ export const MAX_CAST = 32;
 export const activeCount = (userId) => q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND muted = 0', userId).n;
 
 export const personaInterests = (p) => jsonParse(p.interests, []);
+
+/**
+ * Membres IA vus par une personne : v_unfollowed (elle ne le suit plus) et v_follows (il la suit).
+ * Paramètres : l'id de la personne, deux fois.
+ */
+export const PERSONA_VIEW = `SELECT pe.*,
+  EXISTS (SELECT 1 FROM persona_unfollows x WHERE x.persona_id = pe.id AND x.user_id = ?) AS v_unfollowed,
+  EXISTS (SELECT 1 FROM persona_follows y WHERE y.persona_id = pe.id AND y.user_id = ?) AS v_follows
+  FROM personas pe`;
+
+/** Un membre IA, tel que le voit une personne de la bulle. */
+export const personaFor = (viewerId, personaId) => q.one(`${PERSONA_VIEW} WHERE pe.id = ?`, viewerId, viewerId, personaId);
 
 export function publicPersona(p) {
   return {
@@ -27,7 +39,8 @@ export function publicPersona(p) {
     archetype: p.archetype,
     agreeableness: p.agreeableness,
     followers: p.followers,
-    followed: p.followed !== 0,
+    followed: !p.v_unfollowed,
+    followsYou: !!p.v_follows,
     muted: !!p.muted,
   };
 }
@@ -49,7 +62,9 @@ function insertPersonas(userId, list) {
 
 function insertPersona(userId, p) {
   let handle = p.handle;
-  for (let i = 2; q.one('SELECT 1 FROM personas WHERE user_id = ? AND handle = ?', userId, handle); i++) handle = `${p.handle}${i}`;
+  // Ni un autre membre IA, ni un humain de la bulle : une @mention doit désigner une seule personne.
+  const taken = (h) => q.one('SELECT 1 FROM personas WHERE user_id = ? AND handle = ?', userId, h) || q.one('SELECT 1 FROM users WHERE bubble_id = ? AND username = ?', userId, h);
+  for (let i = 2; taken(handle); i++) handle = `${p.handle}${i}`;
   const r = q.run(
     `INSERT INTO personas (user_id, handle, display_name, avatar_seed, bio, tone, style, stance, interests, activity, followers,
        archetype, worldview, agreeableness, register, length_pref, ai_key_id)
@@ -93,7 +108,7 @@ async function buildCast(ctx) {
   if (count >= MIN_CAST) return [];
   if (q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n >= MAX_CAST) return [];
   const categories = q.all('SELECT DISTINCT category FROM feeds WHERE user_id = ?', userId).map((r) => r.category);
-  const interests = [...topInterests(userId, 6).map((i) => i.topic), ...categories];
+  const interests = [...bubbleInterests(userId, 6).map((i) => i.topic), ...categories];
   const existing = q.all('SELECT handle, archetype FROM personas WHERE user_id = ?', userId);
   const list = await brain.generatePersonas(ctx, {
     count: MIN_CAST - count,
@@ -102,7 +117,7 @@ async function buildCast(ctx) {
     takenArchetypes: existing.map((r) => r.archetype),
   });
   const created = insertPersonas(userId, list);
-  for (const p of created) emit(userId, 'persona:new', publicPersona(p));
+  for (const p of created) emitBubble(userId, 'persona:new', publicPersona(p));
   return created;
 }
 
@@ -114,9 +129,15 @@ const overlap = (a, b) => {
 
 /** Choisit des personas, en favorisant ceux qui partagent les sujets donnés. */
 export function pickPersonas(userId, { topics = [], n = 1, exclude = [], followedOnly = false } = {}) {
-  const all = q.all('SELECT * FROM personas WHERE user_id = ? AND muted = 0', userId);
+  // followed : suivi par au moins un humain de la bulle (sinon ses posts n'arriveraient dans aucun fil).
+  const all = q.all(
+    `SELECT pe.*, EXISTS (SELECT 1 FROM users h WHERE h.bubble_id = pe.user_id
+       AND NOT EXISTS (SELECT 1 FROM persona_unfollows x WHERE x.persona_id = pe.id AND x.user_id = h.id)) AS followed_any
+     FROM personas pe WHERE pe.user_id = ? AND pe.muted = 0`,
+    userId
+  );
   // Partages d'articles et posts spontanés : par les membres suivis, sinon ils n'arriveraient pas dans le fil.
-  const followed = followedOnly ? all.filter((p) => p.followed) : all;
+  const followed = followedOnly ? all.filter((p) => p.followed_any) : all;
   return (followed.length ? followed : all)
     .filter((p) => !exclude.includes(p.id))
     .map((p) => ({ p, s: overlap(personaInterests(p), topics) * 2 + Math.random() * 1.6 + p.activity * 0.15 }))
@@ -129,10 +150,11 @@ export function pickPersonas(userId, { topics = [], n = 1, exclude = [], followe
  * Effet miroir : si un sujet revient souvent chez l'utilisateur et qu'aucun persona ne le couvre,
  * un nouveau membre passionné par ce sujet arrive et s'abonne.
  */
-export async function maybeSpawnMirror(ctx, topics) {
+export async function maybeSpawnMirror(ctx, topics, authorId = ctx.user.id) {
   const userId = ctx.user.id;
+  // Les sujets forts de la personne qui vient de publier, pas ceux de toute la bulle.
   const strong = q
-    .all('SELECT topic, weight FROM interests WHERE user_id = ? AND weight >= 1.8 ORDER BY weight DESC LIMIT 5', userId)
+    .all('SELECT topic, weight FROM interests WHERE user_id = ? AND weight >= 1.8 ORDER BY weight DESC LIMIT 5', authorId)
     .filter((i) => topics.some((t) => norm(t) === norm(i.topic)));
   if (!strong.length) return null;
   const all = q.all('SELECT * FROM personas WHERE user_id = ?', userId);
@@ -144,7 +166,7 @@ export async function maybeSpawnMirror(ctx, topics) {
   const [spec] = await brain.generatePersonas(ctx, { count: 1, focusTopics: [topic], takenHandles: all.map((p) => p.handle), takenArchetypes: all.map((p) => p.archetype) });
   if (!spec) return null;
   const [p] = insertPersonas(userId, [spec]);
-  emit(userId, 'persona:new', publicPersona(p));
+  emitBubble(userId, 'persona:new', publicPersona(p));
   return p;
 }
 
@@ -200,8 +222,14 @@ export function createPersona(userId, spec) {
       lengthPref: slot.lengthPref,
     },
   ]);
-  emit(userId, 'persona:new', publicPersona(p));
+  emitBubble(userId, 'persona:new', publicPersona(p));
   return p;
+}
+
+/** Nombre d'abonnés (membres IA) d'un humain, recalculé. */
+export function recountFollowers(userId) {
+  q.run('UPDATE users SET follower_count = (SELECT COUNT(*) FROM persona_follows WHERE user_id = ?) WHERE id = ?', userId, userId);
+  return q.one('SELECT follower_count FROM users WHERE id = ?', userId)?.follower_count ?? 0;
 }
 
 /**
@@ -217,6 +245,6 @@ export function deletePersona(userId, personaId) {
       userId
     );
     q.run('UPDATE comments SET like_count = (SELECT COUNT(*) FROM likes l WHERE l.comment_id = comments.id) WHERE user_id = ?', userId);
-    q.run('UPDATE users SET follower_count = (SELECT COUNT(*) FROM personas WHERE user_id = ? AND follows_user = 1) WHERE id = ?', userId, userId);
+    q.run('UPDATE users SET follower_count = (SELECT COUNT(*) FROM persona_follows f WHERE f.user_id = users.id) WHERE bubble_id = ?', userId);
   });
 }

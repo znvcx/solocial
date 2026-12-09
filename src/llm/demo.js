@@ -61,7 +61,7 @@ const score = (p, focus) => p.interests.filter((i) => focus.some((f) => norm(i).
 
 const firstName = (name) => String(name || '').split(' ')[0];
 
-export function articlePost(persona, article) {
+export function articlePost(persona, article, audience = null) {
   const hooks = {
     fan: ['Lu ce matin et je suis ravi·e.', 'Enfin une bonne nouvelle dans mon fil !', 'J’adore ce genre d’article.'],
     curieux: ['Quelqu’un a un avis là-dessus ?', 'Je découvre, et j’ai plein de questions.', 'Vous en pensez quoi ?'],
@@ -78,8 +78,20 @@ export function articlePost(persona, article) {
   const summary = truncate(article.summary?.split(/(?<=[.!?])\s/)[0], 140);
   const critical = ['Je ne vois pas où est la nouvelle, honnêtement.', 'Encore un article qui survend le sujet.', 'Lu en entier. Je reste très dubitatif.', 'Ça m’agace un peu, ce genre d’annonce.'];
   const hook = (persona.agreeableness ?? 50) < 40 && chance(0.7) ? pick(critical) : pick(hooks[persona.stance] || hooks.fan);
-  const text = [voice(hook, persona), summary && chance(0.5) ? `« ${summary} »` : '', pick(tails)].filter(Boolean).join(' ');
+  const nudge = audience ? pick([`@${audience.handle} celui-là est pour toi.`, `@${audience.handle} tu vas aimer.`, `Je pense à toi @${audience.handle}.`]) : '';
+  const text = [nudge, voice(hook, persona), summary && chance(0.5) ? `« ${summary} »` : '', pick(tails)].filter(Boolean).join(' ');
   return { text, topics: extractTopics(`${article.title} ${article.summary || ''}`).map((t) => t.topic) };
+}
+
+export function welcome(persona, newcomer) {
+  const first = String(newcomer.name || '').split(' ')[0] || newcomer.handle;
+  const lines = [
+    `Bienvenue @${newcomer.handle} ! Installe-toi, ici on parle de tout et surtout de rien.`,
+    `Tiens, du monde ! Salut @${newcomer.handle}, tu t'intéresses à quoi, toi ?`,
+    `@${newcomer.handle} bienvenue ${first}. Petit conseil : ne crois pas tout ce que je dis.`,
+    `Une nouvelle tête ! Content·e de te voir @${newcomer.handle}. Présente-toi, on ne mord pas (enfin, presque).`,
+  ];
+  return { text: voice(pick(lines), persona), topics: ['bienvenue'] };
 }
 
 export function spontaneousPost(persona, topic) {

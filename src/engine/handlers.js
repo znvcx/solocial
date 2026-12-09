@@ -1,16 +1,18 @@
 // Chaque type de job = une action d'un persona (ou du moteur).
 import { q, tx } from '../db/index.js';
 import { emit } from '../lib/events.js';
+import { emitBubble, presentHumans } from '../lib/bubble.js';
 import { uuidOf } from '../lib/ids.js';
 import { rand, chance, pick } from '../lib/util.js';
 import { register, enqueue } from './jobs.js';
 import * as brain from '../services/brain.js';
 import { extractTopics as quickTopics } from '../llm/demo.js';
 import { getContext, contextFor, topInterests } from '../services/settings.js';
+import { bestAudience } from '../services/ranking.js';
 import { chooseAngle, REPLY_ANGLES } from '../services/traits.js';
-import { ensureCast, pickPersonas, publicPersona, personaInterests } from '../services/personas.js';
+import { ensureCast, pickPersonas, publicPersona, personaInterests, recountFollowers } from '../services/personas.js';
 import { getPost, getComment, threadForPrompt } from '../services/posts.js';
-import { notify } from '../services/notifications.js';
+import { notify, notifyMentions } from '../services/notifications.js';
 import { fetchFeed } from '../services/rss.js';
 import { onUserPost, onUserComment } from './mirror.js';
 import { plan as planLife, AMBIENT_COMMENT_CHANCE } from './life.js';
@@ -59,14 +61,17 @@ register('article_post', async (userId, { articleId }) => {
   const hint = [art.category, ...quickTopics(art.title).map((t) => t.topic)];
   const [persona] = pickPersonas(userId, { topics: hint, n: 1, followedOnly: true });
   if (!persona) return false;
+  // Un article taillé pour l'un des proches : le membre l'interpelle parfois (« @leo, celui-là est pour toi »).
+  const audience = chance(0.3) ? bestAudience(userId, hint, `${art.title} ${art.summary || ''}`) : null;
   // Chaque persona écrit avec son propre moteur : des voix vraiment différentes.
-  const out = await brain.writeArticlePost(contextFor(ctx, persona), persona, art);
+  const out = await brain.writeArticlePost(contextFor(ctx, persona), persona, art, audience);
   const postId = tx(() => {
     const id = insertPost(userId, persona.id, out.text, out.topics?.length ? out.topics : hint.slice(0, 2), art.id);
     q.run("UPDATE articles SET status = 'posted' WHERE id = ?", art.id);
     return id;
   });
-  emit(userId, 'post:new', { post: getPost(userId, postId) });
+  emitBubble(userId, 'post:new', { post: getPost(userId, postId) });
+  notifyMentions(userId, out.text, { personaId: persona.id, postId });
   scheduleAmbient(userId, postId, persona.id, out.topics || hint);
   return true;
 });
@@ -74,7 +79,10 @@ register('article_post', async (userId, { articleId }) => {
 register('persona_post', async (userId, { personaId } = {}) => {
   const ctx = getContext(userId);
   if (!ctx) return false;
-  const interests = topInterests(userId, 5).map((i) => i.topic);
+  // Effet miroir de la personne qui est là : la bulle parle de ce qui passionne ceux qui la regardent.
+  const here = presentHumans(userId);
+  const focus = here.length ? pick(here).id : userId;
+  const interests = topInterests(focus, 5).map((i) => i.topic);
   // Effet miroir : plus d'une fois sur deux, on parle de ce qui passionne l'utilisateur.
   const mirrorTopic = interests.length && chance(0.55) ? pick(interests) : null;
   const persona = personaId
@@ -85,15 +93,16 @@ register('persona_post', async (userId, { personaId } = {}) => {
   const headlines = q.all("SELECT title FROM articles WHERE user_id = ? AND status = 'posted' ORDER BY id DESC LIMIT 3", userId).map((a) => a.title);
   const out = await brain.writeSpontaneousPost(contextFor(ctx, persona), persona, { topic, headlines });
   const postId = insertPost(userId, persona.id, out.text, out.topics);
-  emit(userId, 'post:new', { post: getPost(userId, postId) });
+  emitBubble(userId, 'post:new', { post: getPost(userId, postId) });
+  notifyMentions(userId, out.text, { personaId: persona.id, postId });
   scheduleAmbient(userId, postId, persona.id, out.topics);
   return true;
 });
 
 const commentWithName = (userId, id) =>
   q.one(
-    `SELECT c.*, COALESCE(pe.display_name, u.display_name) AS name, pe.handle AS handle FROM comments c
-     JOIN users u ON u.id = c.user_id LEFT JOIN personas pe ON pe.id = c.persona_id
+    `SELECT c.*, COALESCE(pe.display_name, u.display_name) AS name, COALESCE(pe.handle, u.username) AS handle FROM comments c
+     LEFT JOIN users u ON u.id = c.author_id LEFT JOIN personas pe ON pe.id = c.persona_id
      WHERE c.id = ? AND c.user_id = ?`,
     id,
     userId
@@ -113,7 +122,7 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
   }
   if (!parent && post.persona_id === persona.id) return false;
 
-  emit(userId, 'typing', { postId: uuidOf('posts', postId), persona: publicPersona(persona) });
+  emitBubble(userId, 'typing', { postId: uuidOf('posts', postId), persona: publicPersona(persona) });
   const full = getPost(userId, postId);
   const ctxPost = {
     authorName: full.author.name,
@@ -146,10 +155,18 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
     return r.lastInsertRowid;
   });
   const count = q.one('SELECT comment_count FROM posts WHERE id = ?', postId).comment_count;
-  emit(userId, 'comment:new', { postId: uuidOf('posts', postId), comment: getComment(userId, commentId), commentCount: count });
+  emitBubble(userId, 'comment:new', { postId: uuidOf('posts', postId), comment: getComment(userId, commentId), commentCount: count });
 
-  if (parent && !parent.persona_id) notify(userId, 'reply', { personaId, postId, commentId });
-  else if (!post.persona_id) notify(userId, 'comment', { personaId, postId, commentId });
+  // Prévenir l'humain concerné : celui à qui le membre répond, sinon l'auteur du post.
+  const told = [];
+  if (parent && !parent.persona_id && parent.author_id) {
+    notify(parent.author_id, 'reply', { personaId, postId, commentId });
+    told.push(parent.author_id);
+  } else if (!post.persona_id && post.author_id) {
+    notify(post.author_id, 'comment', { personaId, postId, commentId });
+    told.push(post.author_id);
+  }
+  notifyMentions(userId, text, { personaId, postId, commentId, skip: told });
   return true;
 });
 
@@ -163,8 +180,8 @@ register('persona_like', async (userId, { postId = null, commentId = null, perso
     if (!r.changes) return false;
     q.run('UPDATE posts SET like_count = like_count + 1 WHERE id = ?', postId);
     const likeCount = q.one('SELECT like_count FROM posts WHERE id = ?', postId).like_count;
-    emit(userId, 'like', { postId: uuidOf('posts', postId), likeCount, persona: publicPersona(persona) });
-    if (!post.persona_id) notify(userId, 'like', { personaId, postId });
+    emitBubble(userId, 'like', { postId: uuidOf('posts', postId), likeCount, persona: publicPersona(persona) });
+    if (!post.persona_id) notify(post.author_id, 'like', { personaId, postId });
   } else if (commentId) {
     const c = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ?', commentId, userId);
     if (!c || c.persona_id === personaId) return false;
@@ -172,19 +189,46 @@ register('persona_like', async (userId, { postId = null, commentId = null, perso
     if (!r.changes) return false;
     q.run('UPDATE comments SET like_count = like_count + 1 WHERE id = ?', commentId);
     const likeCount = q.one('SELECT like_count FROM comments WHERE id = ?', commentId).like_count;
-    emit(userId, 'like', { commentId: uuidOf('comments', commentId), postId: uuidOf('posts', c.post_id), likeCount, persona: publicPersona(persona) });
-    if (!c.persona_id) notify(userId, 'comment_like', { personaId, postId: c.post_id, commentId });
+    emitBubble(userId, 'like', { commentId: uuidOf('comments', commentId), postId: uuidOf('posts', c.post_id), likeCount, persona: publicPersona(persona) });
+    if (!c.persona_id) notify(c.author_id, 'comment_like', { personaId, postId: c.post_id, commentId });
   }
   return false;
 });
 
-register('persona_follow', async (userId, { personaId }) => {
-  const r = q.run('UPDATE personas SET follows_user = 1 WHERE id = ? AND user_id = ? AND follows_user = 0 AND muted = 0', personaId, userId);
+// Un membre s'abonne à un humain de la bulle (par défaut l'hôte, pour les jobs d'avant la bulle partagée).
+register('persona_follow', async (userId, { personaId, targetId = userId }) => {
+  const persona = q.one('SELECT id FROM personas WHERE id = ? AND user_id = ? AND muted = 0', personaId, userId);
+  const target = q.one('SELECT id FROM users WHERE id = ? AND bubble_id = ?', targetId, userId);
+  if (!persona || !target) return false;
+  const r = q.run('INSERT OR IGNORE INTO persona_follows (persona_id, user_id) VALUES (?, ?)', personaId, targetId);
   if (!r.changes) return false;
-  q.run('UPDATE users SET follower_count = follower_count + 1 WHERE id = ?', userId);
-  emit(userId, 'me', { followerCount: q.one('SELECT follower_count FROM users WHERE id = ?', userId).follower_count });
-  notify(userId, 'follow', { personaId });
+  emit(targetId, 'me', { followerCount: recountFollowers(targetId) });
+  notify(targetId, 'follow', { personaId });
   return false;
+});
+
+// Un proche vient d'arriver : un membre l'accueille publiquement, d'autres suivront.
+register('welcome_human', async (userId, { humanId }) => {
+  const ctx = getContext(userId);
+  const human = q.one('SELECT * FROM users WHERE id = ? AND bubble_id = ?', humanId, userId);
+  if (!ctx || !human) return false;
+  await ensureCast(ctx);
+  const [persona] = pickPersonas(userId, { n: 1, followedOnly: true });
+  if (!persona) return false;
+  const host = human.id === userId ? null : ctx.user.display_name;
+  const out = await brain.writeWelcome(contextFor(ctx, persona), persona, { name: human.display_name, handle: human.username, host });
+  const postId = insertPost(userId, persona.id, out.text, out.topics);
+  emitBubble(userId, 'post:new', { post: getPost(userId, postId) });
+  notifyMentions(userId, out.text, { personaId: persona.id, postId });
+  scheduleAmbient(userId, postId, persona.id, out.topics);
+  // Quelques membres s'abonnent au nouveau venu dans l'heure.
+  let t = rand(60_000, 4 * 60_000);
+  for (const p of pickPersonas(userId, { n: rand(2, 4), exclude: [persona.id] })) {
+    enqueue(userId, 'persona_follow', { personaId: p.id, targetId: humanId }, t);
+    t += rand(2 * 60_000, 12 * 60_000);
+  }
+  enqueue(userId, 'persona_follow', { personaId: persona.id, targetId: humanId }, rand(20_000, 50_000));
+  return true;
 });
 
 register('analyze_user_post', async (userId, { postId }) => onUserPost(userId, postId));

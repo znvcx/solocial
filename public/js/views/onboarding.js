@@ -19,7 +19,82 @@ function frame(step, body) {
   </div>`;
 }
 
+/** Saisie de sujets : des pastilles à cocher, et un champ pour en ajouter. Renvoie la liste choisie. */
+export function topicPicker(host, suggestions, chosen = new Set()) {
+  const all = [...new Set([...suggestions, ...chosen])];
+  const draw = () => {
+    host.innerHTML = `<div class="chips topic-picker">${all
+      .map((t) => `<button type="button" class="chip pick" aria-pressed="${chosen.has(t)}" data-topic="${esc(t)}">${esc(t)}</button>`)
+      .join('')}</div>
+      <form class="topic-add" data-topic-add><label class="sr-only" for="topic-new">Autre sujet</label><input class="input" id="topic-new" maxlength="32" placeholder="Un autre sujet : jardinage, rugby, jazz…"><button class="btn btn-quiet btn-small" type="submit">Ajouter</button></form>`;
+  };
+  draw();
+  host.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-topic]');
+    if (!b) return;
+    const t = b.dataset.topic;
+    chosen.has(t) ? chosen.delete(t) : chosen.add(t);
+    b.setAttribute('aria-pressed', String(chosen.has(t)));
+    host.dispatchEvent(new Event('change'));
+  });
+  host.addEventListener('submit', (e) => {
+    if (!e.target.matches('[data-topic-add]')) return;
+    e.preventDefault();
+    const input = e.target.querySelector('input');
+    const t = input.value.trim().toLowerCase().slice(0, 32);
+    if (!t) return;
+    if (!all.includes(t)) all.push(t);
+    chosen.add(t);
+    draw();
+    host.querySelector('#topic-new').focus();
+    host.dispatchEvent(new Event('change'));
+  });
+  return chosen;
+}
+
+/** Arrivée d'un proche invité : pas de moteur à brancher, juste ce qui lui plaît, pour que son fil lui ressemble tout de suite. */
+async function renderInterests(root) {
+  const b = state.me.bubble;
+  root.innerHTML = `<div class="onboard">
+    <div class="onboard-top">${wordmark('div')}</div>
+    <div class="onboard-card">
+      <header>
+        <div class="forming">${avatar(state.me.user, 52, { halo: true })}<h1>Bienvenue dans ${esc(b.name)}</h1></div>
+        <p>Tu vas voir les mêmes articles et les mêmes discussions que ${esc(b.host.name)}${b.humans.length > 2 ? ' et les autres' : ''}. Ton fil, lui, est à toi : il met en avant ce qui t’intéresse. Choisis quelques sujets pour démarrer ; il s’affinera ensuite avec ce que tu aimes, commentes et lis.</p>
+      </header>
+      <div class="section" data-picker><p class="loader">Chargement…</p></div>
+      <footer>
+        <span class="note" data-count>Choisis au moins trois sujets, ou passe cette étape.</span>
+        <button class="btn btn-primary" type="button" data-next>Passer</button>
+      </footer>
+    </div>
+  </div>`;
+  const { suggestions } = await api.get('/interests');
+  const picker = $('[data-picker]', root);
+  const chosen = topicPicker(picker, suggestions.length ? suggestions : ['actualité', 'sciences', 'cuisine', 'sport', 'musique', 'cinéma', 'voyage', 'tech', 'lecture', 'jeux vidéo']);
+  const next = $('[data-next]', root);
+  picker.addEventListener('change', () => {
+    next.textContent = chosen.size ? 'Entrer dans mon fil' : 'Passer';
+    $('[data-count]', root).textContent = chosen.size ? `${chosen.size} sujet${chosen.size > 1 ? 's' : ''} choisi${chosen.size > 1 ? 's' : ''}` : 'Choisis au moins trois sujets, ou passe cette étape.';
+  });
+  next.addEventListener('click', async () => {
+    next.disabled = true;
+    try {
+      if (chosen.size) await api.post('/interests', { topics: [...chosen] });
+      state.me = await api.get('/auth/me');
+      go('#/');
+    } catch (ex) {
+      next.disabled = false;
+      toastError(ex);
+    }
+  });
+  return null;
+}
+
 export async function render(root, step) {
+  if (step === 'interets') return renderInterests(root);
+  // Un proche n'a pas de moteur à configurer : la bulle tourne sur celui de son hôte.
+  if (state.me.bubble && !state.me.bubble.isOwner) return go('#/bienvenue/interets');
   if (step > 1 && !state.me.ai) return go('#/bienvenue/1');
 
   if (step === 1) {

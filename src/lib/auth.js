@@ -43,7 +43,15 @@ export function revokeOtherSessions(req, userId) {
   return q.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', userId, token ? sha256(token) : '').changes;
 }
 
-export const markActive = (userId) => q.run('UPDATE users SET active_at = ? WHERE id = ?', now(), userId);
+/** Signe de présence : la personne est là, et sa bulle se réveille (elle vit tant qu'un de ses humains est là). */
+export function markActive(userId) {
+  const t = now();
+  q.run('UPDATE users SET present_at = ?, active_at = ? WHERE id = ?', t, t, userId);
+  q.run('UPDATE users SET active_at = ? WHERE id = (SELECT bubble_id FROM users WHERE id = ?) AND id <> ?', t, userId, userId);
+}
+
+// Au-delà de 3 heures sans visite, la visite précédente sert de repère au résumé « pendant ton absence ».
+const VISIT_GAP_MS = 3 * 3600_000;
 
 /** Vrai si l'utilisateur a donné signe de vie dans les IDLE_MINUTES dernières minutes. */
 export const activeSince = () => now(-config.idleMinutes * 60_000);
@@ -60,13 +68,16 @@ export function loadUser(req, _res, next) {
     );
     if (row) {
       req.user = row;
+      req.bubbleId = row.bubble_id || row.id;
       // Throttle : on ne réécrit last_seen qu'une fois par minute.
-      if (Date.now() - parseTime(row.last_seen_at) > 60_000) {
+      const gap = Date.now() - parseTime(row.last_seen_at);
+      if (gap > 60_000) {
+        if (gap > VISIT_GAP_MS && row.last_seen_at) q.run('UPDATE users SET prev_seen_at = ? WHERE id = ?', row.last_seen_at, row.id);
         q.run('UPDATE users SET last_seen_at = ? WHERE id = ?', now(), row.id);
       }
       // Une action (POST, PATCH…) prouve la présence ; une simple lecture non :
       // un onglet oublié qui recharge son fil ne doit pas tenir la bulle éveillée.
-      if (req.method !== 'GET' && Date.now() - parseTime(row.active_at) > 15_000) markActive(row.id);
+      if (req.method !== 'GET' && Date.now() - parseTime(row.present_at) > 15_000) markActive(row.id);
     }
   }
   next();

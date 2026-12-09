@@ -5,8 +5,8 @@ import { stageHead, skeletons } from '../components.js';
 import { esc, icon, timeAgo, $ } from '../ui.js';
 import { setBadge } from '../app.js';
 
-const ICONS = { like: icon.heart, comment_like: icon.heart, comment: icon.chat, reply: icon.reply, follow: icon.follow };
-const CLASS = { like: 'n-like', comment_like: 'n-like', comment: 'n-comment', reply: 'n-reply', follow: 'n-follow' };
+const ICONS = { like: icon.heart, comment_like: icon.heart, comment: icon.chat, reply: icon.reply, follow: icon.follow, mention: icon.bell, share: icon.send, join: icon.invite };
+const CLASS = { like: 'n-like', comment_like: 'n-like', comment: 'n-comment', reply: 'n-reply', follow: 'n-follow', mention: 'n-reply', share: 'n-share', join: 'n-follow' };
 
 // Les likes consécutifs sur un même post sont regroupés, comme sur un vrai réseau.
 function group(list) {
@@ -36,13 +36,18 @@ function item(n) {
     comment: `${who} a commenté ton post`,
     reply: `${who} t’a répondu`,
     follow: `${who} s’est abonné·e à toi`,
+    mention: `${who} parle de toi`,
+    share: `${who} veut te montrer un post`,
+    join: `${who} a rejoint ta bulle`,
   }[n.type];
-  const excerpt = n.type === 'comment' || n.type === 'reply' ? n.commentExcerpt : n.type === 'comment_like' ? n.commentExcerpt : n.postExcerpt;
+  const excerpt =
+    n.type === 'share' && n.note ? `« ${n.note} » · ${n.postExcerpt}` : ['comment', 'reply', 'comment_like'].includes(n.type) || (n.type === 'mention' && n.commentExcerpt) ? n.commentExcerpt : n.type === 'join' ? '' : n.postExcerpt;
+  const proche = n.people.some((p) => p?.type === 'user');
   const href = n.postId ? `#/post/${n.postId}` : n.people[0] ? `#/@${n.people[0].handle}` : '#/';
-  return `<a class="notif${n.read ? '' : ' unread'}" href="${href}">
+  return `<a class="notif${n.read ? '' : ' unread'}${proche ? ' from-proche' : ''}" href="${href}">
     <span class="notif-icon ${CLASS[n.type]}">${ICONS[n.type]}</span>
     <span class="notif-body">
-      <span class="notif-faces">${n.people.slice(0, 6).map((p) => avatar(p, 30)).join('')}</span>
+      <span class="notif-faces">${n.people.slice(0, 6).map((p) => avatar(p, 30, { halo: p?.type === 'user' })).join('')}</span>
       <p>${text} <time datetime="${esc(n.createdAt)}" data-time>${timeAgo(n.createdAt)}</time></p>
       ${excerpt ? `<p class="excerpt">${esc(excerpt)}</p>` : ''}
     </span>

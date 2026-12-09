@@ -3,79 +3,106 @@ import { q, now } from '../db/index.js';
 import { HttpError, truncate } from '../lib/util.js';
 import { idOf } from '../lib/ids.js';
 import { rateLimit } from '../lib/auth.js';
-import { listArticles, getArticle, articleCounts, scopeWhere, unreadTotal, cachedFullText } from '../services/articles.js';
+import { viewerOf } from '../lib/bubble.js';
+import { listArticles, getArticle, articleCounts, scopeWhere, unreadTotal, cachedFullText, cursorRow, markArticle, MARKS_JOIN, READ_AT } from '../services/articles.js';
+import { rankedArticles, articleTopics } from '../services/ranking.js';
+import { bumpInterests } from '../services/settings.js';
 import { extractPage } from '../services/reader.js';
 
 export const router = Router();
 
-const VIEWS = ['unread', 'all', 'starred', 'filtered'];
+const VIEWS = ['unread', 'foryou', 'all', 'starred', 'filtered'];
 
 /** Portée demandée : vue, source (UUID public) ou catégorie. */
-function readScope(userId, src) {
+function readScope(bubbleId, src) {
   const view = VIEWS.includes(src.view) ? src.view : 'unread';
   let feedId = null;
   if (src.feed) {
-    feedId = q.one('SELECT id FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', String(src.feed)), userId)?.id;
+    feedId = q.one('SELECT id FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', String(src.feed)), bubbleId)?.id;
     if (!feedId) throw new HttpError(404, 'Source introuvable.');
   }
   const category = src.category ? String(src.category).slice(0, 30) : null;
   return { view, feedId, category };
 }
 
-const ownArticle = (userId, uuid) => {
-  const row = q.one('SELECT * FROM articles WHERE id = ? AND user_id = ?', idOf('articles', uuid), userId);
+const bubbleArticle = (req, uuid) => {
+  const row = q.one('SELECT * FROM articles WHERE id = ? AND user_id = ?', idOf('articles', uuid), req.bubbleId);
   if (!row) throw new HttpError(404, "Cet article n'existe pas ou plus.");
   return row;
 };
 
 router.get('/', (req, res) => {
-  const scope = readScope(req.user.id, req.query);
-  let before = null;
-  if (req.query.before) {
-    before = q.one('SELECT id, sort_at, starred_at FROM articles WHERE id = ? AND user_id = ?', idOf('articles', String(req.query.before)), req.user.id) || null;
+  const viewer = viewerOf(req);
+  const scope = readScope(req.bubbleId, req.query);
+  const limit = Number(req.query.limit) || 30;
+  // « Pour toi » : les non lus classés selon les goûts de la personne (pagination par rang).
+  if (scope.view === 'foryou') {
+    const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
+    return res.json({ ...rankedArticles(viewer, scope, { offset, limit: Math.min(60, limit) }), at: now() });
   }
+  const before = req.query.before ? cursorRow(viewer, idOf('articles', String(req.query.before))) : null;
   // at : heure du serveur, que « tout marquer comme lu » renvoie pour épargner les articles arrivés depuis.
-  res.json({ articles: listArticles(req.user.id, scope, { before, limit: Number(req.query.limit) || 30 }), at: now() });
+  res.json({ articles: listArticles(viewer, scope, { before, limit }), at: now() });
 });
 
-router.get('/counts', (req, res) => res.json(articleCounts(req.user.id)));
+router.get('/counts', (req, res) => res.json(articleCounts(viewerOf(req))));
 
 /**
  * Tout marquer comme lu dans une portée. until : horodatage de chargement de la liste,
- * pour ne pas marquer les articles arrivés entre-temps et que l'utilisateur n'a pas vus.
+ * pour ne pas marquer les articles arrivés entre-temps et que la personne n'a pas vus.
  */
 router.post('/read-all', (req, res) => {
-  const scope = readScope(req.user.id, { ...req.body, view: 'unread' });
-  const { where, params } = scopeWhere(req.user.id, scope);
+  const viewer = viewerOf(req);
+  const scope = readScope(req.bubbleId, { ...req.body, view: 'unread' });
+  const { where, params } = scopeWhere(req.bubbleId, scope);
   const until = typeof req.body.until === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(req.body.until) ? req.body.until : null;
   if (until) {
     where.push('a.created_at <= ?');
     params.push(until);
   }
-  const r = q.run(`UPDATE articles SET read_at = ? WHERE id IN (SELECT a.id FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE ${where.join(' AND ')})`, now(), ...params);
-  res.json({ marked: r.changes, ...articleCounts(req.user.id) });
+  const t = now();
+  const r = q.run(
+    `INSERT INTO article_marks (user_id, article_id, read_set, read_at)
+     SELECT ?, a.id, 1, ? FROM articles a JOIN feeds f ON f.id = a.feed_id ${MARKS_JOIN} WHERE ${where.join(' AND ')}
+     ON CONFLICT (user_id, article_id) DO UPDATE SET read_set = 1, read_at = excluded.read_at`,
+    viewer.id,
+    t,
+    viewer.id,
+    ...params
+  );
+  res.json({ marked: r.changes, ...articleCounts(viewer) });
 });
 
 router.get('/:id', (req, res) => {
-  const row = ownArticle(req.user.id, req.params.id);
-  res.json({ article: getArticle(req.user.id, row.id) });
+  const row = bubbleArticle(req, req.params.id);
+  res.json({ article: getArticle(viewerOf(req), row.id) });
 });
 
+/**
+ * Lu, enregistré : l'état de la personne seulement. opened : l'article a été ouvert dans le lecteur,
+ * ce qui nourrit son profil d'intérêts (l'enregistrer aussi, davantage).
+ */
 router.patch('/:id', (req, res) => {
-  const row = ownArticle(req.user.id, req.params.id);
-  if (req.body.read !== undefined) q.run('UPDATE articles SET read_at = ? WHERE id = ?', req.body.read ? row.read_at || now() : null, row.id);
-  if (req.body.starred !== undefined) q.run('UPDATE articles SET starred_at = ? WHERE id = ?', req.body.starred ? row.starred_at || now() : null, row.id);
-  res.json({ article: getArticle(req.user.id, row.id), unread: unreadTotal(req.user.id) });
+  const viewer = viewerOf(req);
+  const row = bubbleArticle(req, req.params.id);
+  const before = q.one(`SELECT ${READ_AT} AS read_at, m.starred_at FROM articles a ${MARKS_JOIN} WHERE a.id = ?`, viewer.id, row.id);
+  markArticle(viewer.id, row.id, {
+    read: req.body.read === undefined ? undefined : !!req.body.read,
+    starred: req.body.starred === undefined ? undefined : !!req.body.starred,
+  });
+  if (req.body.opened && req.body.read && !before.read_at) bumpInterests(viewer.id, articleTopics(row.id), 0.15);
+  if (req.body.starred && !before.starred_at) bumpInterests(viewer.id, articleTopics(row.id), 0.4);
+  res.json({ article: getArticle(viewer, row.id), unread: unreadTotal(viewer) });
 });
 
 const readable = (msg) => String(msg).replace(/^Status code (\d+)$/, 'le site a répondu $1');
 
 /**
- * Texte intégral : celui du flux s'il est complet, sinon extrait de la page (mis en cache).
+ * Texte intégral : celui du flux s'il est complet, sinon extrait de la page (mis en cache pour toute la bulle).
  * from=page force l'extraction depuis le site (quand le flux ne donne qu'un extrait).
  */
 router.get('/:id/full', async (req, res) => {
-  const row = ownArticle(req.user.id, req.params.id);
+  const row = bubbleArticle(req, req.params.id);
   const cached = cachedFullText(row.id);
   const forcePage = req.query.from === 'page' && cached?.source !== 'page';
   if (cached?.blocks && !forcePage) return res.json(cached);

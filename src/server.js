@@ -12,6 +12,7 @@ import { router as postRoutes } from './routes/posts.js';
 import { router as articleRoutes } from './routes/articles.js';
 import { router as socialRoutes } from './routes/social.js';
 import { router as streamRoutes } from './routes/stream.js';
+import { router as bubbleRoutes } from './routes/bubble.js';
 import { startScheduler, stopScheduler } from './engine/scheduler.js';
 import { checkKeyEncryption } from './services/settings.js';
 
@@ -60,6 +61,7 @@ api.use('/feeds', feedRoutes);
 api.use('/posts', postRoutes);
 api.use('/articles', articleRoutes);
 api.use('/stream', streamRoutes);
+api.use('/bubble', bubbleRoutes);
 api.use('/', socialRoutes);
 api.use((_req, _res, next) => next(Object.assign(new Error('Route inconnue.'), { status: 404 })));
 // Erreurs du lecteur de corps JSON (express.json) : messages techniques en anglais, remplacés.

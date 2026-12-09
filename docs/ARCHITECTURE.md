@@ -27,6 +27,7 @@ solocial/
 │   │   ├── crypto.js          # AES-256-GCM (clés API), scrypt (mots de passe)
 │   │   ├── net.js             # Requêtes sortantes sûres : SSRF, redirections, taille
 │   │   ├── events.js          # Bus SSE par utilisateur
+│   │   ├── bubble.js          # Bulle partagée : rôles, humains, diffusion à toute la bulle
 │   │   └── util.js
 │   ├── llm/
 │   │   ├── index.js           # Fabrique de fournisseurs, sortie JSON
@@ -44,7 +45,9 @@ solocial/
 │   │   ├── filters.js         # Filtres de mots-clés (masquer, ne garder que)
 │   │   ├── search.js          # Recherche plein texte (FTS5, repli sur LIKE)
 │   │   ├── posts.js           # Sérialisation des posts et commentaires, fil filtré
-│   │   ├── notifications.js
+│   │   ├── notifications.js   # Notifications personnelles, mentions entre humains
+│   │   ├── ranking.js         # Fil « Pour toi » et articles « Pour toi » : classement par personne
+│   │   ├── circle.js          # Invitations, arrivée, départ, dissolution, résumé d'absence
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
 │   ├── catalog/feeds.json     # Annuaire de flux vérifiés, par thème
 │   ├── engine/
@@ -53,7 +56,7 @@ solocial/
 │   │   ├── mirror.js          # Effet miroir : réactions aux actions de l'utilisateur
 │   │   ├── life.js            # Vie autonome : battements périodiques
 │   │   └── scheduler.js       # Intervalles : jobs, flux, vie, nettoyage
-│   └── routes/                # auth, settings (dont l'export), feeds (dont OPML et filtres), articles, posts, social (notifications, membres, recherche), stream
+│   └── routes/                # auth, settings (dont l'export), feeds (dont OPML et filtres), articles, posts, social (notifications, membres, intérêts, recherche), bubble (proches, invitations), stream
 ├── public/
 │   ├── index.html
 │   ├── css/app.css
@@ -62,13 +65,15 @@ solocial/
 │       ├── keyboard.js        # Raccourcis clavier (j/k, o, m, s, v, g puis…, ?)
 │       ├── presence.js        # Présence réelle : onglet visible + interaction récente
 │       ├── api.js, state.js, ui.js, avatar.js, components.js
-│       └── views/             # auth, onboarding, feed, post, profile, members, articles, reader, search, notifications, discover, sources, settings, aiform
+│       └── views/             # auth, onboarding, feed, post, profile, members, circle, articles, reader, search, notifications, discover, sources, settings, aiform
 └── deploy/                    # solocial.service (systemd), nginx.conf
 ```
 
 ## Schéma de base de données
 
-Chaque table porte un `user_id` : une bulle égale un utilisateur, et aucune requête ne lit en dehors de la bulle de l'utilisateur connecté.
+Chaque table de contenu porte un `user_id` qui désigne **la bulle**, c'est-à-dire l'id de son hôte (`users.bubble_id = users.id` pour un hôte). Les proches invités ont `bubble_id` = l'id de l'hôte et un `bubble_role` (`admin` pour un co-hôte, sinon membre). Aucune requête ne lit en dehors de `req.bubbleId`.
+
+Ce qui est écrit par un humain porte en plus son `author_id` (posts, commentaires, likes) ; ce qui est propre à une personne vit dans des tables à son id : `interests`, `notifications` (avec `actor_id` quand l'auteur est un humain), `article_marks` (lu, enregistré), `persona_follows` / `persona_unfollows`, `post_hides`. `articles.read_at` ne veut plus dire que « arrivé déjà lu » (vieil article d'une source neuve).
 
 ```
 users ─┬─ sessions           (users.active_at : dernier signe de présence réelle)
@@ -81,8 +86,12 @@ users ─┬─ sessions           (users.active_at : dernier signe de présence
        ├─ posts              (persona_id NULL = écrit par l'utilisateur ; article_id si partage)
        │    └─ comments      (parent_id réel, angle ; l'interface aplatit sur un niveau)
        ├─ likes              (sur un post OU un commentaire ; persona_id NULL = like de l'utilisateur)
-       ├─ interests          (topic, weight, mentions : le profil miroir)
-       ├─ notifications      (like, comment, reply, follow, comment_like)
+       ├─ interests          (par personne : topic, weight, mentions ; s'estompe d'heure en heure)
+       ├─ notifications      (par personne : like, comment, reply, follow, comment_like, mention, share, join)
+       ├─ invites            (bulle, token_hash, rôle, max_uses, uses, expires_at, revoked_at, note)
+       ├─ article_marks      (par personne : read_set, read_at, starred_at)
+       ├─ persona_follows    (le membre IA suit tel humain) · persona_unfollows (tel humain ne suit plus tel membre)
+       ├─ post_hides         (« moins de ce genre », par personne)
        └─ jobs               (type, payload JSON, run_at, status, attempts)
 ```
 
@@ -106,8 +115,15 @@ Dans le lecteur, il vient du flux ou, à défaut, de la page (`reader.extractPag
 2. `mirror.onUserPost` extrait les sujets (LLM), met à jour `interests`, puis programme la vague : 3 à 10 likes (selon le niveau d'écho) dès les premières secondes, 1 à 4 commentaires des personas les plus concernés, parfois un échange entre deux membres, parfois un nouvel abonné.
 3. Si un sujet fort n'est couvert par aucun persona, `maybeSpawnMirror` crée un membre passionné par ce sujet, qui s'abonne et commente.
 
+**Une bulle partagée**
+1. L'hôte (ou un co-hôte) crée un lien : seul le haché du jeton est stocké. `GET /api/auth/invite/:token` montre qui invite, sans pseudo ni adresse.
+2. `POST /api/auth/register` avec `invite` crée le compte et le fait entrer dans la bulle dans la même transaction (`circle.joinBubble`) ; ses articles de plus de trois jours arrivent lus. Un job `welcome_human` fait accueillir le nouveau venu par un membre IA, et l'arrivée est notifiée aux autres.
+3. Les posts et commentaires d'un proche déclenchent le même effet miroir que ceux de l'hôte, avec la clé de l'hôte. Les intérêts vont à l'auteur ; les mentions `@pseudo` entre humains sont notifiées.
+4. `ranking.rankedFil` classe pour chaque personne les posts des dix derniers jours : fraîcheur × affinité avec ses intérêts, bonus pour un proche ou une mention, pénalité pour un article déjà lu et pour un même auteur répété. Chaque post porte sa raison. Le classement est figé à l'heure du premier chargement (`at` + `offset`), puis le fil continue dans l'ordre chronologique.
+5. Quitter la bulle, ou en être retiré, redonne une bulle à soi, vide ; ce qu'on a écrit reste. Si l'hôte supprime son compte, chaque proche repart avec sa propre bulle.
+
 **La vie autonome**
-`life.sweep` tourne toutes les 30 secondes. Pour chaque utilisateur présent et dont l'activité n'est pas en pause, un battement survient toutes les 3, 9 ou 25 minutes (avec du hasard) : post spontané (souvent sur tes sujets favoris), commentaire, discussion entre personas ou pluie de likes.
+`life.sweep` tourne toutes les 30 secondes. Pour chaque bulle dont au moins un humain est présent et dont l'activité n'est pas en pause, un battement survient toutes les 3, 9 ou 25 minutes (avec du hasard) : post spontané (souvent sur tes sujets favoris), commentaire, discussion entre personas ou pluie de likes.
 
 **La présence**
 Le navigateur (`public/js/presence.js`) n'envoie `POST /api/presence` qu'une fois par minute au plus, et seulement si l'onglet est visible et qu'il y a eu une interaction (souris, clavier, défilement, toucher) dans les 3 dernières minutes. Toute requête qui modifie des données compte aussi ; les simples lectures (GET, flux SSE) non. Sans signe de vie depuis `IDLE_MINUTES`, la file de jobs, la lecture des flux et la vie autonome ignorent l'utilisateur : ses jobs attendent son retour. Les réactions restées en attente plus d'une heure sont abandonnées pour ne pas déferler d'un coup.

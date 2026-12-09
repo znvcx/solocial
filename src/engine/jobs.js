@@ -2,7 +2,7 @@
 // avec un délai (run_at) : c'est ce qui donne au fil son rythme humain.
 import { q, now } from '../db/index.js';
 import { LLMError } from '../llm/index.js';
-import { markKeyError } from '../services/settings.js';
+import { markKeyError, decayInterests } from '../services/settings.js';
 import { activeSince, purgeSessions } from '../lib/auth.js';
 
 const handlers = new Map();
@@ -88,12 +88,20 @@ export function cleanup() {
   q.run('DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?', now(-60 * 24 * 3600_000));
   q.run("DELETE FROM jobs WHERE status IN ('done','failed') AND created_at < ?", now(-2 * 24 * 3600_000));
   // Texte intégral en cache : gardé pour les articles enregistrés, libéré au bout d'un mois pour les autres.
-  q.run('UPDATE articles SET full_text = NULL WHERE full_text IS NOT NULL AND starred_at IS NULL AND created_at < ?', now(-30 * 24 * 3600_000));
+  q.run(
+    `UPDATE articles SET full_text = NULL WHERE full_text IS NOT NULL AND created_at < ?
+     AND NOT EXISTS (SELECT 1 FROM article_marks m WHERE m.article_id = articles.id AND m.starred_at IS NOT NULL)`,
+    now(-30 * 24 * 3600_000)
+  );
+  // Les goûts de chacun s'érodent doucement : le fil « Pour toi » suit ce qui compte aujourd'hui.
+  decayInterests();
+  // Invitations mortes depuis un mois : plus rien à afficher.
+  q.run('DELETE FROM invites WHERE (expires_at < ? OR revoked_at IS NOT NULL OR uses >= max_uses) AND created_at < ?', now(-30 * 24 * 3600_000), now(-30 * 24 * 3600_000));
   // Réactions périmées d'un utilisateur absent depuis plus d'une heure : on les abandonne plutôt que
   // de les déverser d'un coup à son retour. Les articles, eux, restent en attente.
   q.run(
     `UPDATE jobs SET status = 'failed', last_error = 'abandonné : utilisateur absent'
-     WHERE status = 'queued' AND type NOT IN ('article_post','fetch_feed','bootstrap_cast','analyze_user_post','analyze_user_comment')
+     WHERE status = 'queued' AND type NOT IN ('article_post','fetch_feed','bootstrap_cast','analyze_user_post','analyze_user_comment','welcome_human')
        AND run_at < ? AND user_id IN (SELECT id FROM users WHERE active_at IS NULL OR active_at < ?)`,
     now(-3600_000),
     now(-3600_000)

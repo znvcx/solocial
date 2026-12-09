@@ -3,6 +3,8 @@ import { state, go, dispatchLive } from './state.js';
 import { avatar } from './avatar.js';
 import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ } from './ui.js';
 import { typingHtml, isMe, editInPlace, postCard, topicHref } from './components.js';
+import * as circleView from './views/circle.js';
+import { openSendDialog } from './views/circle.js';
 import { startPresence, stopPresence, onPresence } from './presence.js';
 import { drawBubble } from './bubble.js';
 import { applyAppearance } from './theme.js';
@@ -39,6 +41,7 @@ const routes = [
   [new RegExp(`^#/article/${UUID}$`, 'i'), readerView, 'articles'],
   [/^#\/recherche(\?.*)?$/, searchView, 'recherche'],
   [/^#\/membres$/, membersView, 'moi'],
+  [/^#\/proches$/, circleView, 'proches'],
   [/^#\/moi$/, profileView, 'moi'],
   [/^#\/@([\w]+)$/, profileView, ''],
   [/^#\/notifications$/, notificationsView, 'notifications'],
@@ -55,13 +58,21 @@ async function route() {
 
   if (!state.me) {
     app.innerHTML = '';
-    cleanup = authView.render(app);
+    cleanup = await authView.render(app);
     return;
   }
-  if (hash.startsWith('#/bienvenue') || !state.me.ai) {
+  // Un lien d'invitation ouvert alors qu'on est déjà connecté : il sert à créer un autre compte.
+  if (hash.startsWith('#/rejoindre/')) {
+    app.innerHTML = '';
+    cleanup = authView.renderSignedInInvite(app);
+    return;
+  }
+  // Seul l'hôte configure un moteur ; un proche entre même si la bulle est momentanément sans moteur (le bandeau le dit).
+  if (hash.startsWith('#/bienvenue') || (!state.me.ai && state.me.bubble?.isOwner !== false)) {
     if (!hash.startsWith('#/bienvenue')) return go('#/bienvenue/1');
     app.innerHTML = '';
-    cleanup = await onboardingView.render(app, Number(hash.split('/')[2]) || 1);
+    const step = hash.split('/')[2];
+    cleanup = await onboardingView.render(app, step === 'interets' ? step : Number(step) || 1);
     return;
   }
 
@@ -95,6 +106,7 @@ function ensureShell() {
           <a href="#/notifications" data-nav="notifications" title="Notifications">${icon.bell}<span class="label">Notifications</span><span class="badge" data-badge hidden></span></a>
           <a class="nav-wide" href="#/recherche" data-nav="recherche" title="Recherche">${icon.search}<span class="label">Recherche</span></a>
           <a class="nav-wide" href="#/decouvrir" data-nav="decouvrir" title="Découvrir">${icon.compass}<span class="label">Découvrir</span></a>
+          <a href="#/proches" data-nav="proches" title="Proches">${icon.people}<span class="label">Proches</span></a>
           <a href="#/sources" data-nav="sources" title="Sources">${icon.rss}<span class="label">Sources</span></a>
           <a href="#/moi" data-nav="moi" title="Profil">${icon.user}<span class="label">Profil</span></a>
           <a href="#/reglages" data-nav="reglages" title="Réglages">${icon.cog}<span class="label">Réglages</span></a>
@@ -111,6 +123,10 @@ function ensureShell() {
           <p class="sleep-note" role="status">Ta bulle somnole pendant ton absence, pour ne pas consommer tes crédits IA. Elle reprend dès que tu reviens.</p>
           <div class="bubble-cloud" data-cloud></div>
           <p class="aside-hint" data-cloud-hint></p>
+        </section>
+        <section data-proches-aside>
+          <h2>Tes proches</h2>
+          <div class="online" data-humans></div>
         </section>
         <section>
           <h2>Actifs en ce moment</h2>
@@ -138,7 +154,38 @@ function ensureShell() {
   };
   cloud.addEventListener('click', openTopic);
   cloud.addEventListener('keydown', openTopic);
+  renderHumans();
   refreshPersonas();
+}
+
+/** Les vrais gens de la bulle, avec qui est là en ce moment. Seul, on propose d'inviter. */
+export function renderHumans() {
+  const el = $('[data-humans]');
+  if (!el || !state.me?.bubble) return;
+  const me = state.me.user.id;
+  const others = state.me.bubble.humans.filter((h) => h.id !== me).sort((a, b) => b.online - a.online);
+  const invite = state.me.bubble.isAdmin ? `<p class="aside-hint" style="margin-top:8px"><a class="aside-link" href="#/proches">${others.length ? 'Inviter quelqu’un d’autre' : 'Invite tes proches dans ta bulle'}</a></p>` : '';
+  if (!others.length) {
+    el.innerHTML = `<p class="aside-hint">Ta bulle n’a que toi et ses membres IA.${state.me.bubble.isAdmin ? ' Partage-la avec ta famille ou tes amis : chacun aura son fil, à son goût.' : ''}</p>${invite}`;
+    return;
+  }
+  el.innerHTML =
+    others
+      .slice(0, 6)
+      .map(
+        (h) =>
+          `<a href="#/@${esc(h.handle)}">${avatar(h, 36, { halo: true })}<span class="who"><strong>${esc(h.name)}</strong><span>${h.online ? 'là en ce moment' : h.presentAt ? `vu·e il y a ${timeAgo(h.presentAt).replace("à l'instant", 'un instant')}` : 'pas encore passé·e'}</span></span>${h.online ? '<span class="dot-live" aria-label="en ligne"></span>' : ''}</a>`
+      )
+      .join('') + invite;
+}
+
+/** Recharge le profil (rôle changé, bulle quittée…) et redessine. */
+async function reloadMe() {
+  try {
+    state.me = await api.get('/auth/me');
+    $('.shell')?.remove();
+    route();
+  } catch {}
 }
 
 /** Non lus du lecteur RSS : un repère discret, pas une alerte. */
@@ -242,7 +289,10 @@ function connectStream() {
   on('notification', ({ notification: n, unread }) => {
     setBadge(location.hash === '#/notifications' ? 0 : unread);
     const who = n.persona ? `<b>${esc(n.persona.name)}</b>` : 'Quelqu’un';
-    if (n.type === 'comment') toast(`${who} a commenté ton post`, { author: n.persona });
+    if (n.type === 'mention') toast(`${who} parle de toi`, { author: n.persona, timeout: 6000 });
+    else if (n.type === 'share') toast(`${who} veut te montrer un post${n.note ? ` : « ${esc(n.note)} »` : ''}`, { author: n.persona, timeout: 7000 });
+    else if (n.type === 'join') toast(`${who} a rejoint ta bulle`, { author: n.persona, timeout: 6000 });
+    else if (n.type === 'comment') toast(`${who} a commenté ton post`, { author: n.persona });
     else if (n.type === 'reply') toast(`${who} t’a répondu`, { author: n.persona });
     else if (n.type === 'follow') toast(`${who} s’est abonné·e à toi`, { author: n.persona });
     else if (n.type === 'like' && Date.now() - likeToastAt > 12_000) {
@@ -275,6 +325,29 @@ function connectStream() {
   });
   on('post:new');
   on('articles', ({ unread }) => setArticlesBadge(unread));
+  // La bulle partagée : arrivées, départs, rôle changé, contenus retirés par leur auteur ou un hôte.
+  on('human:join', ({ human }) => {
+    state.me.bubble.humans = [...state.me.bubble.humans.filter((h) => h.id !== human.id), human];
+    renderHumans();
+  });
+  on('human:leave', ({ id }) => {
+    state.me.bubble.humans = state.me.bubble.humans.filter((h) => h.id !== id);
+    renderHumans();
+  });
+  on('bubble:left', () => {
+    toast('Tu n’es plus dans cette bulle. Tu as maintenant la tienne : choisis ton moteur IA pour la faire vivre.', { timeout: 8000 });
+    reloadMe();
+  });
+  on('me:refresh', reloadMe);
+  on('bubble', ({ name }) => {
+    if (state.me.bubble) state.me.bubble.name = name;
+  });
+  on('post:removed', ({ postId }) => $$(`.post[data-post-id="${postId}"]:not(.is-detail)`).forEach((el) => el.remove()));
+  on('comment:removed', ({ postId, removed, commentCount }) => {
+    removed.forEach((id) => $(`[data-comment-id="${id}"]`)?.remove());
+    $$(`[data-post-id="${postId}"] [data-comment-count]`).forEach((el) => bump(el, commentCount));
+  });
+  on('nudge', ({ by }) => toast(`${esc(by)} a réveillé la bulle.`, { timeout: 3000 }));
 }
 
 // ---------------------------------------------------------------- actions globales
@@ -333,6 +406,26 @@ app.addEventListener('click', async (e) => {
         }
         return;
       }
+      case 'hide-post': {
+        e.stopPropagation();
+        const id = postEl.dataset.postId;
+        try {
+          const { topics } = await api.post(`/posts/${id}/hide`);
+          const card = postEl.cloneNode(true);
+          if (!location.hash.startsWith('#/post/')) postEl.replaceWith(Object.assign(document.createElement('div'), { className: 'hidden-note', innerHTML: `<p>Post écarté de ton fil${topics.length ? ` : tu verras moins de « ${esc(topics.slice(0, 2).join(' », « '))} »` : ''}.</p><button class="btn btn-ghost btn-small" type="button" data-undo-hide="${esc(id)}">Annuler</button>` }));
+          document.querySelector(`[data-undo-hide="${id}"]`)?.addEventListener('click', async (ev) => {
+            await api.post(`/posts/${id}/hide`, { undo: true }).catch(toastError);
+            ev.target.closest('.hidden-note').replaceWith(card);
+          });
+          if (location.hash.startsWith('#/post/')) toast('Noté : tu verras moins de posts de ce genre.');
+        } catch (err) {
+          toastError(err);
+        }
+        return;
+      }
+      case 'send-post':
+        e.stopPropagation();
+        return openSendDialog(postEl.dataset.postId);
       case 'shortcuts':
         return document.dispatchEvent(new Event('solocial:shortcuts'));
       case 'back':
@@ -370,6 +463,18 @@ document.addEventListener(
   true
 );
 
+// Qui est là parmi les proches : rafraîchi de temps en temps (une simple lecture, qui ne réveille pas la bulle).
+setInterval(() => {
+  if (!state.me?.bubble || !$('[data-humans]') || document.hidden) return;
+  api
+    .get('/bubble')
+    .then((b) => {
+      state.me.bubble.humans = b.humans.map(({ posts, followers, ...rest }) => rest);
+      renderHumans();
+    })
+    .catch(() => {});
+}, 90_000);
+
 // Les "il y a 3 min" restent justes.
 setInterval(() => $$('[data-time]').forEach((t) => (t.textContent = timeAgo(t.getAttribute('datetime')))), 60_000);
 
@@ -402,6 +507,7 @@ export function signedOut() {
 export const setMe = (me) => {
   state.me = me;
   setBadge(me.counts.unread);
+  renderHumans();
 };
 export { setBadge, isMe };
 

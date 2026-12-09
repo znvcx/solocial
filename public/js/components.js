@@ -2,14 +2,21 @@ import { avatar, pairOf } from './avatar.js';
 import { esc, rich, timeAgo, fullDate, nf, icon, wordmark } from './ui.js';
 import { state } from './state.js';
 
-export const isMe = (a) => a?.type === 'user';
+/** Auteur humain : soi-même, ou un proche de la bulle. */
+export const isHuman = (a) => a?.type === 'user';
+export const isMe = (a) => isHuman(a) && !!a.id && a.id === state.me?.user.id;
 export const authorHref = (a) => (isMe(a) ? '#/moi' : `#/@${a.handle}`);
+const isAdmin = () => !!state.me?.bubble?.isAdmin;
+/** D'autres humains dans la bulle : on peut leur montrer un post. */
+export const hasProches = () => (state.me?.bubble?.humans || []).length > 1;
 const count = (n) => (n ? nf(n) : '');
 const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
 
 function head(a, createdAt, editedAt = null) {
+  // Un proche est une vraie personne : son nom porte une marque, pour ne jamais le confondre avec un membre IA.
+  const proche = isHuman(a) && !isMe(a) ? '<span class="tag-proche" title="Une vraie personne de ta bulle">proche</span>' : '';
   return `<header class="post-head">
-    <a class="name" href="${authorHref(a)}" data-stop>${esc(a.name)}</a>
+    <a class="name" href="${authorHref(a)}" data-stop>${esc(a.name)}</a>${proche}
     <span class="handle">@${esc(a.handle)}</span>
     <time datetime="${esc(createdAt)}" title="${esc(fullDate(createdAt))}" data-time>${timeAgo(createdAt)}</time>
     ${editedAt ? `<span class="edited" title="Modifié le ${esc(fullDate(editedAt))}">· modifié</span>` : ''}
@@ -45,11 +52,25 @@ export function articleCard(a) {
   </${tag}>`;
 }
 
+/** Pourquoi ce post est là, dans le fil « Pour toi » : en clair, pas de boîte noire. */
+export function reasonText(r) {
+  if (!r) return '';
+  if (r.kind === 'mention') return `${icon.bell}On parle de toi`;
+  if (r.kind === 'proche') return '';
+  if (r.kind === 'interest') return `${icon.spark}Parce que tu t’intéresses à ${r.topics.map((t) => `<a href="${topicHref(t)}" data-stop>${esc(t)}</a>`).join(' et ')}`;
+  if (r.kind === 'favori') return `${icon.heart}Quelqu’un que tu aimes lire`;
+  if (r.kind === 'source') return `${icon.rss}Une source que tu lis souvent`;
+  return '';
+}
+
 export function postCard(p, { detail = false } = {}) {
   const mine = isMe(p.author);
-  return `<article class="post${detail ? ' is-detail' : ''}${mine ? ' is-mine' : ''}" data-post-id="${p.id}" ${detail ? '' : 'data-open'}>
-    <a href="${authorHref(p.author)}" data-stop aria-label="Profil de ${esc(p.author.name)}">${avatar(p.author, detail ? 48 : 44, { halo: mine })}</a>
+  const why = reasonText(p.reason);
+  const proche = isHuman(p.author) && !mine;
+  return `<article class="post${detail ? ' is-detail' : ''}${mine ? ' is-mine' : ''}${proche ? ' is-proche' : ''}" data-post-id="${p.id}" ${detail ? '' : 'data-open'}>
+    <a href="${authorHref(p.author)}" data-stop aria-label="Profil de ${esc(p.author.name)}">${avatar(p.author, detail ? 48 : 44, { halo: mine || proche })}</a>
     <div class="post-body">
+      ${why ? `<p class="why">${why}</p>` : ''}
       ${head(p.author, p.createdAt, p.editedAt)}
       <div class="post-text" data-text>${rich(p.content)}</div>
       ${p.article ? articleCard(p.article) : ''}
@@ -58,7 +79,12 @@ export function postCard(p, { detail = false } = {}) {
       <footer class="post-actions">
         <button class="act like" type="button" data-action="like-post" aria-pressed="${p.liked}" aria-label="J'aime">${icon.heart}<span class="count" data-like-count>${count(p.likeCount)}</span></button>
         <a class="act act-comment" href="#/post/${p.id}" data-stop aria-label="Commentaires">${icon.chat}<span class="count" data-comment-count>${count(p.commentCount)}</span></a>
-        ${mine ? `<span class="act-end"><button class="act" type="button" data-action="edit-post" aria-label="Modifier ce post" title="Modifier">${icon.pencil}</button><button class="act delete" type="button" data-action="delete-post" aria-label="Supprimer ce post" title="Supprimer">${icon.trash}</button></span>` : ''}
+        <span class="act-end">
+          ${hasProches() ? `<button class="act" type="button" data-action="send-post" aria-label="Montrer à un proche" title="Montrer à un proche">${icon.send}</button>` : ''}
+          ${mine ? '' : `<button class="act" type="button" data-action="hide-post" aria-label="Moins de ce genre" title="Moins de ce genre">${icon.less}</button>`}
+          ${mine ? `<button class="act" type="button" data-action="edit-post" aria-label="Modifier ce post" title="Modifier">${icon.pencil}</button>` : ''}
+          ${mine || (isAdmin() && isHuman(p.author)) ? `<button class="act delete" type="button" data-action="delete-post" aria-label="${mine ? 'Supprimer ce post' : 'Retirer ce post de la bulle'}" title="${mine ? 'Supprimer' : 'Retirer (modération)'}">${icon.trash}</button>` : ''}
+        </span>
       </footer>
     </div>
   </article>`;
@@ -66,8 +92,9 @@ export function postCard(p, { detail = false } = {}) {
 
 export function commentItem(c, { reply = false } = {}) {
   const mine = isMe(c.author);
-  return `<div class="comment${reply ? ' reply' : ''}" data-comment-id="${c.id}">
-    <a href="${authorHref(c.author)}" data-stop aria-label="Profil de ${esc(c.author.name)}">${avatar(c.author, reply ? 30 : 36, { halo: mine })}</a>
+  const proche = isHuman(c.author) && !mine;
+  return `<div class="comment${reply ? ' reply' : ''}${proche ? ' is-proche' : ''}" data-comment-id="${c.id}">
+    <a href="${authorHref(c.author)}" data-stop aria-label="Profil de ${esc(c.author.name)}">${avatar(c.author, reply ? 30 : 36, { halo: mine || proche })}</a>
     <div class="comment-body">
       <div class="comment-bubble">
         ${head(c.author, c.createdAt, c.editedAt)}
@@ -76,7 +103,8 @@ export function commentItem(c, { reply = false } = {}) {
       <div class="comment-actions">
         <button class="act like" type="button" data-action="like-comment" aria-pressed="${c.liked}" aria-label="J'aime ce commentaire">${icon.heart}<span class="count" data-like-count>${count(c.likeCount)}</span></button>
         <button class="act" type="button" data-action="reply" data-id="${c.id}" data-name="${esc(c.author.name)}">${icon.reply}Répondre</button>
-        ${mine ? `<button class="act" type="button" data-action="edit-comment">${icon.pencil}Modifier</button><button class="act" type="button" data-action="delete-comment">${icon.trash}Supprimer</button>` : ''}
+        ${mine ? `<button class="act" type="button" data-action="edit-comment">${icon.pencil}Modifier</button>` : ''}
+        ${mine || (isAdmin() && proche) ? `<button class="act" type="button" data-action="delete-comment">${icon.trash}${mine ? 'Supprimer' : 'Retirer'}</button>` : ''}
       </div>
     </div>
   </div>`;
@@ -91,7 +119,7 @@ export function composer() {
     <span class="ripple-host">${avatar(u, 48, { halo: true })}</span>
     <div class="composer-main">
       <label class="sr-only" for="compose">Nouveau post</label>
-      <textarea id="compose" rows="1" maxlength="1000" placeholder="Qu'est-ce qui t'occupe l'esprit ?"></textarea>
+      <textarea id="compose" rows="1" maxlength="1000" placeholder="${hasProches() ? 'Qu’est-ce qui t’occupe l’esprit ? @ pour interpeller un proche' : 'Qu’est-ce qui t’occupe l’esprit ?'}"></textarea>
       <div class="composer-bar">
         <span class="composer-count" data-count hidden></span>
         <button class="btn btn-primary" type="submit" disabled>Publier</button>
@@ -121,6 +149,11 @@ export function aiBanner() {
   const bad = keys.filter((k) => k.status === 'error');
   if (!bad.length) return '';
   const k = bad[0];
+  // Un proche n'a pas la main sur les clés : on lui dit qui prévenir.
+  if (!state.me.bubble?.isOwner) {
+    if (bad.length < keys.length) return '';
+    return `<div class="banner" role="alert" data-ai-banner>${icon.alert}<p>Ta bulle ne peut plus parler : le moteur de ${esc(state.me.bubble.host.name)} est en panne. Préviens-le ou préviens-la, tout repartira dès qu’il sera réparé.</p></div>`;
+  }
   const lead = bad.length === keys.length ? 'Ta bulle ne peut plus parler' : `Le moteur « ${esc(k.label)} » est en panne ; ses membres empruntent tes autres moteurs en attendant`;
   return `<div class="banner" role="alert" data-ai-banner>${icon.alert}<p>${lead}. ${esc(k.lastError || '')} <a href="#/reglages">Ouvrir les réglages</a></p></div>`;
 }
@@ -134,6 +167,7 @@ export function articleRow(a) {
   return `<article class="art${a.read ? ' is-read' : ''}${a.starred ? ' is-starred' : ''}" data-article-id="${esc(a.id)}" data-open-article>
     ${feedFav(a.feed.title, a.domain)}
     <div class="art-main">
+      ${a.reason ? `<p class="why">${reasonText(a.reason)}</p>` : ''}
       <div class="art-meta"><span class="art-src">${esc(a.feed.title || a.domain || '')}</span><time datetime="${esc(date)}" title="${esc(fullDate(date))}" data-time>${timeAgo(date)}</time>${a.postId ? `<a class="art-shared" href="#/post/${esc(a.postId)}" data-stop title="Partagé dans ta bulle">${icon.chat}discussion</a>` : ''}</div>
       <h3 class="art-title"><a href="#/article/${esc(a.id)}" data-stop data-article-link="${esc(a.id)}">${esc(a.title)}</a></h3>
       ${a.summary ? `<p class="art-sum">${esc(a.summary)}</p>` : ''}
@@ -225,4 +259,81 @@ export function editInPlace(textEl, { value, max, save, onDone }) {
       form.querySelector('.form-error').textContent = err.message;
     }
   });
+}
+
+// ---------------------------------------------------------------- mentions
+
+/**
+ * Aide à la mention : taper « @ » propose les proches d'abord, puis les membres IA.
+ * Flèches pour choisir, Entrée ou Tab pour insérer, Échap pour fermer.
+ */
+export function mentionAssist(ta) {
+  const box = document.createElement('div');
+  box.className = 'mention-box';
+  box.setAttribute('role', 'listbox');
+  box.hidden = true;
+  ta.insertAdjacentElement('afterend', box);
+  let items = [];
+  let index = 0;
+  const people = () => {
+    const me = state.me.user.id;
+    const humans = (state.me.bubble?.humans || []).filter((h) => h.id !== me).map((h) => ({ ...h, human: true }));
+    return [...humans, ...(state.personas || []).filter((p) => !p.muted)];
+  };
+  const close = () => {
+    box.hidden = true;
+    items = [];
+  };
+  const query = () => ta.value.slice(0, ta.selectionStart).match(/(^|[\s(])@([a-z0-9_]{0,30})$/i);
+  function draw() {
+    box.innerHTML = items
+      .map(
+        (p, i) =>
+          `<button type="button" role="option" aria-selected="${i === index}" data-i="${i}">${avatar(p, 22)}<span><b>${esc(p.name)}</b> @${esc(p.handle)}</span>${p.human ? '<span class="tag-proche">proche</span>' : ''}</button>`
+      )
+      .join('');
+  }
+  function insert(p) {
+    const m = query();
+    if (!m) return close();
+    const start = ta.selectionStart - m[2].length;
+    ta.value = `${ta.value.slice(0, start)}${p.handle} ${ta.value.slice(ta.selectionStart)}`;
+    ta.selectionStart = ta.selectionEnd = start + p.handle.length + 1;
+    ta.dispatchEvent(new Event('input'));
+    ta.focus();
+    close();
+  }
+  ta.addEventListener('input', () => {
+    const m = query();
+    if (!m) return close();
+    const needle = m[2].toLowerCase();
+    items = people()
+      .filter((p) => p.handle.toLowerCase().startsWith(needle) || p.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(needle)))
+      .slice(0, 6);
+    index = 0;
+    box.hidden = !items.length;
+    if (items.length) draw();
+  });
+  ta.addEventListener('keydown', (e) => {
+    if (box.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      index = (index + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+      draw();
+    } else if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      insert(items[index]);
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    }
+  });
+  box.addEventListener('mousedown', (e) => {
+    const b = e.target.closest('[data-i]');
+    if (!b) return;
+    e.preventDefault();
+    insert(items[Number(b.dataset.i)]);
+  });
+  ta.addEventListener('blur', () => setTimeout(close, 150));
 }

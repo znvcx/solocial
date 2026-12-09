@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { q, now } from '../db/index.js';
+import { q, tx, now } from '../db/index.js';
 import { config } from '../config.js';
 import { apiKeyContext, encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
 import { HttpError, jsonParse } from '../lib/util.js';
@@ -41,16 +41,19 @@ router.put('/profile', (req, res) => {
   if (bio.length > 200) throw new HttpError(400, 'La bio est limitée à 200 caractères.');
   if (!(echo >= ECHO_MIN && echo <= ECHO_MAX)) throw new HttpError(400, `Le niveau d'écho va de ${ECHO_MIN} (hostile) à ${ECHO_MAX}.`);
   if (![0, 1, 2, 3].includes(activity)) throw new HttpError(400, "Niveau d'activité inconnu.");
-  const bubbleWide = ['echoLevel', 'activityLevel', 'language'].some((k) => req.body[k] !== undefined);
-  if (bubbleWide && !isOwner(u)) throw new HttpError(403, 'L’écho, la verbosité et la langue de la bulle se règlent par son hôte.');
-  q.run('UPDATE users SET display_name = ?, bio = ?, echo_level = ?, activity_level = ?, language = ? WHERE id = ?', name, bio, Math.round(echo), activity, language, u.id);
   // Comment les membres te traitent : réglage de chacun, pour lui seul (même dans la bulle d'un autre).
-  if (req.body.echoSelf !== undefined) {
-    const self = req.body.echoSelf === null ? null : Number(req.body.echoSelf);
-    if (self !== null && !(self >= ECHO_MIN && self <= ECHO_MAX)) throw new HttpError(400, `Ce réglage va de ${ECHO_MIN} (hostile) à ${ECHO_MAX}.`);
-    q.run('UPDATE users SET echo_self = ? WHERE id = ?', self === null ? null : Math.round(self), u.id);
-  }
-  if (req.body.relationDrift !== undefined) q.run('UPDATE users SET relation_drift = ? WHERE id = ?', req.body.relationDrift ? 1 : 0, u.id);
+  const self = req.body.echoSelf;
+  if (self !== undefined && self !== null && !(Number.isInteger(self) && self >= ECHO_MIN && self <= ECHO_MAX)) throw new HttpError(400, `Ce réglage va de ${ECHO_MIN} (hostile) à ${ECHO_MAX}.`);
+  for (const k of ['relationDrift', 'allowHostile']) if (req.body[k] !== undefined && typeof req.body[k] !== 'boolean') throw new HttpError(400, 'Ce réglage est oui ou non.');
+  const bubbleWide = ['echoLevel', 'activityLevel', 'language', 'allowHostile'].some((k) => req.body[k] !== undefined);
+  if (bubbleWide && !isOwner(u)) throw new HttpError(403, 'L’écho, la verbosité, la langue et l’hostilité permise dans la bulle se règlent par son hôte.');
+  tx(() => {
+    q.run('UPDATE users SET display_name = ?, bio = ?, echo_level = ?, activity_level = ?, language = ? WHERE id = ?', name, bio, Math.round(echo), activity, language, u.id);
+    if (self !== undefined) q.run('UPDATE users SET echo_self = ? WHERE id = ?', self, u.id);
+    if (req.body.relationDrift !== undefined) q.run('UPDATE users SET relation_drift = ? WHERE id = ?', req.body.relationDrift ? 1 : 0, u.id);
+    // L'hôte décide si des membres peuvent devenir hostiles envers les humains de sa bulle (lui compris).
+    if (req.body.allowHostile !== undefined) q.run('UPDATE users SET allow_hostile = ? WHERE id = ?', req.body.allowHostile ? 1 : 0, u.id);
+  });
   // Le curseur a bougé : chaque membre retire son niveau d'écho autour de la nouvelle position.
   if (Math.round(echo) !== u.echo_level) rerollEchoes(u.id);
   res.json(mePayload(u.id));

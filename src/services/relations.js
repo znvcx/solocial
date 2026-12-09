@@ -2,8 +2,8 @@
 // Le membre garde son tempérament (personas.echo_level) pour tout le monde ; quand il s'adresse à une personne,
 // c'est sa relation avec elle qui compte : choisie par la personne, ou née de la façon dont elle lui parle.
 import { q, now, parseTime } from '../db/index.js';
-import { isHostile } from './traits.js';
-import { clampEcho, decayMood, effectiveEcho, relationLine, toneDelta, MOOD_MAX } from './tone.js';
+import { isHostile, ECHO_MIN } from './traits.js';
+import { clampEcho, decayMood, effectiveEcho, relationLine, toneDelta, promptName, MOOD_MAX, NO_HOSTILE_FLOOR } from './tone.js';
 
 const DAY = 24 * 3600_000;
 
@@ -17,14 +17,21 @@ const STEP = 25; // « plus doux / plus dur avec moi » : un cran
 const rowOf = (userId, personaId) => q.one('SELECT * FROM persona_relations WHERE user_id = ? AND persona_id = ?', userId, personaId);
 const moodNow = (row) => (row ? decayMood(row.mood, (Date.now() - parseTime(row.mood_at)) / DAY) : 0);
 
+/**
+ * L'hôte autorise-t-il l'hostilité envers les humains de sa bulle ? (persona.user_id : la bulle, donc l'id de l'hôte.)
+ * Sinon, aucune relation (choisie, par défaut ou née d'échanges) ne descend sous « contradicteur ».
+ */
+export const hostileAllowed = (bubbleId) => (q.one('SELECT allow_hostile FROM users WHERE id = ?', bubbleId)?.allow_hostile ?? 1) !== 0;
+
 /** La relation d'un membre avec une personne : niveau d'écho appliqué, d'où il vient, humeur du moment. */
 export function relationOf(human, persona) {
   const row = rowOf(human.id, persona.id);
   const drift = human.relation_drift ?? 1;
   const mood = drift ? moodNow(row) : 0;
   const own = persona.echo_level ?? 50;
-  const { echo, source } = effectiveEcho({ own, manual: row?.echo ?? null, selfDefault: human.echo_self ?? null, mood });
-  return { echo, source, own, mood, manual: row?.echo ?? null };
+  const allowHostile = hostileAllowed(persona.user_id);
+  const { echo, source } = effectiveEcho({ own, manual: row?.echo ?? null, selfDefault: human.echo_self ?? null, mood, allowHostile });
+  return { echo, source, own, mood, manual: row?.echo ?? null, allowHostile };
 }
 
 /**
@@ -34,7 +41,8 @@ export function relationOf(human, persona) {
 export function towards(persona, human) {
   if (!human) return persona;
   const r = relationOf(human, persona);
-  const name = human.display_name;
+  // Le pseudo est un texte libre qui entre dans les consignes du membre : nettoyé, il ne peut rien y ajouter.
+  const name = promptName(human.display_name);
   return {
     ...persona,
     echo_level: r.echo,
@@ -67,14 +75,15 @@ export function feel(humanId, personaId, delta) {
 /** Un message adressé au membre, avec le ton lu (-2 … 2). */
 export const heard = (humanId, personaId, tone) => feel(humanId, personaId, toneDelta(tone));
 
-/** Choix explicite de la personne : un niveau fixe (null : laisser vivre la relation). */
-export function setRelation(humanId, personaId, echo) {
+/** Choix explicite de la personne : un niveau fixe (null : laisser vivre la relation). Jamais hostile si l'hôte l'interdit. */
+export function setRelation(humanId, persona, echo) {
+  const floor = hostileAllowed(persona.user_id) ? ECHO_MIN : NO_HOSTILE_FLOOR;
   q.run(
     `INSERT INTO persona_relations (user_id, persona_id, echo, mood_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (user_id, persona_id) DO UPDATE SET echo = excluded.echo`,
     humanId,
-    personaId,
-    echo === null ? null : clampEcho(echo),
+    persona.id,
+    echo === null ? null : Math.max(floor, clampEcho(echo)),
     now()
   );
 }
@@ -82,7 +91,7 @@ export function setRelation(humanId, personaId, echo) {
 /** « Plus doux / plus dur avec moi » : un cran à partir de ce que la personne vit aujourd'hui. */
 export function stepRelation(human, persona, dir) {
   const { echo } = relationOf(human, persona);
-  setRelation(human.id, persona.id, echo + (dir > 0 ? STEP : -STEP));
+  setRelation(human.id, persona, echo + (dir > 0 ? STEP : -STEP));
 }
 
 /** Repartir de zéro : ni choix fixe, ni rancune, ni affection. */
@@ -91,7 +100,7 @@ export const resetRelation = (humanId, personaId) => q.run('DELETE FROM persona_
 /** Ce que la personne voit de sa relation avec un membre. */
 export function publicRelation(human, persona) {
   const r = relationOf(human, persona);
-  return { echo: r.echo, own: r.own, mood: Math.round(r.mood), manual: r.manual, source: r.source };
+  return { echo: r.echo, own: r.own, mood: Math.round(r.mood), manual: r.manual, source: r.source, hostileAllowed: r.allowHostile };
 }
 
 /** Les relations qui sortent de l'ordinaire : un choix fixe, ou une humeur marquée. */

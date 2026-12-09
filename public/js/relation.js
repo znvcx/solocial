@@ -34,6 +34,7 @@ const nearest = (v) => RELATION_CHOICES.filter(([x]) => x !== null).reduce((a, b
 
 /** D'où vient la relation, en clair. */
 export function relationWhy(r) {
+  if (r.source === 'host') return 'l’hôte de la bulle n’autorise pas les membres hostiles';
   if (r.manual !== null) return 'c’est toi qui l’as choisi';
   if (r.source === 'mood') return r.mood > 0 ? 'à force de vos échanges, il ou elle t’apprécie' : 'il ou elle t’en veut de la façon dont tu lui as parlé';
   if (r.source === 'default') return 'ton réglage « envers moi »';
@@ -51,7 +52,7 @@ export function relationCard(p) {
     <h3 id="relation-title">Avec toi : <b>${label}</b></h3>
     <p>${first} ${does} (${relationWhy(r)}).${ownLabel !== label ? ` Avec les autres : ${ownLabel.toLowerCase()}.` : ''}</p>
     <div class="segmented" role="group" aria-label="Sa relation avec toi">
-      ${RELATION_CHOICES.map(([v, l]) => `<button type="button" data-rel="${v === null ? 'auto' : v}" aria-pressed="${v === pressed}">${l}</button>`).join('')}
+      ${RELATION_CHOICES.filter(([v]) => r.hostileAllowed !== false || v === null || v > -2).map(([v, l]) => `<button type="button" data-rel="${v === null ? 'auto' : v}" aria-pressed="${v === pressed}">${l}</button>`).join('')}
     </div>
     <small class="note">Ce choix ne vaut que pour toi : avec les autres, ${first} garde son caractère. «&nbsp;Laisser vivre&nbsp;» : son attitude suit la façon dont tu lui parles.</small>
     ${r.manual !== null || Math.abs(r.mood) >= 5 ? '<button class="btn btn-ghost btn-small" type="button" data-rel-reset>Repartir de zéro</button>' : ''}

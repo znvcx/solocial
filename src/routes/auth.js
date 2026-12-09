@@ -59,6 +59,7 @@ export function mePayload(userId) {
       role: roleOf(u),
       isOwner: isOwner(u),
       isAdmin: isAdmin(u),
+      hostileAllowed: host.allow_hostile !== 0,
       host: { id: host.uuid, handle: host.username, name: host.display_name, avatarSeed: host.avatar_seed, avatar: avatarUrl(host.avatar_file) },
       humans,
     },

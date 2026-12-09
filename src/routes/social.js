@@ -24,8 +24,8 @@ import { listNotifications, unreadCount } from '../services/notifications.js';
 import { topInterests, bubbleInterests, hasAI, keyLabel, setInterest, bumpInterests } from '../services/settings.js';
 import { digest } from '../services/circle.js';
 import { plan as planLife } from '../engine/life.js';
-import { publicRelation, setRelation, stepRelation, resetRelation, notableRelations } from '../services/relations.js';
-import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
+import { publicRelation, setRelation, stepRelation, resetRelation, notableRelations, hostileAllowed } from '../services/relations.js';
+import { ECHO_MIN, ECHO_MAX, isHostile } from '../services/traits.js';
 
 export const router = Router();
 
@@ -124,16 +124,16 @@ router.patch('/personas/:id', (req, res) => {
  * echo : niveau fixe (null : laisser la relation vivre) ; step : 1 plus doux, -1 plus dur ; reset : repartir de zéro.
  */
 router.put('/personas/:id/relation', (req, res) => {
+  rateLimit(`relation:${req.user.id}`, 120, 600_000);
   const p = bubblePersona(req, req.params.id);
   const b = req.body;
-  if (b.reset) resetRelation(req.user.id, p.id);
-  else if (b.step !== undefined) stepRelation(req.user, p, Number(b.step) > 0 ? 1 : -1);
-  else if (b.echo === null) setRelation(req.user.id, p.id, null);
-  else {
-    const echo = Number(b.echo);
-    if (!(echo >= ECHO_MIN && echo <= ECHO_MAX)) throw new HttpError(400, `La relation va de ${ECHO_MIN} (hostile) à ${ECHO_MAX} (fan-club).`);
-    setRelation(req.user.id, p.id, echo);
-  }
+  if (b.reset === true) resetRelation(req.user.id, p.id);
+  else if (b.step === 1 || b.step === -1) stepRelation(req.user, p, b.step);
+  else if (b.echo === null) setRelation(req.user.id, p, null);
+  else if (Number.isInteger(b.echo) && b.echo >= ECHO_MIN && b.echo <= ECHO_MAX) {
+    if (isHostile(b.echo) && !hostileAllowed(req.bubbleId)) throw new HttpError(403, 'L’hôte de la bulle n’autorise pas les membres hostiles.');
+    setRelation(req.user.id, p, b.echo);
+  } else throw new HttpError(400, `Indique une relation de ${ECHO_MIN} (hostile) à ${ECHO_MAX} (fan-club), « null » pour la laisser vivre, un pas (1 ou -1) ou reset.`);
   res.json({ relation: publicRelation(q.one('SELECT * FROM users WHERE id = ?', req.user.id), p) });
 });
 

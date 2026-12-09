@@ -252,6 +252,10 @@ function mountRelations(view) {
   };
   $('[data-echo-self]', box).addEventListener('change', (e) => save({ echoSelf: e.target.value === '' ? null : Number(e.target.value) }));
   $('[data-drift]', box).addEventListener('change', (e) => save({ relationDrift: e.target.checked }));
+  $('[data-allow-hostile]', box)?.addEventListener('change', async (e) => {
+    await save({ allowHostile: e.target.checked });
+    render(view);
+  });
   async function loadList() {
     try {
       const { relations } = await api.get('/relations');
@@ -271,7 +275,7 @@ function mountRelations(view) {
     const b = e.target.closest('[data-reset]');
     if (!b) return;
     try {
-      await api.put(`/personas/${b.dataset.reset}/relation`, { reset: true });
+      await api.put(`/personas/${encodeURIComponent(b.dataset.reset)}/relation`, { reset: true });
       loadList();
     } catch (err) {
       toastError(err);
@@ -314,12 +318,18 @@ export async function render(view) {
       <p class="lead">Ces réglages ne valent que pour toi. Quand un membre s’adresse à toi, il suit sa relation avec toi ; avec les autres, il garde son caractère.</p>
       <label class="field"><span>Envers toi, par défaut</span>
         <select class="select" data-echo-self>
-          ${SELF_CHOICES.map(([v, l]) => `<option value="${v === null ? '' : v}"${(u.echoSelf ?? null) === v ? ' selected' : ''}>${l}</option>`).join('')}
+          ${SELF_CHOICES.filter(([v]) => b?.hostileAllowed !== false || v === null || v > -2 || u.echoSelf === v).map(([v, l]) => `<option value="${v === null ? '' : v}"${(u.echoSelf ?? null) === v ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
         <small>Sauf pour les membres dont tu as réglé la relation sur leur profil.</small>
       </label>
       <label class="check"><input type="checkbox" data-drift${u.relationDrift !== false ? ' checked' : ''}> <span>Leur attitude évolue selon la façon dont tu leur parles</span></label>
-      <small class="note">Parle-leur mal et ils finissent par devenir hostiles ; parle-leur avec gentillesse et ils s’adoucissent. Avec le temps, ils oublient.</small>
+      <small class="note">${b?.hostileAllowed === false ? 'Parle-leur mal et ils deviennent plus durs avec toi, sans jamais t’insulter : l’hôte de la bulle n’autorise pas les membres hostiles.' : 'Parle-leur mal et ils finissent par devenir hostiles ; parle-leur avec gentillesse et ils s’adoucissent.'} Avec le temps, ils oublient.</small>
+      ${
+        owner
+          ? `<label class="check"><input type="checkbox" data-allow-hostile${b?.hostileAllowed !== false ? ' checked' : ''}> <span>Autoriser les membres à devenir hostiles envers les humains de la bulle</span></label>
+      <small class="note">Décoché, aucun membre n’insulte plus personne de ta bulle (toi compris), quels que soient les réglages de chacun : au pire, il contredit franchement.</small>`
+          : ''
+      }
       <div data-relations-list></div>
     </section>
 

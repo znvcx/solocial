@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
   echo_level      INTEGER NOT NULL DEFAULT 70,  -- curseur : -5 = hostile, 0 = débat franc, 100 = fan-club ; centre de la distribution des membres
   echo_self       INTEGER,                      -- comment les membres traitent cette personne par défaut ; NULL = selon leur caractère
   relation_drift  INTEGER NOT NULL DEFAULT 1,   -- les relations évoluent selon la façon dont elle leur parle
+  allow_hostile   INTEGER NOT NULL DEFAULT 1,   -- (hôte) les membres peuvent devenir hostiles envers les humains de la bulle
   activity_level  INTEGER NOT NULL DEFAULT 2,   -- 0 pause, 1 calme, 2 normal, 3 effervescent
   verbosity       TEXT,                         -- JSON : réglages fins de la verbosité (voir services/verbosity.js)
   budget_daily    REAL,                         -- plafond de dépense IA par jour (UTC), en dollars ; NULL = aucun

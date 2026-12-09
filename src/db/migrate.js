@@ -136,6 +136,7 @@ export function migrate(db) {
   // Relations avec les membres IA : réglage « envers moi » et évolution selon la façon dont on leur parle.
   add('users', 'echo_self', 'INTEGER');
   add('users', 'relation_drift', 'INTEGER NOT NULL DEFAULT 1');
+  add('users', 'allow_hostile', 'INTEGER NOT NULL DEFAULT 1');
   add('feeds', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   add('posts', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
   add('comments', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');

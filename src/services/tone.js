@@ -1,9 +1,27 @@
 // La relation entre un humain et un membre IA : ce que le membre ressent pour lui, et comment ça se dit dans le prompt.
 // Fonctions pures (sans base de données) : relations.js s'occupe du stockage.
 import { norm } from '../lib/util.js';
-import { ECHO_MIN, ECHO_MAX, isHostile } from './traits.js';
+import { ECHO_MIN, ECHO_MAX, HOSTILE_MAX, isHostile } from './traits.js';
 
 export const clampEcho = (v) => Math.min(ECHO_MAX, Math.max(ECHO_MIN, Math.round(v)));
+/** Plancher quand l'hôte n'autorise pas l'hostilité envers les humains de sa bulle : contradicteur, jamais insultant. */
+export const NO_HOSTILE_FLOOR = HOSTILE_MAX + 1;
+
+/**
+ * Pseudo d'un humain tel qu'il entre dans un prompt : c'est un texte libre, il ne doit pas pouvoir y glisser
+ * des consignes. Ni retour à la ligne, ni guillemets, ni accolades ou chevrons, 40 caractères au plus.
+ */
+export function promptName(name) {
+  const clean = String(name ?? '')
+    .normalize('NFKC')
+    .replace(/[\p{C}]/gu, ' ')
+    .replace(/["«»“”„‟'’`{}[\]<>\\|#*_~]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40)
+    .trim();
+  return clean || 'cette personne';
+}
 
 /** Rancune et affection s'estompent : la moitié est oubliée au bout de dix jours sans échange. */
 export const MOOD_HALF_LIFE_DAYS = 10;
@@ -64,12 +82,15 @@ export function toneScore(text) {
  * Choix de la personne pour ce membre > son réglage « envers moi » > le niveau propre du membre ;
  * l'humeur (ce que le membre a retenu de vos échanges) s'ajoute, sauf si la personne a fixé la relation elle-même.
  */
-export function effectiveEcho({ own, manual = null, selfDefault = null, mood = 0 }) {
-  if (manual !== null && manual !== undefined) return { echo: clampEcho(manual), source: 'manual' };
-  const base = selfDefault ?? own;
-  const echo = clampEcho(base + mood);
+export function effectiveEcho({ own, manual = null, selfDefault = null, mood = 0, allowHostile = true }) {
+  const floor = allowHostile ? ECHO_MIN : NO_HOSTILE_FLOOR;
+  const manualSet = manual !== null && manual !== undefined;
+  const wanted = manualSet ? clampEcho(manual) : clampEcho((selfDefault ?? own) + mood);
+  // Hostilité interdite par l'hôte : le niveau remonte au plancher, et on le dit (source « host »).
+  if (wanted < floor) return { echo: floor, source: 'host' };
+  if (manualSet) return { echo: wanted, source: 'manual' };
   const source = Math.abs(mood) >= 5 ? 'mood' : selfDefault !== null && selfDefault !== undefined ? 'default' : 'own';
-  return { echo, source };
+  return { echo: wanted, source };
 }
 
 /**
@@ -78,6 +99,7 @@ export function effectiveEcho({ own, manual = null, selfDefault = null, mood = 0
  * Vide quand la relation ne change rien de notable.
  */
 export function relationLine(name, own, echo, source) {
+  if (source === 'host') return `Avec ${name}, tu peux être franc et en désaccord, mais tu ne l'insultes jamais et tu ne le ou la tournes pas en ridicule.`;
   const fromMood = source === 'mood';
   const hostileNow = isHostile(echo);
   const hostileUsually = isHostile(own);

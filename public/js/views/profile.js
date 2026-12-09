@@ -161,7 +161,7 @@ export async function render(view, handle) {
     if (!choice && !reset) return;
     const body = reset ? { reset: true } : { echo: choice.dataset.rel === 'auto' ? null : Number(choice.dataset.rel) };
     try {
-      const { relation } = await api.put(`/personas/${p.id}/relation`, body);
+      const { relation } = await api.put(`/personas/${encodeURIComponent(p.id)}/relation`, body);
       p.relation = relation;
       $('[data-relation]', root).outerHTML = relationCard(p);
       $('[data-relation] [aria-pressed="true"]', root)?.focus();

@@ -459,7 +459,7 @@ app.addEventListener('click', async (e) => {
       case 'tone-step': {
         const btn = commentEl.querySelector('[data-action="tone"]');
         try {
-          await api.put(`/personas/${btn.dataset.persona}/relation`, { step: Number(action.dataset.step) });
+          await api.put(`/personas/${encodeURIComponent(btn.dataset.persona)}/relation`, { step: Number(action.dataset.step) });
           const first = btn.dataset.name.split(' ')[0];
           toast(`Noté : ${esc(first)} ${Number(action.dataset.step) > 0 ? 'adoucira' : 'durcira'} son ton avec toi.`);
           commentEl.querySelector('.tone-pick')?.remove();

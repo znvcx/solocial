@@ -319,6 +319,30 @@ test('relations : chacun règle la sienne avec un membre, et le ton employé la 
   assert.equal((await guest('PUT', `/personas/${lea.id}/relation`, { reset: true })).data.relation.manual, null);
   assert.equal((await guest('GET', '/relations')).data.relations.length, 0);
 
+  // Entrées mal formées : refusées, rien n'est écrit à moitié.
+  for (const body of [{ echo: '' }, { echo: true }, { echo: 12.5 }, { step: 2 }, { reset: 'oui' }, {}]) {
+    assert.equal((await guest('PUT', `/personas/${lea.id}/relation`, body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await guest('PUT', '/settings/profile', { bio: 'avant', echoSelf: '10' })).status, 400);
+  assert.notEqual((await guest('GET', '/auth/me')).data.user.bio, 'avant');
+  assert.equal((await guest('PUT', '/settings/profile', { relationDrift: 'non' })).status, 400);
+
+  // Seul l'hôte décide si l'hostilité est permise dans sa bulle ; s'il l'interdit, plus personne n'y est insulté.
+  assert.equal((await guest('PUT', '/settings/profile', { allowHostile: false })).status, 403);
+  assert.equal((await host('PUT', '/settings/profile', { allowHostile: false })).data.bubble.hostileAllowed, false);
+  assert.equal((await guest('PUT', `/personas/${lea.id}/relation`, { echo: -5 })).status, 403);
+  await guest('PUT', '/settings/profile', { echoSelf: -5 });
+  const floored = await rel(guest, max);
+  assert.equal(floored.source, 'host');
+  assert.equal(floored.hostileAllowed, false);
+  assert.ok(floored.echo > -2, `pas hostile : ${floored.echo}`);
+  for (let i = 0; i < 4; i++) await guest('PUT', `/personas/${lea.id}/relation`, { step: -1 });
+  assert.ok((await rel(guest, lea)).echo > -2, '« plus dur » ne franchit pas le plancher');
+  await host('PUT', '/settings/profile', { allowHostile: true });
+  assert.ok((await rel(guest, lea)).manual > -2, 'le choix enregistré reste au plancher');
+  await guest('PUT', '/settings/profile', { echoSelf: null });
+  await guest('PUT', `/personas/${lea.id}/relation`, { reset: true });
+
   // L'export personnel garde ses réglages.
   const exp = (await guest('GET', '/settings/export')).data;
   assert.equal(exp.profile.relationsEvolve, true);

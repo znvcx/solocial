@@ -105,6 +105,7 @@ function engineForm(key, provs) {
     </div>
     <label class="field" data-base-url><span>URL de base</span>
       <input class="input" name="baseUrl" placeholder="https://api.mistral.ai/v1" value="${esc(current.baseUrl || '')}" spellcheck="false">
+      <small>Adresse du serveur qui répond comme OpenAI (Mistral, Ollama, LM Studio…), généralement terminée par /v1.</small>
     </label>
     <label class="field"><span>Nom affiché <small>(facultatif)</small></span>
       <input class="input" name="label" maxlength="40" placeholder="Ex : Claude rapide" value="${esc(current.customLabel || '')}">

@@ -3,11 +3,19 @@ import { avatar } from './avatar.js';
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-/** Texte utilisateur → HTML sûr, avec liens et @mentions. */
+/**
+ * Texte utilisateur → HTML sûr, avec liens et @mentions.
+ * Un seul passage : une mention ne peut pas être détectée à l'intérieur d'un lien déjà produit
+ * (« https://site/(@x) » injectait sinon une balise <a> dans l'attribut href).
+ */
 export function rich(text) {
-  return esc(text)
-    .replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)»"']/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42)}${u.length > 52 ? '…' : ''}</a>`)
-    .replace(/(^|[\s(])@([a-z0-9_]{2,30})/gi, (_, pre, h) => `${pre}<a href="#/@${h}" data-stop>@${h}</a>`);
+  return esc(text).replace(
+    /\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)»"']|(^|[\s(])@([a-z0-9_]{2,30})/gi,
+    (m, pre, h) =>
+      h
+        ? `${pre}<a href="#/@${h}" data-stop>@${h}</a>`
+        : `<a href="${m}" target="_blank" rel="noopener noreferrer nofollow">${m.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42)}${m.length > 52 ? '…' : ''}</a>`
+  );
 }
 
 export const parseTime = (s) => (s ? new Date(s.replace(' ', 'T') + 'Z') : new Date());

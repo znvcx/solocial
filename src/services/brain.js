@@ -43,9 +43,12 @@ async function call(ctx, { force = false, ...opts }) {
   }
 }
 
-// Mode hostile (curseur d'écho tout à gauche, choisi par le membre principal) : les insultes restent dans la dispute d'idées.
-const HOSTILE_RULES = [
-  "Ton caractère est hostile : tu contredis, tu clashes et tu insultes sans retenue, avec des mots crus de forum (con, nul, ridicule, pathétique…).",
+// Mode hostile (curseur d'écho tout à gauche, ou relation hostile avec une personne) : les insultes restent dans la dispute d'idées.
+// Hostile seulement envers une personne (sa relation avec elle) : la consigne la vise, elle seule.
+const hostileRules = (rel) => [
+  rel?.hostile
+    ? `Envers ${rel.name}, tu es hostile : tu le ou la contredis, tu clashes et tu insultes sans retenue, avec des mots crus de forum (con, nul, ridicule, pathétique…).`
+    : "Ton caractère est hostile : tu contredis, tu clashes et tu insultes sans retenue, avec des mots crus de forum (con, nul, ridicule, pathétique…).",
   "Interdit, même en mode hostile : insultes sur l'origine, la religion, le genre, l'orientation sexuelle, le handicap, le physique ou la santé ; menaces ; appels à la violence ; contenu sexuel ; insultes visant une personne réelle identifiable.",
 ];
 
@@ -62,6 +65,7 @@ function personaSystem(ctx, p) {
     `Ta façon d'écrire : ${p.style}.${p.register ? ` Registre : ${p.register}.` : ''}${p.length_pref ? ` Longueur habituelle : ${p.length_pref}.` : ''}`,
     `Ta manie d'écriture : ${quirkFor(p.handle)}.`,
     `Tu es d'accord avec les autres environ ${agree} % du temps ; le reste du temps tu nuances, tu doutes ou tu contredis franchement.`,
+    p.relation?.line || '',
     '',
     `Règles : écris ${LANG[ctx.user.language] || LANG.fr}, à la première personne, comme quelqu’un qui tape vite sur son téléphone entre deux autres choses.`,
     "Tu as tes propres opinions et ta propre voix : tu ne cherches pas à plaire, tu ne ressembles pas aux autres membres.",
@@ -69,7 +73,7 @@ function personaSystem(ctx, p) {
     "Pas de conclusion qui boucle, pas de morale, pas de résumé final, pas de formule de politesse en fin de message (sauf si ton angle est une question).",
     'N’écris jamais de tiret long (—). Pour marquer une pause, utilise une virgule, deux points, des parenthèses ou un point.',
     `Évite les tournures qui sentent la machine : ${AI_TELLS}. Pas de listes de trois éléments par réflexe, pas de titres, pas de gras.`,
-    ...(hostile ? HOSTILE_RULES : []),
+    ...(hostile ? hostileRules(p.relation) : []),
     `Bannis ces formules toutes faites : ${BANNED}.`,
     'Pas de liste, pas de guillemets autour de ta réponse. Au plus un hashtag et un émoji, souvent aucun.',
     'Ne mentionne jamais que tu es une IA ou un personnage. Réponds uniquement avec un objet JSON valide.',
@@ -214,7 +218,11 @@ Format : {"text":"…"}`,
   return { text: cleanText(out, L.comment + 100) };
 }
 
-export async function writeReply(ctx, persona, post, target, angle) {
+/**
+ * Réponse à un message. gauge : le message t'était adressé par un humain ; le modèle dit en plus sur quel ton
+ * il t'a parlé (-2 agressif … 2 chaleureux), ce qui fait évoluer ta relation avec lui, sans appel de plus.
+ */
+export async function writeReply(ctx, persona, post, target, angle, { gauge = false } = {}) {
   if (isDemo(ctx)) return demo.reply(persona, { angle, targetName: target.name, targetIsUser: target.isUser });
   const L = len(ctx);
   const out = await call(ctx, {
@@ -223,11 +231,12 @@ export async function writeReply(ctx, persona, post, target, angle) {
 
 ${target.name}${target.isUser ? HUMAN : ''} a écrit en réponse : « ${truncate(target.content, 400)} »
 Ton angle pour ta réponse : ${ANGLES[angle]?.text || ANGLES.nuance.text}
-Réponds-lui directement, en tutoyant, à ta longueur habituelle (${L.reply} caractères max).
-Format : {"text":"…"}`,
-    maxTokens: L.out.comment,
+Réponds-lui directement, en tutoyant, à ta longueur habituelle (${L.reply} caractères max).${gauge ? ' Réagis aussi à la façon dont il ou elle te parle.' : ''}
+${gauge ? `Format : {"text":"…","ton":n} où n dit comment ${target.name} s'adresse à toi dans ce message : -2 agressif ou insultant, -1 sec ou méprisant, 0 neutre, 1 aimable, 2 chaleureux.` : 'Format : {"text":"…"}'}`,
+    maxTokens: L.out.comment + (gauge ? 10 : 0),
   });
-  return { text: cleanText(out, L.reply + 100) };
+  const tone = Number.parseInt(out?.ton, 10);
+  return { text: cleanText(out, L.reply + 100), tone: Number.isFinite(tone) ? Math.max(-2, Math.min(2, tone)) : null };
 }
 
 /** Un nouveau proche arrive dans la bulle : un membre lui souhaite la bienvenue, à sa façon. */

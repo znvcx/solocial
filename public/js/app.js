@@ -437,6 +437,38 @@ app.addEventListener('click', async (e) => {
         }
         return;
       }
+      // Sous un commentaire qui t'est adressé : régler le ton du membre envers toi, sur le moment.
+      case 'tone': {
+        const open = commentEl.querySelector('.tone-pick');
+        if (open) {
+          open.remove();
+          action.setAttribute('aria-expanded', 'false');
+          return;
+        }
+        action.setAttribute('aria-expanded', 'true');
+        action.closest('.comment-actions').insertAdjacentHTML(
+          'afterend',
+          `<div class="tone-pick" role="group" aria-label="Le ton de ${esc(action.dataset.name)} envers toi">
+            <button class="btn btn-quiet btn-small" type="button" data-action="tone-step" data-step="1">Plus doux avec moi</button>
+            <button class="btn btn-quiet btn-small" type="button" data-action="tone-step" data-step="-1">Plus dur avec moi</button>
+            <a class="btn btn-ghost btn-small" href="#/@${esc(action.dataset.handle || '')}" data-tone-more>Sa relation avec toi</a>
+          </div>`
+        );
+        return;
+      }
+      case 'tone-step': {
+        const btn = commentEl.querySelector('[data-action="tone"]');
+        try {
+          await api.put(`/personas/${btn.dataset.persona}/relation`, { step: Number(action.dataset.step) });
+          const first = btn.dataset.name.split(' ')[0];
+          toast(`Noté : ${esc(first)} ${Number(action.dataset.step) > 0 ? 'adoucira' : 'durcira'} son ton avec toi.`);
+          commentEl.querySelector('.tone-pick')?.remove();
+          btn.setAttribute('aria-expanded', 'false');
+        } catch (err) {
+          toastError(err);
+        }
+        return;
+      }
       case 'send-post':
         e.stopPropagation();
         return openSendDialog(postEl.dataset.postId);

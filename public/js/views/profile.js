@@ -5,6 +5,7 @@ import { postCard, stageHead, skeletons, topicHref } from '../components.js';
 import { esc, nf, parseTime, icon, toast, toastError, $ } from '../ui.js';
 import { personaForm, formValues, loadTraits, statusChips, togglePersona } from './members.js';
 import { refreshPersonas } from '../app.js';
+import { relationCard } from '../relation.js';
 
 const agreement = (v = 50) => (v >= 80 ? 'Presque toujours' : v >= 60 ? 'Souvent' : v >= 40 ? 'Une fois sur deux' : v >= 20 ? 'Rarement' : 'Presque jamais');
 const month = (s) => parseTime(s).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
@@ -135,6 +136,7 @@ export async function render(view, handle) {
         }
       </div>
       <div data-edit hidden></div>
+      ${relationCard(p)}
       <dl class="persona-card">
         ${p.archetype ? `<div><dt>Caractère</dt><dd>${esc(p.archetype.charAt(0).toUpperCase() + p.archetype.slice(1))}</dd></div>` : ''}
         ${p.worldview ? `<div><dt>Convictions</dt><dd>${esc(p.worldview)}</dd></div>` : ''}
@@ -150,6 +152,21 @@ export async function render(view, handle) {
     if (e.key === 'Escape' && !edit.hidden && edit.contains(e.target)) {
       e.stopPropagation();
       edit.hidden = true;
+    }
+  });
+  // Sa relation avec toi : réglée pour toi seul, le bloc se redessine sur place.
+  root.addEventListener('click', async (e) => {
+    const choice = e.target.closest('[data-rel]');
+    const reset = e.target.closest('[data-rel-reset]');
+    if (!choice && !reset) return;
+    const body = reset ? { reset: true } : { echo: choice.dataset.rel === 'auto' ? null : Number(choice.dataset.rel) };
+    try {
+      const { relation } = await api.put(`/personas/${p.id}/relation`, body);
+      p.relation = relation;
+      $('[data-relation]', root).outerHTML = relationCard(p);
+      $('[data-relation] [aria-pressed="true"]', root)?.focus();
+    } catch (err) {
+      toastError(err);
     }
   });
   root.addEventListener('click', async (e) => {

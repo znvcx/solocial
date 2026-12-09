@@ -24,6 +24,8 @@ import { listNotifications, unreadCount } from '../services/notifications.js';
 import { topInterests, bubbleInterests, hasAI, keyLabel, setInterest, bumpInterests } from '../services/settings.js';
 import { digest } from '../services/circle.js';
 import { plan as planLife } from '../engine/life.js';
+import { publicRelation, setRelation, stepRelation, resetRelation, notableRelations } from '../services/relations.js';
+import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
 
 export const router = Router();
 
@@ -117,6 +119,29 @@ router.patch('/personas/:id', (req, res) => {
   res.json({ persona: publicPersona(personaFor(me, p.id)) });
 });
 
+/**
+ * Sa relation avec un membre : chacun règle la sienne, pour lui seul, hôte ou non.
+ * echo : niveau fixe (null : laisser la relation vivre) ; step : 1 plus doux, -1 plus dur ; reset : repartir de zéro.
+ */
+router.put('/personas/:id/relation', (req, res) => {
+  const p = bubblePersona(req, req.params.id);
+  const b = req.body;
+  if (b.reset) resetRelation(req.user.id, p.id);
+  else if (b.step !== undefined) stepRelation(req.user, p, Number(b.step) > 0 ? 1 : -1);
+  else if (b.echo === null) setRelation(req.user.id, p.id, null);
+  else {
+    const echo = Number(b.echo);
+    if (!(echo >= ECHO_MIN && echo <= ECHO_MAX)) throw new HttpError(400, `La relation va de ${ECHO_MIN} (hostile) à ${ECHO_MAX} (fan-club).`);
+    setRelation(req.user.id, p.id, echo);
+  }
+  res.json({ relation: publicRelation(q.one('SELECT * FROM users WHERE id = ?', req.user.id), p) });
+});
+
+/** Les relations qui sortent de l'ordinaire : un choix fixe ou une humeur marquée. */
+router.get('/relations', (req, res) => {
+  res.json({ relations: notableRelations(req.user, req.bubbleId).map(({ persona, relation }) => ({ persona: publicPersona(persona), relation })) });
+});
+
 router.delete('/personas/:id', (req, res) => {
   adminOnly(req);
   const p = bubblePersona(req, req.params.id);
@@ -143,7 +168,16 @@ router.get('/personas/:handle', (req, res) => {
   );
   const key = p.ai_key_id ? q.one('SELECT * FROM ai_keys WHERE id = ?', p.ai_key_id) : null;
   res.json({
-    persona: { ...publicPersona(p), joinedAt: p.created_at, tone: p.tone, worldview: p.worldview, register: p.register, voice: key ? keyLabel(key) : null, ...stats },
+    persona: {
+      ...publicPersona(p),
+      joinedAt: p.created_at,
+      tone: p.tone,
+      worldview: p.worldview,
+      register: p.register,
+      voice: key ? keyLabel(key) : null,
+      relation: publicRelation(req.user, p),
+      ...stats,
+    },
     posts: listPosts(viewerOf(req), { personaId: p.id, limit: 30 }),
   });
 });

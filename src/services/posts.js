@@ -147,13 +147,15 @@ const COMMENT_SELECT = `
   SELECT c.*,
     pe.uuid AS pe_uuid, pe.handle AS pe_handle, pe.display_name AS pe_name, pe.avatar_seed AS pe_seed, pe.bio AS pe_bio,
     u.uuid AS u_uuid, u.username AS u_handle, u.display_name AS u_name, u.avatar_seed AS u_seed, u.avatar_file AS u_avatar, u.bio AS u_bio,
-    po.uuid AS post_uuid, par.uuid AS parent_uuid,
+    po.uuid AS post_uuid, par.uuid AS parent_uuid, tu.uuid AS to_uuid,
     EXISTS (SELECT 1 FROM likes l WHERE l.comment_id = c.id AND l.author_id = ?) AS liked
   FROM comments c
   LEFT JOIN users u ON u.id = c.author_id
   JOIN posts po ON po.id = c.post_id
   LEFT JOIN comments par ON par.id = c.parent_id
-  LEFT JOIN personas pe ON pe.id = c.persona_id`;
+  LEFT JOIN personas pe ON pe.id = c.persona_id
+  -- L'humain à qui s'adresse un membre : celui à qui il répond, sinon l'auteur humain du post.
+  LEFT JOIN users tu ON c.persona_id IS NOT NULL AND tu.id = CASE WHEN c.parent_id IS NULL THEN po.author_id ELSE par.author_id END`;
 
 function toComment(row) {
   return {
@@ -166,6 +168,7 @@ function toComment(row) {
     likeCount: row.like_count,
     liked: !!row.liked,
     author: authorOf(row),
+    to: row.to_uuid || null,
   };
 }
 

@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_file     TEXT,                         -- photo de profil (data/uploads/avatars/<uuid>.webp) ; NULL = avatar génératif
   language        TEXT NOT NULL DEFAULT 'fr',
   echo_level      INTEGER NOT NULL DEFAULT 70,  -- curseur : -5 = hostile, 0 = débat franc, 100 = fan-club ; centre de la distribution des membres
+  echo_self       INTEGER,                      -- comment les membres traitent cette personne par défaut ; NULL = selon leur caractère
+  relation_drift  INTEGER NOT NULL DEFAULT 1,   -- les relations évoluent selon la façon dont elle leur parle
   activity_level  INTEGER NOT NULL DEFAULT 2,   -- 0 pause, 1 calme, 2 normal, 3 effervescent
   verbosity       TEXT,                         -- JSON : réglages fins de la verbosité (voir services/verbosity.js)
   budget_daily    REAL,                         -- plafond de dépense IA par jour (UTC), en dollars ; NULL = aucun
@@ -288,6 +290,18 @@ CREATE TABLE IF NOT EXISTS persona_unfollows (
   persona_id  INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
   PRIMARY KEY (user_id, persona_id)
 );
+
+-- Relation de chaque humain avec chaque membre IA. echo : choix fixe de la personne (NULL = la relation vit) ;
+-- mood : ce que le membre a retenu de vos échanges, en points d'écho (-100 rancune … 100 affection), qui s'estompe avec le temps.
+CREATE TABLE IF NOT EXISTS persona_relations (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  persona_id  INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  echo        INTEGER,
+  mood        REAL NOT NULL DEFAULT 0,
+  mood_at     TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, persona_id)
+);
+CREATE INDEX IF NOT EXISTS persona_relations_persona ON persona_relations (persona_id);
 
 -- « Moins de ce genre » : le post quitte le fil de cette personne seulement.
 CREATE TABLE IF NOT EXISTS post_hides (

@@ -852,6 +852,21 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .persona-card div { display: grid; grid-template-columns: 170px 1fr; gap: 12px; }
 .persona-card dt { color: var(--ardoise); font-size: var(--t-s); }
 .persona-card dd { margin: 0; font-size: var(--t-s); }
+/* Sa relation avec toi : un bloc à part, réglé pour toi seul. */
+.relation-card { margin: 16px 0 0; display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--r-m); border: 1px solid var(--filet); }
+.relation-card h3 { margin: 0; font-size: var(--t-m); font-weight: 600; }
+.relation-card p { margin: 0; font-size: var(--t-s); color: var(--ardoise); }
+.relation-card [data-rel-reset] { justify-self: start; }
+.relation-card .segmented button { padding: 0 11px; }
+.relations-title { margin: 8px 0 0; font-size: var(--t-m); font-weight: 600; }
+.check { display: flex; align-items: center; gap: 8px; font-size: var(--t-s); cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.tone-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0 4px; }
+.relations-list { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--filet); border-radius: var(--r-m); }
+.relations-list li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--filet); }
+.relations-list li:first-child { border-top: 0; }
+.relations-list .who { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
+.relations-list .who small { color: var(--ardoise); font-size: var(--t-xs); }
 @media (max-width: 720px) { .persona-card div { grid-template-columns: 1fr; gap: 0; } .disc-row { flex-wrap: wrap; } .disc-info { flex-basis: calc(100% - 50px); } .disc-actions { margin-left: 50px; } }
 
 /* ---------- États vides & bannières ---------- */

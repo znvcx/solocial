@@ -129,6 +129,7 @@ export function leaveBubble(userId) {
     q.run('DELETE FROM persona_follows WHERE user_id = ?', userId);
     q.run('DELETE FROM persona_unfollows WHERE user_id = ?', userId);
     q.run('DELETE FROM post_hides WHERE user_id = ?', userId);
+    q.run('DELETE FROM persona_relations WHERE user_id = ?', userId);
   });
   recountFollowers(userId);
   emit(userId, 'bubble:left', {});

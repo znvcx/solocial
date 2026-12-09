@@ -256,3 +256,70 @@ test('bulle partagée : de l’invitation au départ', async () => {
   // L'hôte ne peut pas quitter sa propre bulle.
   assert.equal((await host('POST', '/bubble/leave')).status, 400);
 });
+
+test('relations : chacun règle la sienne avec un membre, et le ton employé la fait évoluer', async () => {
+  const host = client();
+  const guest = client();
+  await signUp(host, 'hotesse');
+  assert.equal((await host('POST', '/settings/ai/keys', { provider: 'demo' })).status, 201);
+  const personas = await until(async () => {
+    const r = (await host('GET', '/personas')).data.personas;
+    return r.length >= 8 && r;
+  });
+  assert.ok(personas, 'casting incomplet');
+  const inv = await host('POST', '/bubble/invites', { maxUses: 1, days: 7 });
+  await signUp(guest, 'invitee', { invite: inv.data.token });
+  const [lea, max] = personas;
+  const rel = async (call, p) => (await call('GET', `/personas/${p.handle}`)).data.persona.relation;
+
+  // Au départ : son caractère, rien de fixé, aucune humeur.
+  const start = await rel(guest, lea);
+  assert.equal(start.manual, null);
+  assert.equal(start.source, 'own');
+  assert.equal(start.echo, start.own);
+
+  // Une invitée (pas l'hôte) règle sa relation : elle seule est concernée.
+  const set = await guest('PUT', `/personas/${lea.id}/relation`, { echo: 90 });
+  assert.equal(set.status, 200, JSON.stringify(set.data));
+  assert.equal(set.data.relation.echo, 90);
+  assert.equal(set.data.relation.source, 'manual');
+  assert.equal((await rel(host, lea)).source, 'own', 'la relation de l’hôte ne bouge pas');
+  assert.equal((await guest('PUT', `/personas/${lea.id}/relation`, { echo: 500 })).status, 400);
+
+  // « Plus dur avec moi » : un cran de moins à partir d'aujourd'hui.
+  const harder = await guest('PUT', `/personas/${lea.id}/relation`, { step: -1 });
+  assert.equal(harder.data.relation.echo, 65);
+  assert.equal((await guest('GET', '/relations')).data.relations.length, 1);
+
+  // Réglage « envers moi » : s'applique aux autres membres, pas à celle qu'elle a réglée.
+  const me = await guest('PUT', '/settings/profile', { echoSelf: -5 });
+  assert.equal(me.status, 200, JSON.stringify(me.data));
+  assert.equal(me.data.user.echoSelf, -5);
+  assert.equal((await rel(guest, max)).echo, -5);
+  assert.equal((await rel(guest, lea)).echo, 65);
+  await guest('PUT', '/settings/profile', { echoSelf: null });
+
+  // Lui parler mal (en l'interpellant) : il lui en veut. Rien ne bouge pour l'hôte.
+  for (let i = 0; i < 3; i++) assert.equal((await guest('POST', '/posts', { content: `@${max.handle} ta gueule, abruti` })).status, 201);
+  const angry = await until(async () => {
+    const r = await rel(guest, max);
+    return r.mood <= -60 && r;
+  });
+  assert.ok(angry, 'l’humeur aurait dû chuter');
+  assert.equal(angry.source, 'mood');
+  // Son niveau envers elle : son caractère moins la rancune (trois insultes suffisent à rendre hostile un membre complice).
+  assert.equal(angry.echo, Math.max(-5, Math.round(angry.own + angry.mood)));
+  assert.equal((await rel(host, max)).mood, 0);
+
+  // Couper l'évolution : la relation revient à son caractère ; repartir de zéro efface tout.
+  await guest('PUT', '/settings/profile', { relationDrift: false });
+  assert.equal((await rel(guest, max)).source, 'own');
+  await guest('PUT', '/settings/profile', { relationDrift: true });
+  assert.equal((await guest('PUT', `/personas/${max.id}/relation`, { reset: true })).data.relation.mood, 0);
+  assert.equal((await guest('PUT', `/personas/${lea.id}/relation`, { reset: true })).data.relation.manual, null);
+  assert.equal((await guest('GET', '/relations')).data.relations.length, 0);
+
+  // L'export personnel garde ses réglages.
+  const exp = (await guest('GET', '/settings/export')).data;
+  assert.equal(exp.profile.relationsEvolve, true);
+});

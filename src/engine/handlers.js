@@ -13,6 +13,8 @@ import { chooseAngle, REPLY_ANGLES } from '../services/traits.js';
 import { ensureCast, pickPersonas, publicPersona, personaInterests, recountFollowers } from '../services/personas.js';
 import { getPost, getComment, threadForPrompt } from '../services/posts.js';
 import { notify, notifyMentions } from '../services/notifications.js';
+import { towards, feel, hostileTowards } from '../services/relations.js';
+import { toneDelta } from '../services/tone.js';
 import { fetchFeed } from '../services/rss.js';
 import { onUserPost, onUserComment } from './mirror.js';
 import { plan as planLife } from './life.js';
@@ -109,7 +111,8 @@ const commentWithName = (userId, id) =>
     userId
   );
 
-register('persona_comment', async (userId, { postId, personaId, parentId = null, replyToLatestPersona = false }) => {
+// gauge : le commentaire visé est un humain qui s'adressait à ce membre ; sa valeur est le ton déjà compté (lecture rapide).
+register('persona_comment', async (userId, { postId, personaId, parentId = null, replyToLatestPersona = false, gauge = null }) => {
   const ctx = getContext(userId);
   const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', postId, userId);
   const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ? AND muted = 0', personaId, userId);
@@ -137,15 +140,24 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
   // Un angle par commentaire, jamais deux fois le même dans un fil : c'est ce qui crée la pluralité.
   const used = q.all('SELECT angle FROM comments WHERE post_id = ? AND angle IS NOT NULL', postId).map((r) => r.angle);
   const pctx = contextFor(ctx, persona);
+  // À qui parle le membre ? À l'humain qu'il cite en réponse, sinon à l'auteur humain du post.
+  // C'est sa relation avec cette personne qui règle son ton ; entre membres, chacun garde le sien.
+  const targetId = parent ? (!parent.persona_id ? parent.author_id : null) : !post.persona_id ? post.author_id : null;
+  const target = targetId ? q.one('SELECT * FROM users WHERE id = ?', targetId) : null;
+  const voice = towards(persona, target);
   let text;
   let angle;
   if (parent) {
-    angle = chooseAngle(persona, { aboutUser: !parent.persona_id, only: REPLY_ANGLES });
-    ({ text } = await brain.writeReply(pctx, persona, ctxPost, { name: parent.name, content: parent.content, isUser: !parent.persona_id }, angle));
+    angle = chooseAngle(voice, { aboutUser: !parent.persona_id, only: REPLY_ANGLES });
+    const askTone = gauge !== null && !parent.persona_id;
+    let tone;
+    ({ text, tone } = await brain.writeReply(pctx, voice, ctxPost, { name: parent.name, content: parent.content, isUser: !parent.persona_id }, angle, { gauge: askTone }));
+    // Le modèle a lu le message mieux que la lecture rapide : on corrige l'écart.
+    if (askTone && tone !== null && tone !== undefined && targetId) feel(targetId, persona.id, toneDelta(tone) - toneDelta(gauge));
     if (parent.persona_id && parent.handle && !text.startsWith('@')) text = `@${parent.handle} ${text}`;
   } else {
-    angle = chooseAngle(persona, { aboutUser: !post.persona_id, used });
-    ({ text } = await brain.writeComment(pctx, persona, ctxPost, angle));
+    angle = chooseAngle(voice, { aboutUser: !post.persona_id, used });
+    ({ text } = await brain.writeComment(pctx, voice, ctxPost, angle));
   }
 
   // On garde le parent réel ; l'interface aplatit les fils sur un niveau.
@@ -177,6 +189,8 @@ register('persona_like', async (userId, { postId = null, commentId = null, perso
   if (postId) {
     const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', postId, userId);
     if (!post || post.persona_id === personaId) return false;
+    // Un membre hostile envers l'auteur ne like pas ce qu'il écrit.
+    if (!post.persona_id && hostileTowards(persona, post.author_id)) return false;
     const r = q.run('INSERT OR IGNORE INTO likes (user_id, post_id, persona_id) VALUES (?, ?, ?)', userId, postId, personaId);
     if (!r.changes) return false;
     q.run('UPDATE posts SET like_count = like_count + 1 WHERE id = ?', postId);
@@ -186,6 +200,7 @@ register('persona_like', async (userId, { postId = null, commentId = null, perso
   } else if (commentId) {
     const c = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ?', commentId, userId);
     if (!c || c.persona_id === personaId) return false;
+    if (!c.persona_id && hostileTowards(persona, c.author_id)) return false;
     const r = q.run('INSERT OR IGNORE INTO likes (user_id, comment_id, persona_id) VALUES (?, ?, ?)', userId, commentId, personaId);
     if (!r.changes) return false;
     q.run('UPDATE comments SET like_count = like_count + 1 WHERE id = ?', commentId);
@@ -217,7 +232,7 @@ register('welcome_human', async (userId, { humanId }) => {
   const [persona] = pickPersonas(userId, { n: 1, followedOnly: true });
   if (!persona) return false;
   const host = human.id === userId ? null : ctx.user.display_name;
-  const out = await brain.writeWelcome(contextFor(ctx, persona), persona, { name: human.display_name, handle: human.username, host });
+  const out = await brain.writeWelcome(contextFor(ctx, persona), towards(persona, human), { name: human.display_name, handle: human.username, host });
   const postId = insertPost(userId, persona.id, out.text, out.topics);
   emitBubble(userId, 'post:new', { post: getPost(userId, postId) });
   notifyMentions(userId, out.text, { personaId: persona.id, postId });

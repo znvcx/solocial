@@ -17,6 +17,7 @@ import { emitBubble } from '../lib/bubble.js';
 import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
 import { idOf, uuidOf } from '../lib/ids.js';
 import { rerollEchoes } from '../services/personas.js';
+import { publicRelation, notableRelations } from '../services/relations.js';
 import { clearSessionCookie, rateLimit, revokeOtherSessions } from '../lib/auth.js';
 import { isOwner, requireOwner } from '../lib/bubble.js';
 import { dissolveBubble, recountBubble } from '../services/circle.js';
@@ -43,6 +44,13 @@ router.put('/profile', (req, res) => {
   const bubbleWide = ['echoLevel', 'activityLevel', 'language'].some((k) => req.body[k] !== undefined);
   if (bubbleWide && !isOwner(u)) throw new HttpError(403, 'L’écho, la verbosité et la langue de la bulle se règlent par son hôte.');
   q.run('UPDATE users SET display_name = ?, bio = ?, echo_level = ?, activity_level = ?, language = ? WHERE id = ?', name, bio, Math.round(echo), activity, language, u.id);
+  // Comment les membres te traitent : réglage de chacun, pour lui seul (même dans la bulle d'un autre).
+  if (req.body.echoSelf !== undefined) {
+    const self = req.body.echoSelf === null ? null : Number(req.body.echoSelf);
+    if (self !== null && !(self >= ECHO_MIN && self <= ECHO_MAX)) throw new HttpError(400, `Ce réglage va de ${ECHO_MIN} (hostile) à ${ECHO_MAX}.`);
+    q.run('UPDATE users SET echo_self = ? WHERE id = ?', self === null ? null : Math.round(self), u.id);
+  }
+  if (req.body.relationDrift !== undefined) q.run('UPDATE users SET relation_drift = ? WHERE id = ?', req.body.relationDrift ? 1 : 0, u.id);
   // Le curseur a bougé : chaque membre retire son niveau d'écho autour de la nouvelle position.
   if (Math.round(echo) !== u.echo_level) rerollEchoes(u.id);
   res.json(mePayload(u.id));
@@ -307,6 +315,8 @@ router.get('/export', (req, res) => {
       activityLevel: u.activity_level,
       verbosity: verbosityOf(u),
       budget: { daily: u.budget_daily, monthly: u.budget_monthly },
+      membersTowardMe: u.echo_self,
+      relationsEvolve: u.relation_drift !== 0,
       followers: u.follower_count,
       createdAt: u.created_at,
     },
@@ -339,6 +349,7 @@ router.get('/export', (req, res) => {
       register: p.register,
       agreeableness: p.agreeableness,
       echoLevel: p.echo_level,
+      relationWithMe: relationExport(u, p),
       followed: !!p.followed,
       muted: !!p.muted,
       followsYou: !!q.one('SELECT 1 FROM persona_follows WHERE persona_id = ? AND user_id = ?', p.id, userId),
@@ -372,6 +383,12 @@ router.get('/export', (req, res) => {
  * Export d'un proche : son profil, ses centres d'intérêt, ce qu'il a écrit dans la bulle et ses articles enregistrés.
  * Le reste (sources, membres, discussions des autres) appartient à la bulle de l'hôte.
  */
+/** Relation d'une personne avec un membre, pour l'export : choix fixe, humeur du moment, niveau appliqué. */
+const relationExport = (human, persona) => {
+  const r = publicRelation(human, persona);
+  return { fixed: r.manual, mood: r.mood, effective: r.echo };
+};
+
 function exportPersonal(req, res) {
   const u = req.user;
   const json = (s) => jsonParse(s, []);
@@ -380,7 +397,8 @@ function exportPersonal(req, res) {
     version: 1,
     scope: 'personal',
     exportedAt: new Date().toISOString(),
-    profile: { handle: u.username, name: u.display_name, email: u.email, bio: u.bio, createdAt: u.created_at, joinedAt: u.joined_at },
+    profile: { handle: u.username, name: u.display_name, email: u.email, bio: u.bio, createdAt: u.created_at, joinedAt: u.joined_at, membersTowardMe: u.echo_self, relationsEvolve: u.relation_drift !== 0 },
+    relations: notableRelations(u, req.bubbleId).map(({ persona, relation }) => ({ member: `@${persona.handle}`, ...relationExport(u, persona) })),
     interests: q.all('SELECT topic, weight, mentions FROM interests WHERE user_id = ? ORDER BY weight DESC', u.id),
     posts: q.all('SELECT * FROM posts WHERE author_id = ? AND persona_id IS NULL ORDER BY id', u.id).map((p) => ({
       id: p.uuid,

@@ -9,6 +9,8 @@ import { getContext, bumpInterests } from '../services/settings.js';
 import { ensureCast, pickPersonas, pickDiverse, maybeSpawnMirror } from '../services/personas.js';
 import { verbosityOf } from '../services/tuning.js';
 import { isBlocked } from '../services/budget.js';
+import { heard, mentionedPersonas } from '../services/relations.js';
+import { toneScore } from '../services/tone.js';
 
 // Réglage « réactions à vos posts » : aucune, discrètes, normales, nombreuses.
 // Nombre de commentaires de base, chance qu'en plus deux membres se répondent, chance qu'un membre rebondisse sur ton commentaire.
@@ -31,6 +33,8 @@ export async function onUserPost(userId, postId) {
   const names = topics.map((t) => t.topic);
   q.run('UPDATE posts SET topics = ? WHERE id = ?', JSON.stringify(names), postId);
   bumpInterests(authorId, topics, 1);
+  // Interpeller un membre dans un post, c'est lui parler : il retient le ton.
+  for (const id of mentionedPersonas(userId, post.content)) heard(authorId, id, toneScore(post.content));
 
   const echo = Math.max(0, ctx.user.echo_level); // le mode hostile (négatif) ne change pas le nombre de likes
   // Budget atteint : les likes ne coûtent rien et restent, les textes attendront.
@@ -96,7 +100,17 @@ export async function onUserComment(userId, commentId) {
   if (!responder && !post.persona_id) {
     responder = q.one('SELECT persona_id FROM comments WHERE post_id = ? AND persona_id IS NOT NULL ORDER BY id DESC LIMIT 1', post.id)?.persona_id || null;
   }
-  if (responder && r.comments) enqueue(userId, 'persona_comment', { postId: post.id, personaId: responder, parentId: commentId }, rand(8_000, 35_000));
+  // À qui parle-t-on ? Au membre dont on commente le message ou le post, et à ceux qu'on @mentionne.
+  // Chacun retient le ton (lecture rapide, gratuite) ; celui qui répond le relit avec le modèle et corrige l'écart.
+  const humanId = comment.author_id || userId;
+  const parentPersona = comment.parent_id ? q.one('SELECT persona_id FROM comments WHERE id = ?', comment.parent_id)?.persona_id : null;
+  const addressed = new Set([comment.parent_id ? parentPersona : post.persona_id, ...mentionedPersonas(userId, comment.content)].filter(Boolean));
+  const tone = toneScore(comment.content);
+  for (const id of addressed) heard(humanId, id, tone);
+  if (responder && r.comments) {
+    const gauge = addressed.has(responder) ? tone : null;
+    enqueue(userId, 'persona_comment', { postId: post.id, personaId: responder, parentId: commentId, gauge }, rand(8_000, 35_000));
+  }
 
   // Un autre membre rebondit parfois sur ce que tu as dit.
   // Le dictionnaire local reconnaît déjà le sujet (poids 1) : inutile de payer un appel au modèle.

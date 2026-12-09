@@ -103,6 +103,7 @@ export function commentItem(c, { reply = false } = {}) {
       <div class="comment-actions">
         <button class="act like" type="button" data-action="like-comment" aria-pressed="${c.liked}" aria-label="J'aime ce commentaire">${icon.heart}<span class="count" data-like-count>${count(c.likeCount)}</span></button>
         <button class="act" type="button" data-action="reply" data-id="${c.id}" data-name="${esc(c.author.name)}">${icon.reply}Répondre</button>
+        ${c.to && c.to === state.me?.user.id ? `<button class="act" type="button" data-action="tone" data-persona="${esc(c.author.id)}" data-handle="${esc(c.author.handle)}" data-name="${esc(c.author.name)}" aria-expanded="false" title="Régler son ton envers toi">Son ton</button>` : ''}
         ${mine ? `<button class="act" type="button" data-action="edit-comment">${icon.pencil}Modifier</button>` : ''}
         ${mine || (isAdmin() && proche) ? `<button class="act" type="button" data-action="delete-comment">${icon.trash}${mine ? 'Supprimer' : 'Retirer'}</button>` : ''}
       </div>

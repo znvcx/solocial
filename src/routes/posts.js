@@ -9,6 +9,8 @@ import { hasAI, bumpInterests } from '../services/settings.js';
 import { notify, notifyMentions } from '../services/notifications.js';
 import { idOf, uuidOf } from '../lib/ids.js';
 import { rateLimit } from '../lib/auth.js';
+import { feel } from '../services/relations.js';
+import { LIKE_DELTA, HIDE_DELTA } from '../services/tone.js';
 import { emitBubble, isAdmin, viewerOf } from '../lib/bubble.js';
 
 export const router = Router();
@@ -105,6 +107,8 @@ router.post('/:id/like', (req, res) => {
     return true;
   });
   const likeCount = q.one('SELECT like_count FROM posts WHERE id = ?', post.id).like_count;
+  // Un like rapproche un peu du membre qui a écrit (un like retiré, un peu moins).
+  if (post.persona_id) feel(me, post.persona_id, liked ? LIKE_DELTA : -LIKE_DELTA);
   if (liked) {
     if (!isAuthor(req, post)) onUserLike(me, post);
     if (!post.persona_id) notify(post.author_id, 'like', { actorId: me, postId: post.id });
@@ -123,10 +127,12 @@ router.post('/:id/hide', (req, res) => {
   if (req.body.undo) {
     const r = q.run('DELETE FROM post_hides WHERE user_id = ? AND post_id = ?', req.user.id, post.id);
     if (r.changes) bumpInterests(req.user.id, topics, 0.6);
+    if (r.changes && post.persona_id) feel(req.user.id, post.persona_id, -HIDE_DELTA);
     return res.json({ hidden: false });
   }
   const r = q.run('INSERT OR IGNORE INTO post_hides (user_id, post_id) VALUES (?, ?)', req.user.id, post.id);
   if (r.changes) bumpInterests(req.user.id, topics, -0.6);
+  if (r.changes && post.persona_id) feel(req.user.id, post.persona_id, HIDE_DELTA);
   res.json({ hidden: true, topics });
 });
 
@@ -232,6 +238,7 @@ router.post('/comments/:id/like', (req, res) => {
     return true;
   });
   const likeCount = q.one('SELECT like_count FROM comments WHERE id = ?', c.id).like_count;
+  if (c.persona_id) feel(me, c.persona_id, liked ? LIKE_DELTA : -LIKE_DELTA);
   if (liked && !c.persona_id) notify(c.author_id, 'comment_like', { actorId: me, postId: c.post_id, commentId: c.id });
   emitBubble(req.bubbleId, 'like', { commentId: c.uuid, postId: uuidOf('posts', c.post_id), likeCount }, { except: me });
   res.json({ liked, likeCount });

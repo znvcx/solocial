@@ -39,6 +39,8 @@ export function mePayload(userId) {
       avatarSeed: u.avatar_seed,
       avatar: avatarUrl(u.avatar_file),
       echoLevel: host.echo_level,
+      echoSelf: u.echo_self ?? null,
+      relationDrift: u.relation_drift !== 0,
       activityLevel: host.activity_level,
       language: host.language,
       followerCount: u.follower_count,

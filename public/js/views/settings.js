@@ -8,6 +8,7 @@ import { mountBudget } from './budget.js';
 import { signedOut } from '../app.js';
 import { avatar, avatarInner } from '../avatar.js';
 import { THEMES, MODES, ACCENTS, appearance, applyAppearance, schemeOf } from '../theme.js';
+import { SELF_CHOICES, relationLevel, relationWhy } from '../relation.js';
 
 // Le curseur fixe le centre : ~80 % des membres sont proches de ce niveau, les autres sont étalés sur le reste.
 const ECHO = [
@@ -236,6 +237,49 @@ function bindAvatarEditor(view) {
   });
 }
 
+/** Les membres et toi : réglage « envers moi », évolution des relations, et les relations qui sortent de l'ordinaire. */
+function mountRelations(view) {
+  const box = $('[data-relations]', view);
+  const list = $('[data-relations-list]', box);
+  const save = async (body) => {
+    try {
+      state.me = await api.put('/settings/profile', body);
+      toast('Réglage enregistré');
+      loadList();
+    } catch (err) {
+      toastError(err);
+    }
+  };
+  $('[data-echo-self]', box).addEventListener('change', (e) => save({ echoSelf: e.target.value === '' ? null : Number(e.target.value) }));
+  $('[data-drift]', box).addEventListener('change', (e) => save({ relationDrift: e.target.checked }));
+  async function loadList() {
+    try {
+      const { relations } = await api.get('/relations');
+      list.innerHTML = relations.length
+        ? `<h3 class="relations-title">Tes relations particulières</h3><ul class="relations-list">${relations
+            .map(
+              ({ persona: p, relation: r }) => `<li>${avatar(p, 32)}<a class="who" href="#/@${esc(p.handle)}"><b>${esc(p.name)}</b><small>${relationLevel(r.echo)[1]} : ${relationWhy(r)}</small></a>
+              <button class="btn btn-ghost btn-small" type="button" data-reset="${esc(p.id)}">Repartir de zéro</button></li>`
+            )
+            .join('')}</ul>`
+        : '';
+    } catch {
+      list.innerHTML = '';
+    }
+  }
+  list.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-reset]');
+    if (!b) return;
+    try {
+      await api.put(`/personas/${b.dataset.reset}/relation`, { reset: true });
+      loadList();
+    } catch (err) {
+      toastError(err);
+    }
+  });
+  loadList();
+}
+
 export async function render(view) {
   const u = state.me.user;
   const b = state.me.bubble;
@@ -264,6 +308,20 @@ export async function render(view) {
     </form>
 
     ${appearanceSection()}
+
+    <section class="section" data-relations>
+      <h2>Les membres et toi</h2>
+      <p class="lead">Ces réglages ne valent que pour toi. Quand un membre s’adresse à toi, il suit sa relation avec toi ; avec les autres, il garde son caractère.</p>
+      <label class="field"><span>Envers toi, par défaut</span>
+        <select class="select" data-echo-self>
+          ${SELF_CHOICES.map(([v, l]) => `<option value="${v === null ? '' : v}"${(u.echoSelf ?? null) === v ? ' selected' : ''}>${l}</option>`).join('')}
+        </select>
+        <small>Sauf pour les membres dont tu as réglé la relation sur leur profil.</small>
+      </label>
+      <label class="check"><input type="checkbox" data-drift${u.relationDrift !== false ? ' checked' : ''}> <span>Leur attitude évolue selon la façon dont tu leur parles</span></label>
+      <small class="note">Parle-leur mal et ils finissent par devenir hostiles ; parle-leur avec gentillesse et ils s’adoucissent. Avec le temps, ils oublient.</small>
+      <div data-relations-list></div>
+    </section>
 
     ${
       owner
@@ -404,6 +462,8 @@ export async function render(view) {
       submit.disabled = false;
     }
   });
+
+  mountRelations(view);
 
   const range = $('#echo', view);
   const showEcho = () => {

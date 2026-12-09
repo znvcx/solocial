@@ -26,8 +26,17 @@ function articleAllowance(bubbleId, wanted) {
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*';
 
+// rss-parser appelle toISOString() sans garde sur <published> et <updated> en Atom : une seule date
+// illisible ferait échouer tout le flux. On écarte les valeurs non analysables avant son traitement.
+class SafeParser extends Parser {
+  parseItemAtom(entry) {
+    const validDates = (v) => (Array.isArray(v) ? v.filter((d) => typeof d === 'string' && Number.isFinite(Date.parse(d))) : v);
+    return super.parseItemAtom({ ...entry, published: validDates(entry.published), updated: validDates(entry.updated) });
+  }
+}
+
 // Le téléchargement est fait par safeGet (lib/net.js : SSRF, redirections, taille) ; rss-parser ne fait qu'analyser.
-const parser = new Parser({
+const parser = new SafeParser({
   customFields: {
     item: [
       ['media:content', 'mediaContent', { keepArray: true }],
@@ -37,7 +46,10 @@ const parser = new Parser({
   },
 });
 
-const parseFeedUrl = async (url) => parser.parseString(await safeGet(url, { accept: FEED_ACCEPT }));
+const textOf = (v) => (typeof v === 'string' ? v : typeof v?._ === 'string' ? v._ : '');
+
+export const parseFeed = (xml) => parser.parseString(xml);
+const parseFeedUrl = async (url) => parseFeed(await safeGet(url, { accept: FEED_ACCEPT }));
 
 // --- Lecture ---------------------------------------------------------------------------
 function imageOf(item) {
@@ -61,7 +73,7 @@ export async function resolveFeed(raw) {
   const url = (await assertPublicUrl(raw.trim())).toString();
   try {
     const feed = await parseFeedUrl(url);
-    return { url, title: feed.title?.trim() || new URL(url).hostname, siteUrl: feed.link || null };
+    return { url, title: textOf(feed.title).trim() || new URL(url).hostname, siteUrl: textOf(feed.link) || null };
   } catch {
     // 1. La page annonce son flux (<link rel="alternate">) ; 2. sinon, on essaie les chemins habituels.
     const announced = await discover(url).catch(() => null);
@@ -71,7 +83,7 @@ export async function resolveFeed(raw) {
       if (candidate === url) continue;
       try {
         const feed = await parseFeedUrl(candidate);
-        return { url: candidate, title: feed.title?.trim() || new URL(candidate).hostname, siteUrl: feed.link || url };
+        return { url: candidate, title: textOf(feed.title).trim() || new URL(candidate).hostname, siteUrl: textOf(feed.link) || url };
       } catch {}
     }
     throw new HttpError(400, "Aucun flux RSS ou Atom trouvé à cette adresse. Colle l'URL du flux (souvent /feed, /rss ou .xml).");
@@ -108,13 +120,13 @@ export async function fetchFeed(feed, { initial = false } = {}) {
       q.run('UPDATE feeds SET last_fetched_at = ?, last_error = NULL WHERE id = ?', now(), feed.id);
       return { found: 0, fresh: 0, queued: 0, notModified: true };
     }
-    const parsed = await parser.parseString(res.text);
+    const parsed = await parseFeed(res.text);
     const firstRead = !feed.last_fetched_at;
     const rules = loadRules(feed.user_id);
     const items = (parsed.items || [])
       .map((it) => ({
-        guid: String(it.guid || it.id || it.link || it.title || '').slice(0, 500),
-        title: stripHtml(it.title || '').slice(0, 300),
+        guid: String(it.guid || it.id || it.link || textOf(it.title) || '').slice(0, 500),
+        title: stripHtml(textOf(it.title)).slice(0, 300),
         link: it.link || null,
         summary: truncate(stripHtml(it.contentSnippet || it.summary || it.content || it.contentEncoded || ''), 900),
         image: imageOf(it),
@@ -171,8 +183,8 @@ export async function fetchFeed(feed, { initial = false } = {}) {
     q.run(
       'UPDATE feeds SET last_fetched_at = ?, last_error = NULL, title = COALESCE(title, ?), site_url = COALESCE(site_url, ?), etag = ?, last_modified = ? WHERE id = ?',
       now(),
-      parsed.title || null,
-      parsed.link || null,
+      textOf(parsed.title).trim() || null,
+      textOf(parsed.link) || null,
       String(res.headers.etag || '').slice(0, 300) || null,
       String(res.headers['last-modified'] || '').slice(0, 100) || null,
       feed.id
@@ -192,11 +204,11 @@ export async function previewFeed(raw) {
   const feed = await parseFeedUrl(url);
   return {
     url,
-    title: feed.title?.trim() || new URL(url).hostname,
-    site: feed.link || null,
-    description: truncate(stripHtml(feed.description || ''), 200),
+    title: textOf(feed.title).trim() || new URL(url).hostname,
+    site: textOf(feed.link) || null,
+    description: truncate(stripHtml(textOf(feed.description)), 200),
     items: (feed.items || []).slice(0, 5).map((it) => ({
-      title: stripHtml(it.title || '').slice(0, 200),
+      title: stripHtml(textOf(it.title)).slice(0, 200),
       link: it.link || null,
       date: it.isoDate || null,
       image: imageOf(it),

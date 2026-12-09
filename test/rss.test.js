@@ -1,0 +1,74 @@
+// Cas limites du parsing RSS/Atom (dates invalides en Atom, titres non textuels).
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-rss-'));
+process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
+process.env.ALLOW_PRIVATE_URLS = 'true';
+
+const { parseFeed, fetchFeed } = await import('../src/services/rss.js');
+const { q, db } = await import('../src/db/index.js');
+
+after(() => {
+  db.close();
+  fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test('parseFeed : une date Atom invalide ou vide ne fait pas échouer tout le flux', async () => {
+  const atom = `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Flux Atom</title>
+  <entry>
+    <id>tag:example.com,2026:1</id>
+    <title>Date published invalide avec repli sur updated</title>
+    <published>date-invalide</published>
+    <updated>2026-06-01T12:00:00Z</updated>
+  </entry>
+  <entry>
+    <id>tag:example.com,2026:2</id>
+    <title>Dates vides</title>
+    <published>   </published>
+    <updated>inconnue</updated>
+  </entry>
+</feed>`;
+  const parsed = await parseFeed(atom);
+  assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.items[0].isoDate, '2026-06-01T12:00:00.000Z');
+  assert.equal(parsed.items[1].isoDate, undefined);
+});
+
+test('fetchFeed : importe un flux Atom malgré une date invalide et un titre XHTML', async () => {
+  const atom = `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Flux XHTML</div></title>
+  <entry>
+    <id>tag:example.com,2026:3</id>
+    <title>Article valide sans date</title>
+    <published>pas-une-date</published>
+    <summary>Résumé de test.</summary>
+  </entry>
+</feed>`;
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/atom+xml; charset=utf-8' });
+    res.end(atom);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const userId = q.run("INSERT INTO users (email, username, display_name, avatar_seed, password_hash) VALUES ('rss@example.com', 'rssuser', 'RSS', 'seed', 'hash')").lastInsertRowid;
+    const url = `http://127.0.0.1:${srv.address().port}/atom.xml`;
+    const feedId = q.run('INSERT INTO feeds (user_id, url) VALUES (?, ?)', userId, url).lastInsertRowid;
+    const feed = q.one('SELECT * FROM feeds WHERE id = ?', feedId);
+    const res = await fetchFeed(feed);
+    assert.equal(res.error, undefined);
+    assert.equal(res.fresh, 1);
+    const art = q.one('SELECT title, published_at FROM articles WHERE feed_id = ?', feedId);
+    assert.equal(art.title, 'Article valide sans date');
+    assert.equal(art.published_at, null);
+  } finally {
+    srv.close();
+  }
+});

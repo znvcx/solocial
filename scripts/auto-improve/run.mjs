@@ -447,10 +447,10 @@ ${failOutput}`);
     say(`Ils restent dans ${PENDING_REL} et seront repris au prochain passage.`);
   }
 
-  // Une tâche en échec n'est pas rejouée tout de suite : elle reviendra au prochain tour du catalogue.
+  // En cas d'échec, on n'avance pas next pour ne pas sauter d'axe lors d'un incident passager.
   state.history.push({ id: task.id, date: new Date().toISOString(), outcome, detail });
   state.history = state.history.slice(-300);
-  if (!forced) state.next = (index + 1) % TASKS.length;
+  if (!forced && outcome !== 'échec') state.next = (index + 1) % TASKS.length;
   saveState(state);
 
   say(`\n=== Résultat : ${outcome} ===`);

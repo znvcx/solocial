@@ -7,7 +7,7 @@ import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-util-'));
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
-const { norm, jsonParse, stripHtml, truncate, slugHandle } = await import('../src/lib/util.js');
+const { norm, jsonParse, stripHtml, truncate, slugHandle, shuffle, rand } = await import('../src/lib/util.js');
 const { isFiltered, loadRules, applyFilters } = await import('../src/services/filters.js');
 const { q, db } = await import('../src/db/index.js');
 after(() => {
@@ -101,4 +101,22 @@ test('applyFilters : recalcule le drapeau filtered et ne touche pas les autres u
   assert.equal(f(a1), 1);
   assert.equal(f(a2), 0);
   assert.equal(f(b1), 0);
+});
+
+test('shuffle et rand : bornes respectées et tableau d’origine intact', () => {
+  const src = [1, 2, 3, 4, 5];
+  const out = shuffle(src);
+  assert.deepEqual(src, [1, 2, 3, 4, 5]);
+  assert.deepEqual([...out].sort((a, b) => a - b), src);
+  for (let i = 0; i < 30; i++) {
+    const v = rand(3, 7);
+    assert.ok(v >= 3 && v <= 7 && Number.isInteger(v));
+  }
+});
+
+test('isFiltered : mute prime sur only et tolère titre ou résumé null', () => {
+  const rules = [rule('science', 'only'), rule('astronomie', 'mute')];
+  assert.equal(isFiltered(rules, 1, 'Science et astronomie', null), true);
+  assert.equal(isFiltered(rules, 1, 'Science et biologie', null), false);
+  assert.equal(isFiltered(rules, 1, null, null), true);
 });

@@ -8,7 +8,7 @@ import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-crypto-'));
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
-const { encrypt, decrypt, apiKeyContext } = await import('../src/lib/crypto.js');
+const { encrypt, decrypt, apiKeyContext, hashPassword, verifyPassword } = await import('../src/lib/crypto.js');
 const { q, db } = await import('../src/db/index.js');
 const { checkKeyEncryption } = await import('../src/services/settings.js');
 after(() => {
@@ -42,4 +42,22 @@ test('v1 : relu, puis rechiffré en v2 au démarrage', () => {
   assert.match(row.api_key_enc, /^v2\./);
   assert.equal(decrypt(row.api_key_enc, apiKeyContext(user)), 'sk-old');
   assert.deepEqual(checkKeyEncryption(), { total: 2, upgraded: 0, unreadable: 1 });
+});
+
+test('hashPassword et verifyPassword : aller-retour, mauvais mot de passe et format invalide', () => {
+  const h = hashPassword('secret-utilisateur-123');
+  assert.match(h, /^scrypt\$/);
+  assert.equal(verifyPassword('secret-utilisateur-123', h), true);
+  assert.equal(verifyPassword('mauvais-mot-de-passe', h), false);
+  assert.equal(verifyPassword('secret', 'invalide'), false);
+  assert.equal(verifyPassword('secret', 'bcrypt$aa$bb'), false);
+  assert.equal(verifyPassword('secret', null), false);
+});
+
+test('decrypt : format inconnu ou étiquette altérée refusés', () => {
+  assert.throws(() => decrypt('v3.a.b.c', apiKeyContext(1)), /Format/);
+  const enc = encrypt('sk-test', apiKeyContext(1));
+  const parts = enc.split('.');
+  parts[2] = 'A'.repeat(parts[2].length);
+  assert.throws(() => decrypt(parts.join('.'), apiKeyContext(1)));
 });

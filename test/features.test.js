@@ -234,6 +234,8 @@ test('bulle : modifier et supprimer ses écrits, gérer les membres, sujets, exp
   r = await call('PATCH', `/posts/comments/${c.id}`, { content: 'Et les tomates cerises ?' });
   assert.equal(r.data.comment.content, 'Et les tomates cerises ?');
   assert.ok(r.data.comment.editedAt);
+  assert.deepEqual((await call('GET', '/search?q=potager')).data.posts.map((p) => p.id), [post.id]);
+  assert.deepEqual((await call('GET', '/search?q=cerises')).data.comments.map((x) => x.id), [c.id]);
   const before = (await call('GET', `/posts/${post.id}`)).data.post.commentCount;
   r = await call('DELETE', `/posts/comments/${c.id}`);
   assert.equal(r.status, 200);

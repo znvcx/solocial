@@ -63,9 +63,21 @@ export function toPost(row) {
   };
 }
 
+function orderedById(ids, rows, mapFn) {
+  const byId = new Map(rows.map((r) => [r.id, mapFn(r)]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
 export function getPost(bubbleId, id, viewer = null) {
   const row = q.one(`${POST_SELECT} WHERE p.user_id = ? AND p.id = ?`, vid(viewer), vid(viewer), bubbleId, id);
   return row ? toPost(row) : null;
+}
+
+/** Charge plusieurs posts en une seule requête, en conservant l'ordre des identifiants donnés. */
+export function getPostsByIds(bubbleId, ids, viewer = null) {
+  if (!ids.length) return [];
+  const rows = q.all(`${POST_SELECT} WHERE p.user_id = ? AND p.id IN (${ids.map(() => '?').join(',')})`, vid(viewer), vid(viewer), bubbleId, ...ids);
+  return orderedById(ids, rows, toPost);
 }
 
 /**
@@ -175,6 +187,13 @@ function toComment(row) {
 export function getComment(bubbleId, id, viewer = null) {
   const row = q.one(`${COMMENT_SELECT} WHERE c.user_id = ? AND c.id = ?`, vid(viewer), bubbleId, id);
   return row ? toComment(row) : null;
+}
+
+/** Charge plusieurs commentaires en une seule requête, en conservant l'ordre des identifiants donnés. */
+export function getCommentsByIds(bubbleId, ids, viewer = null) {
+  if (!ids.length) return [];
+  const rows = q.all(`${COMMENT_SELECT} WHERE c.user_id = ? AND c.id IN (${ids.map(() => '?').join(',')})`, vid(viewer), bubbleId, ...ids);
+  return orderedById(ids, rows, toComment);
 }
 
 export function listComments(viewer, postId) {

@@ -3,7 +3,7 @@
 import { q } from '../db/index.js';
 import { ftsEnabled } from '../db/migrate.js';
 import { ARTICLE_SELECT, toArticle } from './articles.js';
-import { getPost, getComment } from './posts.js';
+import { getPostsByIds, getCommentsByIds } from './posts.js';
 
 const LIMIT = 20;
 
@@ -42,10 +42,7 @@ export function searchAll(viewer, raw) {
   const rank = new Map(articleIds.map((id, i) => [id, i]));
   articles.sort((a, b) => rank.get(a.id) - rank.get(b.id));
 
-  const posts = ids('posts', ['content'], userId, text).slice(0, LIMIT).map((id) => getPost(userId, id, viewer)).filter(Boolean);
-  const comments = ids('comments', ['content'], userId, text)
-    .slice(0, LIMIT)
-    .map((id) => getComment(userId, id, viewer))
-    .filter(Boolean);
+  const posts = getPostsByIds(userId, ids('posts', ['content'], userId, text).slice(0, LIMIT), viewer);
+  const comments = getCommentsByIds(userId, ids('comments', ['content'], userId, text).slice(0, LIMIT), viewer);
   return { query: text, articles: articles.slice(0, LIMIT).map(toArticle), posts, comments };
 }

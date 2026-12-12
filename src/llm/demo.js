@@ -207,3 +207,20 @@ export function extractTopics(text) {
   const words = [...new Set(n.match(/[a-z]{7,}/g) || [])].filter((w) => !STOP.has(w));
   return words.slice(0, 2).map((topic) => ({ topic, weight: 0.4 }));
 }
+
+export function summarizeArticle(title, text) {
+  const sentences = String(text || '')
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 25);
+  const pts = sentences.slice(0, 3).map((s) => `• ${s.slice(0, 140)}${s.length > 140 ? '…' : ''}`);
+  return pts.length ? pts.join('\n') : `• Sujet principal : ${title}`;
+}
+
+export function digestArticles(items) {
+  if (!items.length) return 'Aucun article non lu à résumer.';
+  return items
+    .slice(0, 8)
+    .map((it) => `• ${it.source ? `[${it.source}] ` : ''}${it.title}`)
+    .join('\n');
+}

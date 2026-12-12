@@ -6,8 +6,9 @@ import { rateLimit } from '../lib/auth.js';
 import { viewerOf } from '../lib/bubble.js';
 import { listArticles, getArticle, articleCounts, scopeWhere, unreadTotal, cachedFullText, cursorRow, markArticle, MARKS_JOIN, READ_AT } from '../services/articles.js';
 import { rankedArticles, articleTopics } from '../services/ranking.js';
-import { bumpInterests } from '../services/settings.js';
+import { bumpInterests, hasAI, getContext } from '../services/settings.js';
 import { extractPage } from '../services/reader.js';
+import { summarizeArticle, digestArticles } from '../services/brain.js';
 
 export const router = Router();
 
@@ -119,4 +120,70 @@ router.get('/:id/full', async (req, res) => {
     if (cached?.blocks) return res.json({ ...cached, error: `La page du site n'a pas pu être lue (${truncate(readable(err.message), 160)}).` });
     res.json({ source: 'summary', blocks: fallback, error: `Le texte intégral n'a pas pu être récupéré (${truncate(readable(err.message), 160)}).` });
   }
+});
+
+function requireAiContext(bubbleId, msg) {
+  if (!hasAI(bubbleId)) throw new HttpError(400, msg);
+  const ctx = getContext(bubbleId);
+  if (!ctx) throw new HttpError(400, 'Aucun moteur IA valide disponible.');
+  return ctx;
+}
+
+const summaryInFlight = new Map();
+const digestCache = new Map();
+
+/** Résumé IA en 3 points, mis en cache en base pour toute la bulle (0 jeton ensuite). */
+router.post('/:id/summary', async (req, res) => {
+  const row = bubbleArticle(req, req.params.id);
+  if (row.ai_summary) return res.json({ summary: row.ai_summary, cached: true });
+  const ctx = requireAiContext(req.bubbleId, 'Configure un moteur IA dans Réglages pour résumer cet article.');
+  rateLimit(`summary:${req.user.id}`, 30, 3600_000);
+
+  let job = summaryInFlight.get(row.id);
+  if (!job) {
+    job = (async () => {
+      let text = row.summary || '';
+      const cached = cachedFullText(row.id);
+      if (cached?.blocks?.length) {
+        text = cached.blocks.map((b) => (Array.isArray(b.x) ? b.x.join(' ') : '')).join(' ');
+      } else if (row.link && text.length < 400) {
+        try {
+          const blocks = await extractPage(row.link);
+          q.run('UPDATE articles SET full_text = ? WHERE id = ?', JSON.stringify({ source: 'page', blocks }), row.id);
+          text = blocks.map((b) => (Array.isArray(b.x) ? b.x.join(' ') : '')).join(' ');
+        } catch {}
+      }
+      const summary = await summarizeArticle(ctx, row.title, text || row.title);
+      q.run('UPDATE articles SET ai_summary = ? WHERE id = ?', summary, row.id);
+      return summary;
+    })().finally(() => summaryInFlight.delete(row.id));
+    summaryInFlight.set(row.id, job);
+  }
+  const summary = await job;
+  res.json({ summary, cached: false });
+});
+
+/** Synthèse des derniers titres non lus (n'envoie que les titres pour économiser les jetons). */
+router.post('/digest', async (req, res) => {
+  const ctx = requireAiContext(req.bubbleId, 'Configure un moteur IA dans Réglages.');
+  rateLimit(`digest:${req.user.id}`, 15, 3600_000);
+
+  const scope = readScope(req.bubbleId, { ...req.body, view: 'unread' });
+  const { where, params } = scopeWhere(req.bubbleId, scope);
+  const rows = q.all(
+    `SELECT a.id, a.title, f.title AS source FROM articles a JOIN feeds f ON f.id = a.feed_id ${MARKS_JOIN}
+     WHERE ${where.join(' AND ')} ORDER BY a.sort_at DESC, a.id DESC LIMIT 15`,
+    req.user.id,
+    ...params
+  );
+  if (!rows.length) return res.json({ digest: 'Aucun article non lu dans cette sélection.', count: 0, cached: false });
+  const cacheKey = `${req.bubbleId}:${scope.feedId || ''}:${scope.category || ''}:${rows.map((r) => r.id).join(',')}`;
+  const hit = digestCache.get(cacheKey);
+  if (hit && hit.expires > Date.now()) {
+    return res.json({ digest: hit.digest, count: rows.length, cached: true });
+  }
+  const digest = await digestArticles(ctx, rows);
+  if (digestCache.size >= 200) digestCache.delete(digestCache.keys().next().value);
+  digestCache.set(cacheKey, { digest, expires: Date.now() + 15 * 60_000 });
+  res.json({ digest, count: rows.length, cached: false });
 });

@@ -1,6 +1,8 @@
 // Les proches : qui est dans la bulle, les invitations, les rôles, le départ.
 import { Router } from 'express';
+import crypto from 'node:crypto';
 import { q, now } from '../db/index.js';
+import { sha256 } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
 import { idOf } from '../lib/ids.js';
 import { rateLimit } from '../lib/auth.js';
@@ -78,8 +80,20 @@ router.delete('/members/:id', requireAdmin, (req, res) => {
   if (isOwner(u)) throw new HttpError(400, 'L’hôte ne peut pas être retiré de sa propre bulle.');
   if (u.id === req.user.id) throw new HttpError(400, 'Pour partir, utilise « Quitter la bulle ».');
   if (!isOwner(req.user) && u.bubble_role === 'admin') throw new HttpError(403, 'Seul l’hôte peut retirer un co-hôte.');
+  q.run('DELETE FROM password_resets WHERE user_id = ?', u.id);
   leaveBubble(u.id);
   res.json(payload(req));
+});
+
+/** Lien de réinitialisation de mot de passe à usage unique (24 h) généré par l'hôte pour un proche. */
+router.post('/members/:id/reset-link', requireOwner, (req, res) => {
+  const u = humanOf(req, req.params.id);
+  if (isOwner(u)) throw new HttpError(400, 'Change ton mot de passe depuis Réglages.');
+  const token = crypto.randomBytes(24).toString('base64url');
+  const expiresAt = now(24 * 3600_000);
+  q.run('DELETE FROM password_resets WHERE user_id = ?', u.id);
+  q.run('INSERT INTO password_resets (token_hash, user_id, created_by, expires_at) VALUES (?, ?, ?, ?)', sha256(token), u.id, req.user.id, expiresAt);
+  res.status(201).json({ token, expiresAt, user: { name: u.display_name, handle: u.username } });
 });
 
 /** Quitter la bulle de quelqu'un : on repart avec la sienne, vide. */

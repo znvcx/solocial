@@ -13,7 +13,8 @@ const POST_SELECT = `
     a.uuid AS a_uuid, a.title AS a_title, a.link AS a_link, a.image_url AS a_image, a.summary AS a_summary,
     CASE WHEN am.read_set = 1 THEN am.read_at ELSE a.read_at END AS a_read,
     f.uuid AS f_uuid, f.title AS f_title, f.site_url AS f_site, f.category AS f_category,
-    EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.author_id = ?) AS liked
+    EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.author_id = ?) AS liked,
+    EXISTS (SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = ?) AS bookmarked
   FROM posts p
   LEFT JOIN users u ON u.id = p.author_id
   LEFT JOIN personas pe ON pe.id = p.persona_id
@@ -35,7 +36,63 @@ function authorOf(row) {
   return { type: 'user', id: row.u_uuid, handle: row.u_handle, name: row.u_name, avatarSeed: row.u_seed, avatar: avatarUrl(row.u_avatar), bio: row.u_bio };
 }
 
-export function toPost(row) {
+export const REACTION_EMOJIS = ['👍', '😂', '🤔', '🔥', '👏'];
+
+function loadReactions(col, ids, viewer) {
+  const map = new Map();
+  if (!ids.length) return map;
+  const v = vid(viewer);
+  const rows = q.all(
+    `SELECT ${col} AS target_id, emoji, COUNT(*) AS n, MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS mine
+     FROM reactions WHERE ${col} IN (${ids.map(() => '?').join(',')})
+     GROUP BY ${col}, emoji ORDER BY MIN(id)`,
+    v,
+    ...ids
+  );
+  for (const r of rows) {
+    let list = map.get(r.target_id);
+    if (!list) map.set(r.target_id, (list = []));
+    list.push({ emoji: r.emoji, count: r.n, mine: !!r.mine });
+  }
+  return map;
+}
+
+function loadPolls(rows, viewer) {
+  const withPoll = rows.filter((r) => r.poll_json);
+  const map = new Map();
+  if (!withPoll.length) return map;
+  const v = vid(viewer);
+  const ids = withPoll.map((r) => r.id);
+  const votes = q.all(
+    `SELECT post_id, option_index, COUNT(*) AS n, MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS mine
+     FROM poll_votes WHERE post_id IN (${ids.map(() => '?').join(',')})
+     GROUP BY post_id, option_index`,
+    v,
+    ...ids
+  );
+  const byPost = new Map();
+  for (const row of votes) {
+    let list = byPost.get(row.post_id);
+    if (!list) byPost.set(row.post_id, (list = []));
+    list.push(row);
+  }
+  for (const r of withPoll) {
+    const parsed = jsonParse(r.poll_json, null);
+    if (!parsed?.options?.length) continue;
+    const pVotes = byPost.get(r.id) || [];
+    const counts = parsed.options.map((_, i) => pVotes.find((x) => x.option_index === i)?.n || 0);
+    const myRow = pVotes.find((x) => x.mine);
+    map.set(r.id, {
+      options: parsed.options,
+      counts,
+      totalVotes: counts.reduce((a, b) => a + b, 0),
+      myVote: myRow ? myRow.option_index : null,
+    });
+  }
+  return map;
+}
+
+export function toPost(row, { reactions = [], poll = null } = {}) {
   return {
     id: row.uuid,
     content: row.content,
@@ -44,6 +101,10 @@ export function toPost(row) {
     likeCount: row.like_count,
     commentCount: row.comment_count,
     liked: !!row.liked,
+    bookmarked: !!row.bookmarked,
+    noAi: !!row.no_ai,
+    poll,
+    reactions,
     topics: jsonParse(row.topics, []),
     author: authorOf(row),
     article: row.article_id
@@ -63,21 +124,33 @@ export function toPost(row) {
   };
 }
 
+export function hydratePosts(rows, viewer) {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const rx = loadReactions('post_id', ids, viewer);
+  const polls = loadPolls(rows, viewer);
+  return rows.map((r) => toPost(r, { reactions: rx.get(r.id) || [], poll: polls.get(r.id) || null }));
+}
+
 function orderedById(ids, rows, mapFn) {
   const byId = new Map(rows.map((r) => [r.id, mapFn(r)]));
   return ids.map((id) => byId.get(id)).filter(Boolean);
 }
 
 export function getPost(bubbleId, id, viewer = null) {
-  const row = q.one(`${POST_SELECT} WHERE p.user_id = ? AND p.id = ?`, vid(viewer), vid(viewer), bubbleId, id);
-  return row ? toPost(row) : null;
+  const v = vid(viewer);
+  const row = q.one(`${POST_SELECT} WHERE p.user_id = ? AND p.id = ?`, v, v, v, bubbleId, id);
+  return row ? hydratePosts([row], viewer)[0] : null;
 }
 
 /** Charge plusieurs posts en une seule requête, en conservant l'ordre des identifiants donnés. */
 export function getPostsByIds(bubbleId, ids, viewer = null) {
   if (!ids.length) return [];
-  const rows = q.all(`${POST_SELECT} WHERE p.user_id = ? AND p.id IN (${ids.map(() => '?').join(',')})`, vid(viewer), vid(viewer), bubbleId, ...ids);
-  return orderedById(ids, rows, toPost);
+  const v = vid(viewer);
+  const rows = q.all(`${POST_SELECT} WHERE p.user_id = ? AND p.id IN (${ids.map(() => '?').join(',')})`, v, v, v, bubbleId, ...ids);
+  const hydrated = hydratePosts(rows, viewer);
+  const byId = new Map(rows.map((r, i) => [r.id, hydrated[i]]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
 }
 
 /**
@@ -100,13 +173,17 @@ export function filWhere(viewerId) {
  * feedId / category : posts qui partagent un article de cette source ou catégorie.
  * topic : posts étiquetés avec ce sujet, ou qui le mentionnent. authorId : posts d'un humain ; personaId : d'un membre IA.
  */
-export function listPosts(viewer, { before = null, limit = 20, personaId = null, authorId = null, fil = false, feedId = null, category = null, topic = null, raw = false } = {}) {
+export function listPosts(viewer, { before = null, limit = 20, personaId = null, authorId = null, fil = false, feedId = null, category = null, topic = null, saved = false, raw = false } = {}) {
   const where = ['p.user_id = ?'];
   const params = [viewer.bubble];
   if (fil) {
     const f = filWhere(viewer.id);
     where.push(...f.where);
     params.push(...f.params);
+  }
+  if (saved) {
+    where.push('EXISTS (SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = ?)');
+    params.push(viewer.id);
   }
   if (feedId) {
     where.push('a.feed_id = ?');
@@ -135,8 +212,9 @@ export function listPosts(viewer, { before = null, limit = 20, personaId = null,
     params.push(authorId);
   }
   params.push(Math.min(raw ? 600 : 50, limit));
-  const rows = q.all(`${POST_SELECT} WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ?`, vid(viewer), vid(viewer), ...params);
-  return raw ? rows : rows.map(toPost);
+  const v = vid(viewer);
+  const rows = q.all(`${POST_SELECT} WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT ?`, v, v, v, ...params);
+  return raw ? rows : hydratePosts(rows, viewer);
 }
 
 /** Candidats du fil « Pour toi » : les posts des derniers jours, bruts (le classement est fait par ranking.js). */
@@ -145,6 +223,7 @@ export function recentFilRows(viewer, { at, days = 10, limit = 500 }) {
   return q.all(
     `${POST_SELECT} WHERE p.user_id = ? AND p.created_at <= ? AND p.created_at >= datetime(?, '-${Number(days)} days') AND ${f.where.join(' AND ')}
      ORDER BY p.id DESC LIMIT ?`,
+    viewer.id,
     viewer.id,
     viewer.id,
     viewer.bubble,
@@ -169,7 +248,7 @@ const COMMENT_SELECT = `
   -- L'humain à qui s'adresse un membre : celui à qui il répond, sinon l'auteur humain du post.
   LEFT JOIN users tu ON c.persona_id IS NOT NULL AND tu.id = CASE WHEN c.parent_id IS NULL THEN po.author_id ELSE par.author_id END`;
 
-function toComment(row) {
+function toComment(row, reactions = []) {
   return {
     id: row.uuid,
     postId: row.post_uuid,
@@ -179,25 +258,35 @@ function toComment(row) {
     editedAt: row.edited_at,
     likeCount: row.like_count,
     liked: !!row.liked,
+    reactions,
     author: authorOf(row),
     to: row.to_uuid || null,
   };
 }
 
+function hydrateComments(rows, viewer) {
+  if (!rows.length) return [];
+  const rx = loadReactions('comment_id', rows.map((r) => r.id), viewer);
+  return rows.map((r) => toComment(r, rx.get(r.id) || []));
+}
+
 export function getComment(bubbleId, id, viewer = null) {
   const row = q.one(`${COMMENT_SELECT} WHERE c.user_id = ? AND c.id = ?`, vid(viewer), bubbleId, id);
-  return row ? toComment(row) : null;
+  return row ? hydrateComments([row], viewer)[0] : null;
 }
 
 /** Charge plusieurs commentaires en une seule requête, en conservant l'ordre des identifiants donnés. */
 export function getCommentsByIds(bubbleId, ids, viewer = null) {
   if (!ids.length) return [];
   const rows = q.all(`${COMMENT_SELECT} WHERE c.user_id = ? AND c.id IN (${ids.map(() => '?').join(',')})`, vid(viewer), bubbleId, ...ids);
-  return orderedById(ids, rows, toComment);
+  const hydrated = hydrateComments(rows, viewer);
+  const byId = new Map(rows.map((r, i) => [r.id, hydrated[i]]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
 }
 
 export function listComments(viewer, postId) {
-  return q.all(`${COMMENT_SELECT} WHERE c.user_id = ? AND c.post_id = ? ORDER BY c.id`, vid(viewer), viewer.bubble, postId).map(toComment);
+  const rows = q.all(`${COMMENT_SELECT} WHERE c.user_id = ? AND c.post_id = ? ORDER BY c.id`, vid(viewer), viewer.bubble, postId);
+  return hydrateComments(rows, viewer);
 }
 
 /** Fil de discussion compact, pour donner du contexte au LLM. */

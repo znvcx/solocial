@@ -19,6 +19,12 @@ const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
 let traitsCache = null;
 export const loadTraits = async () => (traitsCache ||= await api.get('/personas/traits'));
 
+const PRESETS = {
+  tech: { name: 'Claire Dev', interests: 'code, ia, tech, linux', bio: 'Développeuse curieuse mais pragmatique, allergique au battage médiatique.', worldview: 'Préfère les outils simples qui durent aux effets de mode.', agreeableness: 50 },
+  philo: { name: 'Marc Aurel', interests: 'lecture, philosophie, société, histoire', bio: 'Prend de la hauteur et pose les questions qui dérangent gentiment.', worldview: 'Cherche toujours le principe caché derrière l’actualité.', agreeableness: 30 },
+  critique: { name: 'Sonia Vérif', interests: 'sciences, économie, médias', bio: 'Vérifie les sources et demande des chiffres avant d’applaudir.', worldview: 'Méfiante face aux titres sensationnalistes.', agreeableness: 30 },
+};
+
 /** Formulaire de portrait, pour créer un membre (p = null) ou retoucher un membre existant. */
 export function personaForm(p, traits) {
   const select = (name, list, current, emptyLabel) => {
@@ -100,6 +106,13 @@ export async function render(view) {
       <section class="section" data-create hidden>
         <h2>Un membre sur mesure</h2>
         <p class="lead">Décris-le : il lira tes sources, publiera et commentera avec ce caractère. Ce que tu laisses vide est tiré au sort.</p>
+        <div class="preset-row">
+          <span class="note">Modèles :</span>
+          <button class="btn btn-quiet btn-small" type="button" data-preset="tech" aria-pressed="false">Rédac tech</button>
+          <button class="btn btn-quiet btn-small" type="button" data-preset="philo" aria-pressed="false">Café philo</button>
+          <button class="btn btn-quiet btn-small" type="button" data-preset="critique" aria-pressed="false">Esprit critique</button>
+          <label class="btn btn-quiet btn-small file-btn">${icon.upload}Importer JSON<input type="file" accept=".json,application/json" data-import-persona hidden></label>
+        </div>
         ${personaForm(null, traits)}
       </section>
       <p class="note members-help">${
@@ -131,6 +144,20 @@ export async function render(view) {
       $('[data-create]', root).hidden = true;
       return;
     }
+    const presetBtn = e.target.closest('[data-preset]');
+    if (presetBtn) {
+      root.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', String(b === presetBtn)));
+      const p = PRESETS[presetBtn.dataset.preset];
+      const form = $('[data-create] [data-persona-form]', root);
+      if (p && form) {
+        form.name.value = p.name;
+        form.interests.value = p.interests;
+        form.bio.value = p.bio;
+        form.worldview.value = p.worldview;
+        form.agreeableness.value = String(p.agreeableness);
+      }
+      return;
+    }
     const act = e.target.closest('[data-act]');
     if (!act) return;
     const id = act.closest('[data-persona-id]').dataset.personaId;
@@ -145,6 +172,37 @@ export async function render(view) {
       act.disabled = false;
       toastError(err);
     }
+  });
+
+  root.addEventListener('change', async (e) => {
+    const file = e.target.matches('[data-import-persona]') && e.target.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const form = $('[data-create] [data-persona-form]', root);
+      if (form) {
+        if (data.name) form.name.value = String(data.name).slice(0, 40);
+        if (Array.isArray(data.interests)) {
+          form.interests.value = data.interests.filter((x) => typeof x === 'string').map((x) => x.trim()).filter(Boolean).join(', ').slice(0, 120);
+        } else if (typeof data.interests === 'string') {
+          form.interests.value = data.interests.slice(0, 120);
+        }
+        if (data.bio) form.bio.value = String(data.bio).slice(0, 200);
+        if (data.worldview) form.worldview.value = String(data.worldview).slice(0, 300);
+        const setSelect = (sel, val) => {
+          const v = String(val || '');
+          if (v && [...sel.options].some((o) => o.value === v)) sel.value = v;
+        };
+        setSelect(form.archetype, data.archetype);
+        setSelect(form.register, data.register);
+        const agree = Number(data.agreeableness);
+        if (data.agreeableness != null && Number.isFinite(agree)) form.agreeableness.value = String(nearest(agree));
+      }
+      toast('Portrait importé dans le formulaire.');
+    } catch {
+      toast('Fichier JSON invalide.', { error: true });
+    }
+    e.target.value = '';
   });
 
   root.addEventListener('submit', async (e) => {

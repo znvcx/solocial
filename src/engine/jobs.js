@@ -119,6 +119,8 @@ export function cleanup() {
   decayInterests();
   // Invitations mortes depuis un mois : plus rien à afficher.
   q.run('DELETE FROM invites WHERE (expires_at < ? OR revoked_at IS NOT NULL OR uses >= max_uses) AND created_at < ?', now(-30 * 24 * 3600_000), now(-30 * 24 * 3600_000));
+  // Liens de réinitialisation expirés ou déjà utilisés.
+  q.run("DELETE FROM password_resets WHERE expires_at < datetime('now') OR used_at IS NOT NULL");
   // Réactions périmées d'un utilisateur absent depuis plus d'une heure : on les abandonne plutôt que
   // de les déverser d'un coup à son retour. Les articles, eux, restent en attente.
   q.run(

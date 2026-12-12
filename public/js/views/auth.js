@@ -136,3 +136,42 @@ export async function render(root) {
 
   draw();
 }
+
+export async function renderReset(app, token) {
+  let info = null;
+  let loadErr = null;
+  try {
+    info = await api.get(`/auth/reset/${encodeURIComponent(token)}`);
+  } catch (err) {
+    loadErr = err.message;
+  }
+  app.innerHTML = `<main class="auth"><div class="auth-card">
+    <div class="auth-logo">${wordmark('h1', 'wordmark-lg')}</div>
+    <p class="auth-sub">${loadErr ? 'Lien invalide' : `Nouveau mot de passe pour ${esc(info.name)}`}</p>
+    ${
+      loadErr
+        ? `<p class="form-error">${esc(loadErr)}</p><a class="btn btn-quiet" href="#/">Retour à la connexion</a>`
+        : `<form data-reset>
+            <label class="field"><span>Nouveau mot de passe</span><input class="input" type="password" name="password" minlength="8" autocomplete="new-password" required></label>
+            <p class="form-error" data-err role="alert"></p>
+            <button class="btn btn-primary" type="submit">Enregistrer le mot de passe</button>
+          </form>`
+    }
+  </div></main>`;
+  const form = $('[data-reset]', app);
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = $('[data-err]', form);
+    const btn = form.querySelector('[type=submit]');
+    err.textContent = '';
+    btn.disabled = true;
+    try {
+      const me = await api.post(`/auth/reset/${encodeURIComponent(token)}`, { password: form.password.value });
+      location.hash = '#/';
+      signedIn(me);
+    } catch (ex) {
+      err.textContent = ex.message;
+      btn.disabled = false;
+    }
+  });
+}

@@ -133,10 +133,16 @@ export function migrate(db) {
   // Photo de profil envoyée par l'utilisateur (nom de fichier UUID dans data/uploads/avatars).
   add('users', 'avatar_file', 'TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_avatar ON users (avatar_file) WHERE avatar_file IS NOT NULL');
-  // Relations avec les membres IA : réglage « envers moi » et évolution selon la façon dont on leur parle.
+  // v0.6 : relations avec les membres IA : réglage « envers moi » et évolution selon la façon dont on leur parle.
   add('users', 'echo_self', 'INTEGER');
   add('users', 'relation_drift', 'INTEGER NOT NULL DEFAULT 1');
   add('users', 'allow_hostile', 'INTEGER NOT NULL DEFAULT 1');
+  // v0.7 : résumés IA en cache, médias RSS, posts entre humains, sondages.
+  add('articles', 'ai_summary', 'TEXT');
+  add('articles', 'media_url', 'TEXT');
+  add('articles', 'media_type', 'TEXT');
+  add('posts', 'no_ai', 'INTEGER NOT NULL DEFAULT 0');
+  add('posts', 'poll_json', 'TEXT');
   add('feeds', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
   add('posts', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
   add('comments', 'author_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');

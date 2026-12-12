@@ -4,7 +4,7 @@ import { q, now, parseTime } from '../db/index.js';
 import { norm, jsonParse } from '../lib/util.js';
 import { extractTopics as quickTopics } from '../llm/demo.js';
 import { interestMap } from './settings.js';
-import { recentFilRows, toPost } from './posts.js';
+import { recentFilRows, hydratePosts } from './posts.js';
 import { articleRows, toArticle } from './articles.js';
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -110,8 +110,9 @@ export function rankedFil(viewer, { at = now(), offset = 0, limit = 20, username
   const page = scored.slice(offset, offset + limit);
   const exhausted = offset + limit >= scored.length;
   const oldest = rows.length ? rows[rows.length - 1].uuid : null;
+  const hydrated = hydratePosts(page.map((x) => x.row), viewer);
   return {
-    posts: page.map((x) => ({ ...toPost(x.row), reason: x.reason })),
+    posts: hydrated.map((p, i) => ({ ...p, reason: page[i].reason })),
     at,
     next: exhausted ? null : offset + limit,
     // Au-delà de la fenêtre classée, le fil continue dans l'ordre chronologique.

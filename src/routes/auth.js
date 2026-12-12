@@ -2,7 +2,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { q, tx } from '../db/index.js';
 import { config } from '../config.js';
-import { hashPassword, verifyPassword } from '../lib/crypto.js';
+import { hashPassword, verifyPassword, sha256 } from '../lib/crypto.js';
 import { createSession, destroySession, rateLimit, requireAuth } from '../lib/auth.js';
 import { HttpError, jsonParse, slugHandle } from '../lib/util.js';
 import { publicKeys, sharedKeys, topInterests } from '../services/settings.js';
@@ -151,3 +151,34 @@ router.post('/logout', (req, res) => {
 });
 
 router.get('/me', requireAuth, (req, res) => res.json(mePayload(req.user.id)));
+
+function validReset(token) {
+  const raw = String(token || '').trim();
+  if (!raw || raw.length > 100) throw new HttpError(404, 'Ce lien de réinitialisation est invalide ou expiré.');
+  const row = q.one(
+    "SELECT pr.*, u.display_name, u.username, u.email FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE pr.token_hash = ? AND pr.used_at IS NULL AND pr.expires_at > datetime('now')",
+    sha256(raw)
+  );
+  if (!row) throw new HttpError(404, 'Ce lien de réinitialisation est invalide ou expiré.');
+  return row;
+}
+
+router.get('/reset/:token', (req, res) => {
+  rateLimit(`reset:${req.ip}`, 30);
+  const r = validReset(req.params.token);
+  res.json({ name: r.display_name, handle: r.username });
+});
+
+router.post('/reset/:token', (req, res) => {
+  rateLimit(`reset:${req.ip}`, 20);
+  const r = validReset(req.params.token);
+  const password = String(req.body.password || '');
+  if (password.length < 8 || password.length > 200) throw new HttpError(400, 'Le mot de passe doit contenir au moins 8 caractères.');
+  tx(() => {
+    q.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), r.user_id);
+    q.run("UPDATE password_resets SET used_at = datetime('now') WHERE token_hash = ?", r.token_hash);
+    q.run('DELETE FROM sessions WHERE user_id = ?', r.user_id);
+  });
+  createSession(res, r.user_id);
+  res.json(mePayload(r.user_id));
+});

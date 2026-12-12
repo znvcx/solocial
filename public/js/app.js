@@ -2,7 +2,7 @@ import { api } from './api.js';
 import { state, go, dispatchLive } from './state.js';
 import { avatar } from './avatar.js';
 import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ } from './ui.js';
-import { typingHtml, isMe, editInPlace, postCard, topicHref, budgetBanner, untilText } from './components.js';
+import { typingHtml, isMe, editInPlace, postCard, topicHref, budgetBanner, untilText, pollBlock, reactionsBar } from './components.js';
 import * as circleView from './views/circle.js';
 import { openSendDialog } from './views/circle.js';
 import { startPresence, stopPresence, onPresence } from './presence.js';
@@ -55,6 +55,12 @@ async function route() {
   cleanup?.();
   cleanup = null;
   const hash = location.hash || '#/';
+
+  if (hash.startsWith('#/reinitialiser/')) {
+    app.innerHTML = '';
+    cleanup = await authView.renderReset(app, hash.slice('#/reinitialiser/'.length));
+    return;
+  }
 
   if (!state.me) {
     app.innerHTML = '';
@@ -357,6 +363,19 @@ function connectStream() {
     if (state.me.bubble) state.me.bubble.name = name;
   });
   on('post:removed', ({ postId }) => $$(`.post[data-post-id="${postId}"]:not(.is-detail)`).forEach((el) => el.remove()));
+  on('post:poll', ({ postId, poll }) => {
+    $$(`[data-post-id="${postId}"] [data-poll]`).forEach((el) => {
+      el.outerHTML = pollBlock(poll);
+    });
+  });
+  on('reaction', ({ postId, commentId, reactions }) => {
+    const sel = commentId ? `[data-comment-id="${commentId}"] [data-reactions]` : `[data-post-id="${postId}"] > .post-body > [data-reactions]`;
+    $$(sel).forEach((el) => {
+      // Préserve l'état local "mine" déjà présent sur le DOM de cet onglet.
+      const mine = new Set([...el.querySelectorAll('.react-pill.is-mine')].map((b) => b.dataset.emoji));
+      el.outerHTML = reactionsBar(reactions.map((r) => ({ ...r, mine: mine.has(r.emoji) })));
+    });
+  });
   on('comment:removed', ({ postId, removed, commentCount }) => {
     removed.forEach((id) => $(`[data-comment-id="${id}"]`)?.remove());
     $$(`[data-post-id="${postId}"] [data-comment-count]`).forEach((el) => bump(el, commentCount));
@@ -380,6 +399,7 @@ async function toggleLike(btn, path) {
 }
 
 app.addEventListener('click', async (e) => {
+  if (!e.target.closest('.react-picker-wrap')) $$('[data-react-menu]').forEach((m) => (m.hidden = true));
   const action = e.target.closest('[data-action]');
   if (action) {
     const postEl = action.closest('[data-post-id]');
@@ -472,6 +492,52 @@ app.addEventListener('click', async (e) => {
       case 'send-post':
         e.stopPropagation();
         return openSendDialog(postEl.dataset.postId);
+      case 'bookmark-post': {
+        e.stopPropagation();
+        const id = postEl.dataset.postId;
+        try {
+          const { bookmarked } = await api.post(`/posts/${id}/bookmark`);
+          action.setAttribute('aria-pressed', String(bookmarked));
+          action.classList.toggle('is-saved', bookmarked);
+          toast(bookmarked ? 'Post enregistré.' : 'Retiré des posts enregistrés.');
+        } catch (err) {
+          toastError(err);
+        }
+        return;
+      }
+      case 'vote-poll': {
+        e.stopPropagation();
+        const id = postEl.dataset.postId;
+        try {
+          const { poll } = await api.post(`/posts/${id}/vote`, { optionIndex: Number(action.dataset.opt) });
+          $$(`[data-post-id="${id}"] [data-poll]`).forEach((el) => (el.outerHTML = pollBlock(poll)));
+        } catch (err) {
+          toastError(err);
+        }
+        return;
+      }
+      case 'react-menu': {
+        e.stopPropagation();
+        const menu = action.parentElement.querySelector('[data-react-menu]');
+        const open = menu.hidden;
+        $$('[data-react-menu]').forEach((m) => (m.hidden = true));
+        menu.hidden = !open;
+        return;
+      }
+      case 'react': {
+        e.stopPropagation();
+        const emoji = action.dataset.emoji;
+        const box = action.closest('[data-reactions]');
+        box?.querySelectorAll('[data-react-menu]').forEach((m) => (m.hidden = true));
+        const path = commentEl ? `/posts/comments/${commentEl.dataset.commentId}/react` : `/posts/${postEl.dataset.postId}/react`;
+        try {
+          const { reactions } = await api.post(path, { emoji });
+          if (box) box.outerHTML = reactionsBar(reactions);
+        } catch (err) {
+          toastError(err);
+        }
+        return;
+      }
       case 'shortcuts':
         return document.dispatchEvent(new Event('solocial:shortcuts'));
       case 'back':

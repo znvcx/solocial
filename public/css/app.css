@@ -1311,3 +1311,64 @@ ul.plain { margin: 0; padding-left: 18px; color: var(--ardoise); font-size: var(
   .bubble-name { grid-template-columns: 1fr; }
   .fil-mode .note { display: none; }
 }
+
+/* Composer : article joint, sondage, sans IA */
+.composer-bar { flex-wrap: wrap; gap: 8px; }
+.composer-bar .spacer { flex: 1; }
+.composer-noai { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--filet); font-size: var(--t-xs); color: var(--ardoise); cursor: pointer; user-select: none; transition: border-color 0.15s, background-color 0.15s, color 0.15s; }
+.composer-noai:hover { border-color: var(--accent); }
+.composer-noai:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--papier)); color: var(--accent); font-weight: 500; }
+.composer-attach { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 8px 12px; border-radius: var(--r-s); border: 1px solid var(--filet); background: var(--papier); font-size: var(--t-s); }
+.composer-attach span { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.composer-attach b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-attach svg { width: 16px; height: 16px; flex: none; color: var(--lien); }
+.composer-poll { display: grid; gap: 8px; margin-top: 8px; padding: 12px; border-radius: var(--r-s); border: 1px solid var(--filet); background: var(--papier); }
+.composer-poll-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--t-xs); color: var(--ardoise); }
+.composer-poll-head span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.composer-poll-head svg { width: 14px; height: 14px; color: var(--lien); }
+.composer-poll-opts { display: grid; gap: 6px; }
+
+/* Sondages */
+.poll { display: grid; gap: 6px; margin-top: 10px; }
+.poll-opt { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 9px 12px; border-radius: var(--r-s); border: 1px solid var(--filet); background: var(--papier); text-align: left; font-size: var(--t-s); overflow: hidden; cursor: pointer; transition: border-color 0.15s; }
+.poll-opt:hover { border-color: var(--accent); }
+.poll-opt.is-voted { border-color: var(--accent); font-weight: 600; }
+.poll-bar { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; transition: width 0.25s ease; }
+.poll-label { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; }
+.poll-check { display: inline-flex; color: var(--accent); }
+.poll-check svg { width: 14px; height: 14px; }
+.poll-stat { position: relative; z-index: 1; font-size: var(--t-xs); color: var(--ardoise); font-variant-numeric: tabular-nums; }
+.poll-meta { font-size: var(--t-xs); color: var(--ardoise); }
+
+/* Réactions émojis */
+.reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.react-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--filet); background: var(--papier); font-size: var(--t-xs); font-variant-numeric: tabular-nums; cursor: pointer; transition: transform 0.1s, border-color 0.15s, background-color 0.15s; }
+.react-pill:hover { border-color: var(--accent); }
+.react-pill:active { transform: scale(0.95); }
+.react-pill.is-mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--papier)); font-weight: 600; }
+.react-picker-wrap { position: relative; display: inline-flex; }
+.react-add { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; border-radius: 999px; border: 1px dashed var(--filet); color: var(--ardoise); cursor: pointer; transition: color 0.15s, border-color 0.15s; }
+.react-add:hover { color: var(--accent); border-color: var(--accent); }
+.react-add svg { width: 14px; height: 14px; }
+.react-menu { position: absolute; bottom: 100%; left: 0; display: flex; gap: 4px; padding: 4px 6px; margin-bottom: 6px; max-width: calc(100vw - 32px); border-radius: 999px; border: 1px solid var(--filet); background: var(--papier); box-shadow: var(--ombre); z-index: 10; }
+.react-menu[hidden] { display: none; }
+.react-menu button { padding: 3px 5px; font-size: 16px; line-height: 1; border-radius: 50%; cursor: pointer; transition: transform 0.1s, background-color 0.15s; }
+.react-menu button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); transform: scale(1.15); }
+.act.is-saved { color: var(--accent); }
+
+/* Résumés IA & médias */
+.ai-summary { margin: 12px 0; padding: 14px 16px; border-radius: var(--r-m); border: 1px solid var(--filet); background: color-mix(in srgb, var(--lien) 7%, var(--papier)); }
+.ai-summary-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: var(--t-s); }
+.ai-summary-head svg { width: 16px; height: 16px; color: var(--lien); }
+.ai-summary-head .spacer { flex: 1; }
+.ai-summary-text { font-size: var(--t-s); line-height: 1.55; }
+.ai-summary-text ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+.ai-summary-text p { margin: 0; }
+.reader-media { margin: 14px 0; }
+.reader-media-card { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-m); border: 1px solid var(--filet); background: var(--papier); }
+.reader-media-label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-xs); font-weight: 600; color: var(--ardoise); }
+.reader-media-label svg { width: 14px; height: 14px; color: var(--lien); }
+.reader-media audio, .reader-media video { width: 100%; border-radius: var(--r-s); }
+.reader-yt { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--r-s); }
+.preset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.preset-row [data-preset][aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }

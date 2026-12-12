@@ -73,7 +73,31 @@ export async function render(view, handle) {
         ${interests.length ? `<div class="chips" aria-label="Tes centres d’intérêt">${interests.slice(0, 10).map((i) => `<a class="chip" href="${topicHref(i.topic)}" title="Les posts sur ce sujet">${esc(i.topic)}</a>`).join('')}</div>` : ''}
       </section>
       ${interestsEditor(allInterests)}
-      <div>${posts.length ? posts.map((p) => postCard(p)).join('') : '<div class="empty"><h2>Rien publié pour l’instant</h2><p>Ton premier post déclenchera une vague de réactions. Lance-toi depuis ton fil.</p><a class="btn btn-quiet" href="#/">Aller au fil</a></div>'}</div>`;
+      <nav class="tabs" role="tablist" data-profile-tabs>
+        <button type="button" role="tab" aria-selected="true" data-tab="mine">Mes posts (${posts.length})</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="saved">${icon.bookmark}Posts enregistrés</button>
+      </nav>
+      <div data-profile-list>${posts.length ? posts.map((p) => postCard(p)).join('') : '<div class="empty"><h2>Rien publié pour l’instant</h2><p>Ton premier post déclenchera une vague de réactions. Lance-toi depuis ton fil.</p><a class="btn btn-quiet" href="#/">Aller au fil</a></div>'}</div>`;
+    $('[data-profile-tabs]', view).addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-tab]');
+      if (!btn) return;
+      const tab = btn.dataset.tab;
+      $('[data-profile-tabs]', view).querySelectorAll('[role="tab"]').forEach((t) => t.setAttribute('aria-selected', String(t === btn)));
+      const box = $('[data-profile-list]', view);
+      if (tab === 'mine') {
+        box.innerHTML = posts.length ? posts.map((p) => postCard(p)).join('') : '<div class="empty"><h2>Rien publié pour l’instant</h2><p>Ton premier post déclenchera une vague de réactions. Lance-toi depuis ton fil.</p><a class="btn btn-quiet" href="#/">Aller au fil</a></div>';
+        return;
+      }
+      box.innerHTML = skeletons(2);
+      try {
+        const { posts: savedPosts } = await api.get('/posts?saved=1');
+        box.innerHTML = savedPosts.length
+          ? savedPosts.map((p) => postCard(p)).join('')
+          : '<div class="empty"><h2>Aucun post enregistré</h2><p>Clique sur le signet d’un post pour le retrouver ici.</p></div>';
+      } catch (err) {
+        toastError(err);
+      }
+    });
     function bindEditor() {
       const el = $('[data-interests]', view);
       el.addEventListener('click', async (e) => {
@@ -127,6 +151,7 @@ export async function render(view, handle) {
       </div>
       <div class="actions-row persona-acts" data-acts>
         <button class="btn btn-small ${p.followed === false ? 'btn-primary' : 'btn-quiet'}" type="button" data-act="follow">${p.followed === false ? 'Suivre' : 'Suivi'}</button>
+        <button class="btn btn-small btn-quiet" type="button" data-act="export" title="Exporter le portrait en JSON">${icon.download}Exporter</button>
         ${
           state.me.bubble?.isAdmin
             ? `<button class="btn btn-small btn-quiet" type="button" data-act="mute">${p.muted ? `${icon.bell}Réactiver` : `${icon.mute}Sourdine`}</button>
@@ -177,6 +202,24 @@ export async function render(view, handle) {
     const act = e.target.closest('[data-acts] [data-act]');
     if (!act) return;
     try {
+      if (act.dataset.act === 'export') {
+        const data = {
+          name: p.name,
+          bio: p.bio,
+          interests: p.interests,
+          archetype: p.archetype,
+          register: p.register,
+          worldview: p.worldview,
+          agreeableness: p.agreeableness,
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${p.handle || 'persona'}.json`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        return;
+      }
       if (act.dataset.act === 'follow' || act.dataset.act === 'mute') {
         act.disabled = true;
         await togglePersona(p, act.dataset.act);

@@ -280,3 +280,43 @@ export async function ping(ctx) {
   const out = await call(ctx, { system: 'Réponds uniquement en JSON.', prompt: 'Réponds exactement {"ok":true}', maxTokens: 50, force: true });
   return { ok: out.ok === true || out.ok === 'true' };
 }
+
+/** Résumé ultra-concis en 3 points (entrée tronquée à 2400 car., sortie plafonnée à 180 jetons). */
+export async function summarizeArticle(ctx, title, text) {
+  if (isDemo(ctx)) return demo.summarizeArticle(title, text);
+  const body = truncate(String(text || '').replace(/\s+/g, ' ').trim(), 2400);
+  const out = await call(ctx, {
+    system: 'Tu es un assistant de veille concis. Résume en français en 3 points courts (puces "• "), sans blabla. Réponds uniquement en JSON.',
+    prompt: `Titre : « ${truncate(title, 200)} »
+Contenu : « ${body} »
+Donne 3 points essentiels, 120 caractères max par point.
+Format : {"points":["…","…","…"]}`,
+    maxTokens: 180,
+  });
+  const pts = (Array.isArray(out.points) ? out.points : [])
+    .map((p) => noEmDash(String(p || '').trim()))
+    .filter(Boolean)
+    .slice(0, 4);
+  if (!pts.length) throw new LLMError('Le modèle a renvoyé un résumé vide.', { badOutput: true });
+  return pts.map((p) => (p.startsWith('•') ? p : `• ${p}`)).join('\n');
+}
+
+/** Synthèse des titres non lus (n'envoie que les titres, jamais le texte des articles). */
+export async function digestArticles(ctx, items) {
+  if (isDemo(ctx)) return demo.digestArticles(items);
+  const lines = items.slice(0, 15).map((it, i) => `${i + 1}. [${truncate(it.source || 'Source', 30)}] ${truncate(it.title, 120)}`).join('\n');
+  const out = await call(ctx, {
+    system: 'Tu fais une revue de presse ultra-concise en français à partir de titres. Réponds uniquement en JSON.',
+    prompt: `Voici les derniers titres non lus :
+${lines}
+Regroupe les thèmes principaux en 3 à 5 points courts (puces "• "), 130 caractères max par point.
+Format : {"points":["…"]}`,
+    maxTokens: 240,
+  });
+  const pts = (Array.isArray(out.points) ? out.points : [])
+    .map((p) => noEmDash(String(p || '').trim()))
+    .filter(Boolean)
+    .slice(0, 6);
+  if (!pts.length) throw new LLMError('Le modèle a renvoyé une synthèse vide.', { badOutput: true });
+  return pts.map((p) => (p.startsWith('•') ? p : `• ${p}`)).join('\n');
+}

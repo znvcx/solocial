@@ -63,6 +63,38 @@ export function reasonText(r) {
   return '';
 }
 
+export const REACTION_EMOJIS = ['👍', '😂', '🤔', '🔥', '👏'];
+
+export function pollBlock(poll) {
+  if (!poll?.options?.length) return '';
+  const total = poll.totalVotes || 0;
+  return `<div class="poll" data-poll>
+    ${poll.options
+      .map((opt, i) => {
+        const n = poll.counts?.[i] || 0;
+        const pct = total ? Math.round((n / total) * 100) : 0;
+        const voted = poll.myVote === i;
+        return `<button class="poll-opt${voted ? ' is-voted' : ''}" type="button" data-action="vote-poll" data-opt="${i}" data-stop aria-pressed="${voted}">
+          <span class="poll-bar" style="width:${pct}%"></span>
+          <span class="poll-label">${voted ? `<span class="poll-check" aria-hidden="true">${icon.check}</span>` : ''}${esc(opt)}</span>
+          <span class="poll-stat">${total ? `${pct} %` : ''}</span>
+        </button>`;
+      })
+      .join('')}
+    <div class="poll-meta">${total ? `${total} vote${total > 1 ? 's' : ''}` : 'Aucun vote pour l’instant · clique pour voter'}</div>
+  </div>`;
+}
+
+export function reactionsBar(reactions = []) {
+  const pills = reactions
+    .map(
+      (r) =>
+        `<button class="react-pill${r.mine ? ' is-mine' : ''}" type="button" data-action="react" data-emoji="${esc(r.emoji)}" data-stop aria-pressed="${r.mine}" aria-label="${esc(r.emoji)} (${r.count})">${esc(r.emoji)} <span>${r.count}</span></button>`
+    )
+    .join('');
+  return `<div class="reactions" data-reactions>${pills}<span class="react-picker-wrap"><button class="react-add" type="button" data-action="react-menu" data-stop aria-label="Ajouter une réaction" title="Réagir">${icon.smile}</button><span class="react-menu" data-react-menu hidden>${REACTION_EMOJIS.map((e) => `<button type="button" data-action="react" data-emoji="${e}" data-stop aria-label="Réagir avec ${e}">${e}</button>`).join('')}</span></span></div>`;
+}
+
 export function postCard(p, { detail = false } = {}) {
   const mine = isMe(p.author);
   const why = reasonText(p.reason);
@@ -72,14 +104,18 @@ export function postCard(p, { detail = false } = {}) {
     <div class="post-body">
       ${why ? `<p class="why">${why}</p>` : ''}
       ${head(p.author, p.createdAt, p.editedAt)}
+      ${p.noAi ? '<span class="chip small" title="Post entre humains : aucune réaction IA (0 jeton)">Entre humains</span>' : ''}
       <div class="post-text" data-text>${rich(p.content)}</div>
       ${p.article ? articleCard(p.article) : ''}
+      ${p.poll ? pollBlock(p.poll) : ''}
       ${detail && p.topics?.length ? `<div class="chips post-topics">${p.topics.map((t) => `<a class="chip" href="${topicHref(t)}" data-stop>${esc(t)}</a>`).join('')}</div>` : ''}
+      ${reactionsBar(p.reactions)}
       ${detail ? '' : '<div class="typing" data-typing hidden></div>'}
       <footer class="post-actions">
         <button class="act like" type="button" data-action="like-post" aria-pressed="${p.liked}" aria-label="J'aime">${icon.heart}<span class="count" data-like-count>${count(p.likeCount)}</span></button>
         <a class="act act-comment" href="#/post/${p.id}" data-stop aria-label="Commentaires">${icon.chat}<span class="count" data-comment-count>${count(p.commentCount)}</span></a>
         <span class="act-end">
+          <button class="act${p.bookmarked ? ' is-saved' : ''}" type="button" data-action="bookmark-post" aria-pressed="${!!p.bookmarked}" aria-label="${p.bookmarked ? 'Retirer des enregistrés' : 'Enregistrer ce post'}" title="${p.bookmarked ? 'Enregistré' : 'Enregistrer'}">${icon.bookmark}</button>
           ${hasProches() ? `<button class="act" type="button" data-action="send-post" aria-label="Montrer à un proche" title="Montrer à un proche">${icon.send}</button>` : ''}
           ${mine ? '' : `<button class="act" type="button" data-action="hide-post" aria-label="Moins de ce genre" title="Moins de ce genre">${icon.less}</button>`}
           ${mine ? `<button class="act" type="button" data-action="edit-post" aria-label="Modifier ce post" title="Modifier">${icon.pencil}</button>` : ''}
@@ -99,6 +135,7 @@ export function commentItem(c, { reply = false } = {}) {
       <div class="comment-bubble">
         ${head(c.author, c.createdAt, c.editedAt)}
         <div class="comment-text" data-text>${rich(c.content)}</div>
+        ${reactionsBar(c.reactions)}
       </div>
       <div class="comment-actions">
         <button class="act like" type="button" data-action="like-comment" aria-pressed="${c.liked}" aria-label="J'aime ce commentaire">${icon.heart}<span class="count" data-like-count>${count(c.likeCount)}</span></button>
@@ -116,12 +153,37 @@ export const typingHtml = (persona) =>
 
 export function composer() {
   const u = state.me.user;
+  const art = state.draftArticle;
   return `<form class="composer" data-composer>
     <span class="ripple-host">${avatar(u, 48, { halo: true })}</span>
     <div class="composer-main">
       <label class="sr-only" for="compose">Nouveau post</label>
-      <textarea id="compose" rows="1" maxlength="1000" placeholder="${hasProches() ? 'Qu’est-ce qui t’occupe l’esprit ? @ pour interpeller un proche' : 'Qu’est-ce qui t’occupe l’esprit ?'}"></textarea>
+      <textarea id="compose" rows="1" maxlength="1000" placeholder="${hasProches() ? 'Qu’est-ce qui t’occupe l’esprit ? @ pour interpeller un proche ou un membre IA' : 'Qu’est-ce qui t’occupe l’esprit ? @ pour interpeller un membre IA'}"></textarea>
+      ${
+        art
+          ? `<div class="composer-attach" data-draft-article="${esc(art.id)}">
+              <span>${icon.paper}<b>${esc(art.title)}</b></span>
+              <button type="button" class="icon-btn" data-clear-article aria-label="Retirer l'article" title="Retirer">${icon.close}</button>
+            </div>`
+          : ''
+      }
+      <div class="composer-poll" data-poll-box hidden>
+        <div class="composer-poll-head">
+          <span>${icon.poll}Sondage (2 à 4 choix)</span>
+          <button class="link-btn" type="button" data-close-poll>Retirer</button>
+        </div>
+        <div class="composer-poll-opts" data-poll-opts>
+          <input class="input" type="text" maxlength="80" placeholder="Option 1" data-poll-opt>
+          <input class="input" type="text" maxlength="80" placeholder="Option 2" data-poll-opt>
+        </div>
+        <button class="btn btn-quiet btn-small" type="button" data-add-poll-opt>${icon.plus}Ajouter une option</button>
+      </div>
       <div class="composer-bar">
+        <button class="btn btn-quiet btn-small" type="button" data-toggle-poll aria-pressed="false" title="Ajouter un sondage">${icon.poll}Sondage</button>
+        <label class="composer-noai" title="Ne déclenche aucune réaction IA (0 jeton)">
+          <input type="checkbox" name="noAi"><span>Sans les membres IA</span>
+        </label>
+        <span class="spacer"></span>
         <span class="composer-count" data-count hidden></span>
         <button class="btn btn-primary" type="submit" disabled>Publier</button>
       </div>

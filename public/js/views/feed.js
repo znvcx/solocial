@@ -178,8 +178,49 @@ export async function render(view, query = '', topicParam = null) {
   const ta = form.querySelector('textarea');
   const submit = form.querySelector('[type=submit]');
   const counter = $('[data-count]', form);
+  const pollBtn = $('[data-toggle-poll]', form);
+  const pollBox = $('[data-poll-box]', form);
+  const pollOpts = $('[data-poll-opts]', form);
+  const addPollOpt = $('[data-add-poll-opt]', form);
+  const noAiCheck = form.querySelector('[name="noAi"]');
   mentionAssist(ta);
   autosize(ta);
+  function resetPoll() {
+    if (!pollBox) return;
+    pollOpts.innerHTML = `
+      <input class="input" type="text" maxlength="80" placeholder="Option 1" data-poll-opt>
+      <input class="input" type="text" maxlength="80" placeholder="Option 2" data-poll-opt>`;
+    if (addPollOpt) addPollOpt.hidden = false;
+    pollBox.hidden = true;
+    pollBtn?.setAttribute('aria-pressed', 'false');
+  }
+  pollBtn?.addEventListener('click', () => {
+    const open = pollBox.hidden;
+    pollBox.hidden = !open;
+    pollBtn.setAttribute('aria-pressed', String(open));
+    if (open) pollBox.querySelector('[data-poll-opt]')?.focus();
+  });
+  $('[data-close-poll]', form)?.addEventListener('click', resetPoll);
+  addPollOpt?.addEventListener('click', () => {
+    const count = pollOpts.querySelectorAll('[data-poll-opt]').length;
+    if (count >= 4) return;
+    const inp = document.createElement('input');
+    inp.className = 'input';
+    inp.type = 'text';
+    inp.maxLength = 80;
+    inp.placeholder = `Option ${count + 1}`;
+    inp.dataset.pollOpt = '';
+    pollOpts.append(inp);
+    inp.focus();
+    if (count + 1 >= 4) addPollOpt.hidden = true;
+  });
+  $('[data-clear-article]', form)?.addEventListener('click', (e) => {
+    state.draftArticle = null;
+    e.currentTarget.closest('[data-draft-article]')?.remove();
+  });
+  if (state.draftArticle) {
+    queueMicrotask(() => ta.focus());
+  }
   // Venu du profil d'un proche (« L'interpeller dans un post ») : la mention est déjà prête.
   if (/^[a-z0-9_]{2,30}$/i.test(params.get('a') || '')) {
     ta.value = `@${params.get('a')} `;
@@ -203,9 +244,20 @@ export async function render(view, query = '', topicParam = null) {
     e.preventDefault();
     submit.disabled = true;
     try {
-      const { post } = await api.post('/posts', { content: ta.value });
+      const payload = { content: ta.value, noAi: !!noAiCheck?.checked };
+      const artEl = $('[data-draft-article]', form);
+      if (artEl) payload.articleId = artEl.dataset.draftArticle;
+      if (pollBox && !pollBox.hidden) {
+        const options = [...pollBox.querySelectorAll('[data-poll-opt]')].map((i) => i.value.trim()).filter(Boolean);
+        if (options.length) payload.poll = { options };
+      }
+      const { post } = await api.post('/posts', payload);
       ta.value = '';
       ta.dispatchEvent(new Event('input'));
+      state.draftArticle = null;
+      $('[data-draft-article]', form)?.remove();
+      resetPoll();
+      if (noAiCheck) noAiCheck.checked = false;
       // L'onde irisée part de ton avatar : ta bulle a entendu.
       const host = $('.ripple-host', form);
       for (let i = 0; i < 3; i++) host.insertAdjacentHTML('beforeend', '<span class="ripple"></span>');

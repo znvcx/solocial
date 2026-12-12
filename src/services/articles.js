@@ -17,7 +17,7 @@ export const READ_AT = '(CASE WHEN m.read_set = 1 THEN m.read_at ELSE a.read_at 
 export const MARKS_JOIN = 'LEFT JOIN article_marks m ON m.article_id = a.id AND m.user_id = ?';
 
 export const ARTICLE_SELECT = `
-  SELECT a.id, a.uuid, a.title, a.link, a.summary, a.image_url, a.published_at, a.sort_at, a.filtered, a.feed_id,
+  SELECT a.id, a.uuid, a.title, a.link, a.summary, a.image_url, a.media_url, a.media_type, a.ai_summary, a.published_at, a.sort_at, a.filtered, a.feed_id,
     ${READ_AT} AS read_at, m.starred_at AS starred_at,
     a.full_text IS NOT NULL AS has_full,
     f.uuid AS f_uuid, f.title AS f_title, f.site_url AS f_site, f.url AS f_url, f.category AS f_category,
@@ -32,6 +32,8 @@ export function toArticle(row) {
     link: row.link,
     summary: row.summary,
     image: row.image_url,
+    media: row.media_url ? { url: row.media_url, type: row.media_type || 'audio/mpeg' } : null,
+    aiSummary: row.ai_summary || null,
     publishedAt: row.published_at,
     sortAt: row.sort_at,
     read: !!row.read_at,

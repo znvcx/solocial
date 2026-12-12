@@ -3,7 +3,7 @@ import { q, tx, now } from '../db/index.js';
 import { HttpError, jsonParse } from '../lib/util.js';
 import { enqueue } from '../engine/jobs.js';
 import { onUserLike } from '../engine/mirror.js';
-import { getPost, listPosts, listComments, getComment } from '../services/posts.js';
+import { getPost, listPosts, listComments, getComment, REACTION_EMOJIS } from '../services/posts.js';
 import { rankedFil } from '../services/ranking.js';
 import { hasAI, bumpInterests } from '../services/settings.js';
 import { notify, notifyMentions } from '../services/notifications.js';
@@ -38,12 +38,13 @@ router.get('/', (req, res) => {
   }
   const category = req.query.category ? String(req.query.category).slice(0, 30) : null;
   const topic = req.query.topic ? String(req.query.topic).trim().slice(0, 40) : null;
-  if (req.query.mode === 'pourtoi' && !before && !feedId && !category && !topic) {
+  const saved = req.query.saved === '1' || req.query.saved === 'true';
+  if (req.query.mode === 'pourtoi' && !before && !feedId && !category && !topic && !saved) {
     const at = TIME_RE.test(String(req.query.at || '')) ? String(req.query.at) : now();
     const offset = Math.max(0, Math.min(2000, Number.parseInt(req.query.offset, 10) || 0));
     return res.json(rankedFil(viewer, { at, offset, username: req.user.username }));
   }
-  res.json({ posts: listPosts(viewer, { before, limit: 20, fil: true, feedId, category, topic }) });
+  res.json({ posts: listPosts(viewer, { before, limit: 20, fil: true, feedId, category, topic, saved }) });
 });
 
 router.get('/:id', (req, res) => {
@@ -59,14 +60,62 @@ const readContent = (body, max, what) => {
   return content;
 };
 
+/** Votes locaux (0 jeton) des personas actifs sur un sondage, selon leur propension à être d'accord. */
+function castPersonaPollVotes(bubbleId, postId, options) {
+  const personas = q.all('SELECT id, agreeableness, avatar_seed FROM personas WHERE user_id = ? AND muted = 0 LIMIT 12', bubbleId);
+  for (const p of personas) {
+    // Choix déterministe mais varié selon le persona et la taille du sondage (0 jeton).
+    const hash = [...String(p.avatar_seed || p.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, postId);
+    const idx = p.agreeableness >= 70 && hash % 3 === 0 ? 0 : hash % options.length;
+    q.run('INSERT OR IGNORE INTO poll_votes (post_id, persona_id, option_index) VALUES (?, ?, ?)', postId, p.id, idx);
+  }
+}
+
 router.post('/', (req, res) => {
   const content = readContent(req.body, 1000, 'post');
-  if (!hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA pour que ta bulle puisse te répondre.');
+  const noAi = !!req.body.noAi;
+  if (!noAi && !hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA pour que ta bulle puisse te répondre.');
+  let articleId = null;
+  if (req.body.articleId) {
+    const art = q.one('SELECT id FROM articles WHERE id = ? AND user_id = ?', idOf('articles', String(req.body.articleId)), req.bubbleId);
+    if (!art) throw new HttpError(404, 'Article introuvable.');
+    articleId = art.id;
+  }
+  let pollJson = null;
+  let pollOptions = null;
+  if (req.body.poll) {
+    const raw = Array.isArray(req.body.poll.options) ? req.body.poll.options : [];
+    const seen = new Set();
+    pollOptions = [];
+    for (const item of raw) {
+      const opt = String(item || '').trim().slice(0, 80);
+      const key = opt.toLowerCase();
+      if (opt && !seen.has(key)) {
+        seen.add(key);
+        pollOptions.push(opt);
+      }
+    }
+    if (pollOptions.length < 2 || pollOptions.length > 4) {
+      throw new HttpError(400, 'Un sondage doit contenir entre 2 et 4 options distinctes.');
+    }
+    pollJson = JSON.stringify({ options: pollOptions });
+  }
   // Chaque post déclenche une vague de réactions sur les moteurs de l'hôte : un plafond raisonnable par personne.
   rateLimit(`post:${req.user.id}`, 40, 3600_000);
-  const r = q.run('INSERT INTO posts (user_id, author_id, content) VALUES (?, ?, ?)', req.bubbleId, req.user.id, content);
-  const postId = r.lastInsertRowid;
-  enqueue(req.bubbleId, 'analyze_user_post', { postId });
+  const postId = tx(() => {
+    const r = q.run(
+      'INSERT INTO posts (user_id, author_id, article_id, content, no_ai, poll_json) VALUES (?, ?, ?, ?, ?, ?)',
+      req.bubbleId,
+      req.user.id,
+      articleId,
+      content,
+      noAi ? 1 : 0,
+      pollJson
+    );
+    if (pollOptions && !noAi) castPersonaPollVotes(req.bubbleId, r.lastInsertRowid, pollOptions);
+    return r.lastInsertRowid;
+  });
+  if (!noAi) enqueue(req.bubbleId, 'analyze_user_post', { postId });
   notifyMentions(req.bubbleId, content, { actorId: req.user.id, postId });
   emitBubble(req.bubbleId, 'post:new', { post: getPost(req.bubbleId, postId) }, { except: req.user.id });
   res.status(201).json({ post: getPost(req.bubbleId, postId, viewerOf(req)) });
@@ -115,6 +164,59 @@ router.post('/:id/like', (req, res) => {
   }
   emitBubble(req.bubbleId, 'like', { postId: post.uuid, likeCount }, { except: me });
   res.json({ liked, likeCount });
+});
+
+/** Enregistrer / retirer un post de ses favoris (par personne, 0 jeton). */
+router.post('/:id/bookmark', (req, res) => {
+  const post = bubblePost(req, req.params.id);
+  const del = q.run('DELETE FROM post_bookmarks WHERE user_id = ? AND post_id = ?', req.user.id, post.id);
+  if (del.changes) return res.json({ bookmarked: false });
+  q.run('INSERT OR IGNORE INTO post_bookmarks (user_id, post_id) VALUES (?, ?)', req.user.id, post.id);
+  res.json({ bookmarked: true });
+});
+
+/** Voter sur un sondage (0 jeton). */
+router.post('/:id/vote', (req, res) => {
+  rateLimit(`vote:${req.user.id}`, 120, 3600_000);
+  const post = bubblePost(req, req.params.id);
+  const poll = jsonParse(post.poll_json, null);
+  if (!poll?.options?.length) throw new HttpError(400, 'Ce post ne contient pas de sondage.');
+  const idx = Number.parseInt(req.body.optionIndex, 10);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= poll.options.length) throw new HttpError(400, 'Option de sondage invalide.');
+  q.run(
+    `INSERT INTO poll_votes (post_id, user_id, option_index) VALUES (?, ?, ?)
+     ON CONFLICT (post_id, IFNULL(user_id, 0), IFNULL(persona_id, 0)) DO UPDATE SET option_index = excluded.option_index`,
+    post.id,
+    req.user.id,
+    idx
+  );
+  const updated = getPost(req.bubbleId, post.id, viewerOf(req));
+  emitBubble(req.bubbleId, 'post:poll', { postId: post.uuid, poll: updated.poll }, { except: req.user.id });
+  res.json({ poll: updated.poll });
+});
+
+function toggleReaction(req, targetCol, targetId, postUuid, commentUuid = null) {
+  rateLimit(`react:${req.user.id}`, 180, 3600_000);
+  const emoji = String(req.body.emoji || '').trim();
+  if (!REACTION_EMOJIS.includes(emoji)) throw new HttpError(400, 'Réaction non prise en charge.');
+  const del = q.run(`DELETE FROM reactions WHERE ${targetCol} = ? AND user_id = ? AND emoji = ?`, targetId, req.user.id, emoji);
+  if (!del.changes) {
+    q.run(`INSERT OR IGNORE INTO reactions (bubble_id, ${targetCol}, user_id, emoji) VALUES (?, ?, ?, ?)`, req.bubbleId, targetId, req.user.id, emoji);
+  }
+  const rows = q.all(
+    `SELECT emoji, COUNT(*) AS n, MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS mine
+     FROM reactions WHERE ${targetCol} = ? GROUP BY emoji ORDER BY MIN(id)`,
+    req.user.id,
+    targetId
+  );
+  const reactions = rows.map((r) => ({ emoji: r.emoji, count: r.n, mine: !!r.mine }));
+  emitBubble(req.bubbleId, 'reaction', { postId: postUuid, commentId: commentUuid, reactions: rows.map((r) => ({ emoji: r.emoji, count: r.n })) }, { except: req.user.id });
+  return reactions;
+}
+
+router.post('/:id/react', (req, res) => {
+  const post = bubblePost(req, req.params.id);
+  res.json({ reactions: toggleReaction(req, 'post_id', post.id, post.uuid) });
 });
 
 /**
@@ -242,4 +344,9 @@ router.post('/comments/:id/like', (req, res) => {
   if (liked && !c.persona_id) notify(c.author_id, 'comment_like', { actorId: me, postId: c.post_id, commentId: c.id });
   emitBubble(req.bubbleId, 'like', { commentId: c.uuid, postId: uuidOf('posts', c.post_id), likeCount }, { except: me });
   res.json({ liked, likeCount });
+});
+
+router.post('/comments/:id/react', (req, res) => {
+  const c = bubbleComment(req, req.params.id);
+  res.json({ reactions: toggleReaction(req, 'comment_id', c.id, uuidOf('posts', c.post_id), c.uuid) });
 });

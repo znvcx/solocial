@@ -50,6 +50,7 @@ export async function render(view, query = '') {
       back: !!(feed || scope.category),
       sub: '<span data-unread-sub></span>',
       right: `<a class="icon-btn" href="#/recherche" aria-label="Rechercher" title="Rechercher (/)">${icon.search}</a>
+        <button class="btn btn-quiet btn-small" type="button" data-action="digest" title="Synthèse IA des titres non lus (très économe)">${icon.spark}<span class="hide-s">Synthèse</span></button>
         <button class="btn btn-quiet btn-small" type="button" data-action="read-all" title="Tout marquer comme lu (Maj+A)">${icon.checks}<span class="hide-s">Tout lu</span></button>`,
     })}
     <div class="art-bar">
@@ -68,6 +69,10 @@ export async function render(view, query = '') {
           )
           .join('')}
       </select>
+    </div>
+    <div class="ai-summary" data-digest-box hidden>
+      <div class="ai-summary-head">${icon.spark}<strong>Synthèse des non lus</strong><span class="spacer"></span><button class="icon-btn" type="button" data-digest-close aria-label="Fermer">${icon.close}</button></div>
+      <div class="ai-summary-text" data-digest-text></div>
     </div>
     <div data-list></div>
     <div data-sentinel class="loader" hidden>Chargement…</div>
@@ -156,6 +161,32 @@ export async function render(view, query = '') {
     const viewBtn = e.target.closest('[data-view]');
     if (viewBtn) return go(scopeHref({ ...scope, view: viewBtn.dataset.view }));
     if (e.target.closest('[data-action="read-all"]')) return readAll();
+    if (e.target.closest('[data-digest-close]')) {
+      $('[data-digest-box]', root).hidden = true;
+      return;
+    }
+    const digestBtn = e.target.closest('[data-action="digest"]');
+    if (digestBtn) {
+      const box = $('[data-digest-box]', root);
+      const txt = $('[data-digest-text]', root);
+      digestBtn.disabled = true;
+      box.hidden = false;
+      txt.innerHTML = '<p class="note">Synthèse des titres en cours…</p>';
+      try {
+        const { digest } = await api.post('/articles/digest', { feed: scope.feed, category: scope.feed ? null : scope.category });
+        const lines = String(digest || '')
+          .split('\n')
+          .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
+          .filter(Boolean);
+        txt.innerHTML = lines.length > 1 ? `<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : `<p>${esc(lines[0] || digest)}</p>`;
+      } catch (err) {
+        box.hidden = true;
+        toastError(err);
+      } finally {
+        digestBtn.disabled = false;
+      }
+      return;
+    }
     const act = e.target.closest('[data-act]');
     const row = e.target.closest('[data-article-id]');
     if (act && row) {

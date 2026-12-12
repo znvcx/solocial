@@ -109,6 +109,16 @@ function feedFullText(it, link) {
 
 const OLD_ON_FIRST_READ = 7 * 24 * 3600_000;
 
+function mediaOf(it) {
+  const enc = it.enclosure;
+  if (!enc?.url || !/^https?:\/\//i.test(enc.url)) return { url: null, type: null };
+  const type = String(enc.type || '').toLowerCase();
+  if (type.startsWith('audio/') || type.startsWith('video/') || /\.(mp3|m4a|ogg|opus|wav|mp4|webm)(\?|$)/i.test(enc.url)) {
+    return { url: enc.url.slice(0, 1000), type: type.slice(0, 80) || (/\.(mp4|webm)/i.test(enc.url) ? 'video/mp4' : 'audio/mpeg') };
+  }
+  return { url: null, type: null };
+}
+
 export async function fetchFeed(feed, { initial = false } = {}) {
   try {
     // Lecture conditionnelle : si le serveur répond 304, rien n'a changé et rien n'est téléchargé.
@@ -124,16 +134,21 @@ export async function fetchFeed(feed, { initial = false } = {}) {
     const firstRead = !feed.last_fetched_at;
     const rules = loadRules(feed.user_id);
     const items = (parsed.items || [])
-      .map((it) => ({
-        guid: String(it.guid || it.id || it.link || textOf(it.title) || '').slice(0, 500),
-        title: stripHtml(textOf(it.title)).slice(0, 300),
-        link: it.link || null,
-        summary: truncate(stripHtml(it.contentSnippet || it.summary || it.content || it.contentEncoded || ''), 900),
-        image: imageOf(it),
-        raw: it,
-        // Une date illisible ferait planter toute la lecture du flux (toISOString sur NaN).
-        published: Number.isFinite(Date.parse(it.isoDate)) ? new Date(it.isoDate) : null,
-      }))
+      .map((it) => {
+        const media = mediaOf(it);
+        return {
+          guid: String(it.guid || it.id || it.link || textOf(it.title) || '').slice(0, 500),
+          title: stripHtml(textOf(it.title)).slice(0, 300),
+          link: it.link || null,
+          summary: truncate(stripHtml(it.contentSnippet || it.summary || it.content || it.contentEncoded || ''), 900),
+          image: imageOf(it),
+          mediaUrl: media.url,
+          mediaType: media.type,
+          raw: it,
+          // Une date illisible ferait planter toute la lecture du flux (toISOString sur NaN).
+          published: Number.isFinite(Date.parse(it.isoDate)) ? new Date(it.isoDate) : null,
+        };
+      })
       .filter((it) => it.guid && it.title)
       .sort((a, b) => (b.published?.getTime() || 0) - (a.published?.getTime() || 0));
 
@@ -149,8 +164,8 @@ export async function fetchFeed(feed, { initial = false } = {}) {
         // Première lecture d'une source : ses vieux articles arrivent déjà lus, pour ne pas noyer les non lus.
         const old = firstRead && it.published && Date.now() - it.published.getTime() > OLD_ON_FIRST_READ;
         const r = q.run(
-          `INSERT OR IGNORE INTO articles (user_id, feed_id, guid, title, link, summary, image_url, published_at, sort_at, read_at, filtered, full_text, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'skipped')`,
+          `INSERT OR IGNORE INTO articles (user_id, feed_id, guid, title, link, summary, image_url, media_url, media_type, published_at, sort_at, read_at, filtered, full_text, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'skipped')`,
           feed.user_id,
           feed.id,
           it.guid,
@@ -158,6 +173,8 @@ export async function fetchFeed(feed, { initial = false } = {}) {
           it.link,
           it.summary,
           it.image,
+          it.mediaUrl,
+          it.mediaType,
           it.published ? now(it.published.getTime() - Date.now()) : null,
           published || now(),
           old ? now() : null,

@@ -97,6 +97,9 @@ CREATE TABLE IF NOT EXISTS articles (
   starred_at    TEXT,                 -- ancien état d'enregistrement, repris dans article_marks
   filtered      INTEGER NOT NULL DEFAULT 0, -- écarté par un filtre de mots-clés : ni partagé ni listé
   full_text     TEXT,                 -- JSON : texte intégral extrait (blocs), en cache
+  ai_summary    TEXT,                 -- résumé IA en cache pour la bulle (économie de jetons)
+  media_url     TEXT,                 -- URL audio/vidéo (enclosure RSS)
+  media_type    TEXT,                 -- type MIME du média
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (feed_id, guid)
 );
@@ -140,6 +143,8 @@ CREATE TABLE IF NOT EXISTS posts (
   topics         TEXT NOT NULL DEFAULT '[]',
   like_count     INTEGER NOT NULL DEFAULT 0,
   comment_count  INTEGER NOT NULL DEFAULT 0,
+  no_ai          INTEGER NOT NULL DEFAULT 0, -- 1 = entre humains uniquement (aucune réaction IA)
+  poll_json      TEXT,              -- JSON { options: [...] } si sondage attaché
   edited_at      TEXT,
   created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -310,4 +315,50 @@ CREATE TABLE IF NOT EXISTS post_hides (
   post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (user_id, post_id)
+);
+
+-- Posts enregistrés pour plus tard (par personne, 0 jeton).
+CREATE TABLE IF NOT EXISTS post_bookmarks (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, post_id)
+);
+CREATE INDEX IF NOT EXISTS post_bookmarks_post ON post_bookmarks (post_id);
+
+-- Votes de sondages (humains et personas).
+CREATE TABLE IF NOT EXISTS poll_votes (
+  id            INTEGER PRIMARY KEY,
+  post_id       INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id       INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  persona_id    INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  option_index  INTEGER NOT NULL,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS poll_votes_once ON poll_votes (post_id, IFNULL(user_id, 0), IFNULL(persona_id, 0));
+
+-- Réactions émojis rapides sur les posts et commentaires.
+CREATE TABLE IF NOT EXISTS reactions (
+  id          INTEGER PRIMARY KEY,
+  bubble_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id     INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  comment_id  INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  persona_id  INTEGER REFERENCES personas(id) ON DELETE CASCADE,
+  emoji       TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((post_id IS NULL) <> (comment_id IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS reactions_once ON reactions (IFNULL(post_id, 0), IFNULL(comment_id, 0), IFNULL(user_id, 0), IFNULL(persona_id, 0), emoji);
+CREATE INDEX IF NOT EXISTS reactions_post ON reactions (post_id) WHERE post_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS reactions_comment ON reactions (comment_id) WHERE comment_id IS NOT NULL;
+
+-- Liens de réinitialisation de mot de passe générés par l'hôte pour ses proches.
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  expires_at  TEXT NOT NULL,
+  used_at     TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );

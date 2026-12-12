@@ -25,6 +25,7 @@ function humanRow(h, b) {
     </div>
     <div class="member-acts">
       ${canRole ? `<button class="btn btn-small btn-quiet" type="button" data-act="role" title="Un co-hôte gère les sources, les filtres, les membres IA et invite à son tour. Les clés API restent à toi.">${h.role === 'admin' ? 'Retirer co-hôte' : 'Faire co-hôte'}</button>` : ''}
+      ${canRole ? `<button class="btn btn-small btn-quiet" type="button" data-act="reset-link" title="Générer un lien de réinitialisation de mot de passe (valable 24 h)">Mot de passe</button>` : ''}
       ${canRemove ? `<button class="icon-btn" type="button" data-act="remove" aria-label="Retirer ${esc(h.name)} de la bulle" title="Retirer de la bulle">${icon.close}</button>` : ''}
     </div>
   </div>`;
@@ -185,6 +186,27 @@ export async function render(view) {
     if (!act) return;
     const h = b.humans.find((x) => x.id === act.closest('[data-human-id]').dataset.humanId);
     try {
+      if (act.dataset.act === 'reset-link') {
+        const { token } = await api.post(`/bubble/members/${h.id}/reset-link`);
+        const url = `${location.origin}${location.pathname}#/reinitialiser/${token}`;
+        const host = $('[data-new-link]', root) || $('[data-humans-list]', root);
+        $('[data-reset-box]', root)?.remove();
+        host.insertAdjacentHTML(
+          'afterend',
+          `<div class="invite-created" data-reset-box><p>Lien de réinitialisation pour <b>${esc(h.name)}</b> (valable 24 h, usage unique) :</p><div class="invite-copy"><input class="input" readonly value="${esc(url)}" data-reset-url><button class="btn btn-primary btn-small" type="button" data-copy-reset>${icon.copy}Copier</button></div></div>`
+        );
+        $('[data-copy-reset]', root)?.addEventListener('click', async () => {
+          const inp = $('[data-reset-url]', root);
+          try {
+            await navigator.clipboard.writeText(inp.value);
+          } catch {
+            inp.select();
+            document.execCommand('copy');
+          }
+          toast('Lien copié.');
+        });
+        return;
+      }
       if (act.dataset.act === 'role') {
         b = await api.patch(`/bubble/members/${h.id}`, { role: h.role === 'admin' ? 'member' : 'admin' });
         toast(h.role === 'admin' ? `${esc(h.name)} redevient membre.` : `${esc(h.name)} est co-hôte : sources, filtres, membres IA et invitations.`);

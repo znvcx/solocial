@@ -25,7 +25,7 @@ const REACTIONS = [
 export async function onUserPost(userId, postId) {
   const ctx = getContext(userId);
   const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ? AND persona_id IS NULL', postId, userId);
-  if (!ctx || !post) return false;
+  if (!ctx || !post || post.no_ai) return false;
   await ensureCast(ctx);
   const authorId = post.author_id || userId;
 
@@ -34,7 +34,8 @@ export async function onUserPost(userId, postId) {
   q.run('UPDATE posts SET topics = ? WHERE id = ?', JSON.stringify(names), postId);
   bumpInterests(authorId, topics, 1);
   // Interpeller un membre dans un post, c'est lui parler : il retient le ton.
-  for (const id of mentionedPersonas(userId, post.content)) heard(authorId, id, toneScore(post.content));
+  const mentionedIds = mentionedPersonas(userId, post.content);
+  for (const id of mentionedIds) heard(authorId, id, toneScore(post.content));
 
   const echo = Math.max(0, ctx.user.echo_level); // le mode hostile (négatif) ne change pas le nombre de likes
   // Budget atteint : les likes ne coûtent rien et restent, les textes attendront.
@@ -49,10 +50,14 @@ export async function onUserPost(userId, postId) {
     t += rand(3_000, 40_000);
   }
 
-  // Commentaires : le plus concerné par le sujet, puis des tempéraments aussi éloignés que possible.
+  // Commentaires : les @mentions en priorité (sans appel supplémentaire), puis le plus concerné et des tempéraments éloignés.
   // Au réglage normal : 2 à 4 commentaires, un de plus quand l'écho est haut.
   const nComments = r.comments + (r.extra ? (echo >= 50) + (chance(0.5) ? 1 : 0) : 0);
-  const commenters = nComments ? pickDiverse(userId, { topics: names, n: nComments }) : [];
+  const mentioned = mentionedIds.length && nComments
+    ? q.all(`SELECT * FROM personas WHERE user_id = ? AND muted = 0 AND id IN (${mentionedIds.map(() => '?').join(',')})`, userId, ...mentionedIds).slice(0, nComments)
+    : [];
+  const rest = nComments > mentioned.length ? pickDiverse(userId, { topics: names, n: nComments - mentioned.length, exclude: mentioned.map((p) => p.id) }) : [];
+  const commenters = [...mentioned, ...rest];
   let c = rand(7_000, 16_000);
   for (const p of commenters) {
     enqueue(userId, 'persona_comment', { postId, personaId: p.id }, c);
@@ -87,12 +92,13 @@ export async function onUserComment(userId, commentId) {
   const comment = q.one('SELECT * FROM comments WHERE id = ? AND user_id = ? AND persona_id IS NULL', commentId, userId);
   if (!ctx || !comment) return false;
   const post = q.one('SELECT * FROM posts WHERE id = ?', comment.post_id);
-  if (!post) return false;
+  if (!post || post.no_ai) return false;
   const r = isBlocked(userId) ? REACTIONS[0] : REACTIONS[verbosityOf(ctx.user).reactions];
 
-  // Qui répond ? L'auteur du commentaire visé, sinon l'auteur du post, sinon le dernier persona du fil.
-  let responder = null;
-  if (comment.parent_id) {
+  // Qui répond ? Un persona @mentionné en priorité, sinon l'auteur du commentaire visé, sinon l'auteur du post, sinon le dernier persona du fil.
+  const mentionedIds = mentionedPersonas(userId, comment.content);
+  let responder = mentionedIds[0] || null;
+  if (!responder && comment.parent_id) {
     const parent = q.one('SELECT persona_id FROM comments WHERE id = ?', comment.parent_id);
     responder = parent?.persona_id || null;
   }
@@ -104,7 +110,7 @@ export async function onUserComment(userId, commentId) {
   // Chacun retient le ton (lecture rapide, gratuite) ; celui qui répond le relit avec le modèle et corrige l'écart.
   const humanId = comment.author_id || userId;
   const parentPersona = comment.parent_id ? q.one('SELECT persona_id FROM comments WHERE id = ?', comment.parent_id)?.persona_id : null;
-  const addressed = new Set([comment.parent_id ? parentPersona : post.persona_id, ...mentionedPersonas(userId, comment.content)].filter(Boolean));
+  const addressed = new Set([comment.parent_id ? parentPersona : post.persona_id, ...mentionedIds].filter(Boolean));
   const tone = toneScore(comment.content);
   for (const id of addressed) heard(humanId, id, tone);
   if (responder && r.comments) {

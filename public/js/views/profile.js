@@ -181,7 +181,7 @@ export async function render(view, handle) {
         act.disabled = true;
         await togglePersona(p, act.dataset.act);
         refreshPersonas();
-        return render(view, handle);
+        return await render(view, handle);
       }
       if (act.dataset.act === 'edit') {
         edit.innerHTML = `<h2 class="edit-title">Retoucher le portrait</h2>${personaForm(p, await loadTraits())}`;
@@ -210,7 +210,7 @@ export async function render(view, handle) {
       await api.patch(`/personas/${p.id}`, formValues(form));
       toast('Portrait mis à jour. Ses prochains messages en tiendront compte.');
       refreshPersonas();
-      render(view, handle);
+      await render(view, handle);
     } catch (err) {
       $('[data-form-error]', form).textContent = err.message;
     }

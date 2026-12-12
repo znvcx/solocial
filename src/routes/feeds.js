@@ -61,7 +61,7 @@ async function addFeed(userId, { url, category, title }, { validate = true, adde
   );
   const feed = q.one('SELECT * FROM feeds WHERE id = ?', r.lastInsertRowid);
   // Première lecture tout de suite (sans bloquer la réponse) si un moteur IA est configuré.
-  if (validate && hasAI(userId)) fetchFeed(feed, { initial: true });
+  if (validate && hasAI(userId)) fetchFeed(feed, { initial: true }).catch((err) => console.error('[feeds] première lecture', err));
   return feed;
 }
 

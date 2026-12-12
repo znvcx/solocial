@@ -34,20 +34,64 @@ export async function completeJSON(ai, { system, prompt, maxTokens = 900, onUsag
   return parseJSON(text);
 }
 
+function tryParseObject(raw) {
+  try {
+    const val = JSON.parse(raw);
+    return val && typeof val === 'object' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractBalancedJSON(text) {
+  for (let i = 0; i < text.length; i++) {
+    const open = text[i];
+    if (open !== '{' && open !== '[') continue;
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    for (let j = i; j < text.length; j++) {
+      const ch = text[j];
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (inString) {
+        if (ch === '\\') escape = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '{' || ch === '[') depth++;
+      else if (ch === '}' || ch === ']') {
+        depth--;
+        if (depth === 0) {
+          const parsed = tryParseObject(text.slice(i, j + 1));
+          if (parsed) return parsed;
+          break;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function parseJSON(text) {
   const t = String(text || '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/```\s*$/, '');
-  try {
-    return JSON.parse(t);
-  } catch {
-    const m = t.match(/[[{][\s\S]*[\]}]/);
-    if (m) {
-      try {
-        return JSON.parse(m[0]);
-      } catch {}
-    }
+  const direct = tryParseObject(t);
+  if (direct) return direct;
+
+  // Bloc Markdown entouré de texte : on extrait son contenu avant de balayer le reste.
+  for (const m of t.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+    const fenced = tryParseObject(m[1].trim());
+    if (fenced) return fenced;
   }
+
+  const balanced = extractBalancedJSON(t);
+  if (balanced) return balanced;
+
   throw new LLMError("Le modèle a renvoyé une réponse illisible (JSON attendu).", { badOutput: true });
 }

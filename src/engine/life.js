@@ -25,10 +25,10 @@ export function sweep() {
 }
 
 const otherPersona = (userId, excludeId) =>
-  q.one('SELECT id FROM personas WHERE user_id = ? AND id <> ? AND muted = 0 ORDER BY RANDOM() LIMIT 1', userId, excludeId ?? 0);
+  q.one('SELECT id FROM personas WHERE user_id = ? AND id <> ? AND muted = 0 AND official = 0 ORDER BY RANDOM() LIMIT 1', userId, excludeId ?? 0);
 
 export function plan(userId, prefs = verbosityOf(q.one('SELECT verbosity FROM users WHERE id = ?', userId))) {
-  if (activeCount(userId) < MIN_CAST && q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n < MAX_CAST) {
+  if (activeCount(userId) < MIN_CAST && q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND official = 0', userId).n < MAX_CAST) {
     if (!pendingCount(userId, 'bootstrap_cast')) enqueue(userId, 'bootstrap_cast');
     return;
   }

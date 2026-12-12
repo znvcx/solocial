@@ -1217,6 +1217,12 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 
 .post.is-proche { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--menthe) 70%, transparent); }
 .comment.is-proche .comment-bubble { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--menthe) 30%, transparent); }
 
+/* Compte officiel de l'application (@solocial). */
+.tag-official { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; margin-left: 4px; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--lien); background: color-mix(in srgb, var(--lien) 13%, transparent); vertical-align: 2px; }
+.profile h2 .tag-official { vertical-align: 5px; margin-left: 6px; }
+.post.is-official { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--lien) 65%, transparent); }
+.member.is-official { border-color: color-mix(in srgb, var(--lien) 28%, var(--ligne)); background: color-mix(in srgb, var(--lien) 4%, var(--papier)); margin-bottom: 10px; }
+
 /* Pourquoi ce post est là. */
 .why { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; color: var(--ardoise); font-size: var(--t-xs); font-weight: 550; }
 .why svg { width: 14px; height: 14px; flex: none; color: var(--lien); }

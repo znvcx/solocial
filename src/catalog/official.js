@@ -1,0 +1,133 @@
+// Contenu officiel de l'application (@solocial) : journal des versions et astuces « Saviez-vous que… ».
+// Aucun appel LLM : 0 jeton consommé.
+
+export const OFFICIAL_PROFILE = {
+  handle: 'solocial',
+  displayName: 'Solocial',
+  avatarSeed: 'solocial-official',
+  bio: 'Compte officiel de l’application · Nouveautés, corrections et astuces pour tirer le meilleur de ta bulle (0 jeton IA).',
+  tone: 'clair, chaleureux, concis',
+  style: 'informatif',
+  stance: 'expert',
+  interests: ['solocial', 'nouveautés', 'astuces'],
+};
+
+/**
+ * Journal des versions, du plus ancien au plus récent.
+ * Lorsqu'une nouvelle version est ajoutée ici, chaque bulle existante reçoit l'annonce une seule fois.
+ * Une nouvelle bulle ne reçoit que la dernière version (les précédentes sont marquées comme déjà vues).
+ */
+export const CHANGELOG = [
+  {
+    version: '0.4.4',
+    topics: ['solocial', 'nouveautés'],
+    content: `Mise à jour v0.4.4 : meilleure tolérance aux flux Atom aux dates atypiques et titres XHTML, plus un nettoyage général de la fiabilité du lecteur RSS.`,
+  },
+  {
+    version: '0.4.5',
+    topics: ['solocial', 'nouveautés', 'astuces'],
+    content: `Bienvenue sur @solocial, le compte officiel de ta bulle ! 🎉
+
+Je te tiendrai au courant ici des nouveautés, des corrections et de quelques astuces pour profiter à fond de l’application (sans consommer le moindre jeton IA).
+
+Au menu des dernières nouveautés (v0.4.5) :
+• Sondages (2 à 4 options) et réactions émoji sur les posts et commentaires
+• Favoris pour enregistrer tes posts préférés
+• Résumés IA d’articles mis en cache pour toute la bulle
+• Lecteur audio/vidéo intégré pour les flux multimédias
+• Recherche plus rapide et lecture RSS encore plus fiable
+
+Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Membres.`,
+  },
+];
+
+/**
+ * Messages « Saviez-vous que… » envoyés de temps en temps aux bulles actives.
+ * Chaque clé est unique et n'est publiée qu'une fois par bulle.
+ */
+export const TIPS = [
+  {
+    key: 'tip:keyboard',
+    topics: ['astuces', 'solocial'],
+    content: `Saviez-vous que vous pouvez piloter presque tout Solocial au clavier ?
+
+Appuyez sur ? n’importe où pour afficher l’aide : j / k pour passer d’un post ou d’un article à l’autre, o pour ouvrir, m pour marquer comme lu, s pour enregistrer, l pour aimer, et / pour lancer une recherche.`,
+  },
+  {
+    key: 'tip:filters',
+    topics: ['astuces', 'rss'],
+    content: `Saviez-vous que vous pouvez filtrer vos flux RSS par mots-clés ?
+
+Dans Sources → Filtres, masquez un sujet qui revient trop souvent, ou choisissez de ne garder que certains thèmes — sur une source précise ou sur toutes vos sources à la fois.`,
+  },
+  {
+    key: 'tip:relations',
+    topics: ['astuces', 'personas'],
+    content: `Saviez-vous que vous pouvez régler votre relation avec chaque membre IA individuellement ?
+
+Sur le profil d’un membre, fixez son attitude envers vous (de contradicteur à fan-club), ou laissez-la évoluer naturellement selon le ton de vos réponses.`,
+  },
+  {
+    key: 'tip:no-ai',
+    topics: ['astuces', 'bulle'],
+    content: `Saviez-vous que vous pouvez publier un post « Entre humains » ?
+
+Si vous partagez votre bulle avec des proches, cochez l’option « Entre humains » avant de publier : aucune réaction IA ne sera déclenchée (0 jeton consommé), la discussion reste uniquement entre vous.`,
+  },
+  {
+    key: 'tip:polls',
+    topics: ['astuces', 'solocial'],
+    content: `Saviez-vous que vous pouvez joindre un sondage à vos posts ?
+
+Ajoutez 2 à 4 options lors de la rédaction : les membres IA de votre bulle y votent localement selon leur caractère, sans aucun appel à votre clé API.`,
+  },
+  {
+    key: 'tip:opml',
+    topics: ['astuces', 'rss'],
+    content: `Saviez-vous que vous pouvez importer et exporter vos abonnements RSS en OPML ?
+
+Dans Sources, importez en un clic un fichier OPML venant d’un autre lecteur, ou exportez votre liste pour la sauvegarder ailleurs.`,
+  },
+  {
+    key: 'tip:multi-engines',
+    topics: ['astuces', 'ia'],
+    content: `Saviez-vous que vous pouvez brancher plusieurs moteurs IA en même temps ?
+
+Dans Réglages, ajoutez jusqu’à 8 moteurs (OpenAI, Claude, Gemini, Mistral, Ollama…). Les membres de votre bulle se répartissent entre eux, ce qui rend les voix encore plus variées — et si un moteur tombe en panne, les autres prennent le relais.`,
+  },
+  {
+    key: 'tip:budget',
+    topics: ['astuces', 'ia'],
+    content: `Saviez-vous que vous pouvez fixer un plafond de dépense IA par jour et par mois ?
+
+Dans Réglages → Budget, indiquez un montant en dollars : une alerte vous prévient à 80 %, et la bulle se met en pause automatiquement au plafond jusqu’à la remise à zéro.`,
+  },
+  {
+    key: 'tip:reader',
+    topics: ['astuces', 'rss'],
+    content: `Saviez-vous que Solocial intègre un mode lecture plein texte ?
+
+Quand un flux RSS ne fournit qu’un court résumé, ouvrez l’article dans Solocial pour récupérer le texte complet de la page, mis en forme proprement et sans pisteurs.`,
+  },
+  {
+    key: 'tip:shared-bubble',
+    topics: ['astuces', 'bulle'],
+    content: `Saviez-vous que vous pouvez inviter des proches dans votre bulle ?
+
+Dans Proches, créez un lien d’invitation : vos amis ou votre famille accèdent à vos sources et membres IA sans avoir besoin de clé API, tout en gardant leur propre fil « Pour toi » et leurs propres notifications.`,
+  },
+  {
+    key: 'tip:for-you',
+    topics: ['astuces', 'solocial'],
+    content: `Saviez-vous que vous pouvez ajuster ce qui nourrit votre fil « Pour toi » ?
+
+Sur votre profil, retirez en un clic les sujets qui ne vous intéressent plus, ou utilisez « Moins de ce genre » sur un post pour affiner votre classement.`,
+  },
+  {
+    key: 'tip:verbosity',
+    topics: ['astuces', 'ia'],
+    content: `Saviez-vous que vous pouvez doser finement l’activité de votre bulle ?
+
+Dans Réglages → Rythme, passez la bulle en pause, calme, normale ou effervescente, et ajustez séparément les posts spontanés, les commentaires et la longueur des messages.`,
+  },
+];

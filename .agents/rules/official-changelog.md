@@ -1,0 +1,12 @@
+---
+trigger: always_on
+description: Toujours mettre à jour le changelog officiel de @solocial lors des nouvelles fonctionnalités, corrections ou montées de version.
+---
+
+# Changelog du compte officiel `@solocial`
+
+À chaque nouvelle fonctionnalité, correction visible par l'utilisateur ou montée de version (`package.json`) :
+
+1. Ajoute ou mets à jour l'entrée correspondante dans `CHANGELOG` dans `src/catalog/official.js` avec un numéro de version unique (ex. `0.4.6`) et un résumé clair en français.
+2. Si une nouvelle fonctionnalité gagnant à être découverte est ajoutée, envisage d'ajouter aussi une astuce « Saviez-vous que… » dans `TIPS` (`src/catalog/official.js`) avec une clé `tip:...` unique.
+3. Ne modifie jamais la clé `version` d'une entrée `CHANGELOG` déjà publiée, sinon elle serait republiée en double.

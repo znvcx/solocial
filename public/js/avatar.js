@@ -54,8 +54,11 @@ const PHOTO_RE = /^uploads\/avatars\/[0-9a-f-]{36}\.webp$/;
 
 const attr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Contenu d'un avatar : la photo de profil si la personne en a mis une, sinon l'avatar génératif. */
+/** Contenu d'un avatar : compte officiel, photo de profil si la personne en a mis une, sinon l'avatar génératif. */
 export function avatarInner(author) {
+  if (author?.official) {
+    return `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" fill="#3A4FC8"/><circle cx="32" cy="32" r="21" fill="#FFFFFF" opacity=".16"/><circle cx="32" cy="32" r="13" fill="none" stroke="#FFFFFF" stroke-width="5"/></svg>`;
+  }
   const src = author?.avatar;
   if (typeof src === 'string' && PHOTO_RE.test(src)) {
     return `<img src="${src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-seed="${attr(author.avatarSeed)}" data-name="${attr(author.name)}">`;

@@ -6,7 +6,7 @@ import { truncate } from '../lib/util.js';
 import { avatarUrl } from './avatars.js';
 
 const SELECT = `
-  SELECT n.*, pe.uuid AS persona_uuid, pe.handle, pe.display_name, pe.avatar_seed,
+  SELECT n.*, pe.uuid AS persona_uuid, pe.handle, pe.display_name, pe.avatar_seed, pe.official AS pe_official,
     ac.uuid AS actor_uuid, ac.username AS actor_handle, ac.display_name AS actor_name, ac.avatar_seed AS actor_seed, ac.avatar_file AS actor_avatar,
     p.uuid AS post_uuid, p.content AS post_content, c.content AS comment_content
   FROM notifications n
@@ -16,7 +16,7 @@ const SELECT = `
   LEFT JOIN comments c ON c.id = n.comment_id`;
 
 function from(r) {
-  if (r.persona_id) return { id: r.persona_uuid, type: 'persona', handle: r.handle, name: r.display_name, avatarSeed: r.avatar_seed };
+  if (r.persona_id) return { id: r.persona_uuid, type: 'persona', handle: r.handle, name: r.display_name, avatarSeed: r.avatar_seed, official: !!r.pe_official };
   if (r.actor_id) return { id: r.actor_uuid, type: 'user', handle: r.actor_handle, name: r.actor_name, avatarSeed: r.actor_seed, avatar: avatarUrl(r.actor_avatar) };
   return null;
 }

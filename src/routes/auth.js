@@ -13,6 +13,7 @@ import { bubbleOf, isAdmin, isOwner, roleOf, publicHuman } from '../lib/bubble.j
 import { findInvite, invitePreview, joinBubble, announceArrival, bubbleName } from '../services/circle.js';
 import { enqueue } from '../engine/jobs.js';
 import { avatarUrl } from '../services/avatars.js';
+import { syncOfficialChangelog, welcomeHumanOfficial } from '../services/official.js';
 
 export const router = Router();
 
@@ -65,7 +66,7 @@ export function mePayload(userId) {
     },
     counts: {
       feeds: q.one('SELECT COUNT(*) AS n FROM feeds WHERE user_id = ?', bubbleId).n,
-      personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', bubbleId).n,
+      personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND official = 0', bubbleId).n,
       posts: q.one('SELECT COUNT(*) AS n FROM posts WHERE user_id = ? AND persona_id IS NULL AND author_id = ?', bubbleId, userId).n,
       unread: unreadCount(userId),
       unreadArticles: unreadTotal(viewer),
@@ -123,7 +124,10 @@ router.post('/register', (req, res) => {
   });
   if (invite) {
     announceArrival(invite.bubble_id, userId);
+    welcomeHumanOfficial(invite.bubble_id, userId);
     enqueue(invite.bubble_id, 'welcome_human', { humanId: userId }, 20_000);
+  } else {
+    syncOfficialChangelog(userId, { emit: false });
   }
   createSession(res, userId);
   res.status(201).json(mePayload(userId));

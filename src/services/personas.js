@@ -5,12 +5,13 @@ import { emitBubble } from '../lib/bubble.js';
 import * as brain from './brain.js';
 import { bubbleInterests, leastLoadedKey } from './settings.js';
 import { spreadEchoes, makeSlots } from './traits.js';
+import { welcomePersonaOfficial } from './official.js';
 
 export const MIN_CAST = 10;
 export const MAX_CAST = 32;
 
 /** Membres qui participent : ceux en sourdine ne comptent pas pour garder la bulle vivante. */
-export const activeCount = (userId) => q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND muted = 0', userId).n;
+export const activeCount = (userId) => q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND muted = 0 AND official = 0', userId).n;
 
 export const personaInterests = (p) => jsonParse(p.interests, []);
 
@@ -42,13 +43,14 @@ export function publicPersona(p) {
     followed: !p.v_unfollowed,
     followsYou: !!p.v_follows,
     muted: !!p.muted,
+    official: !!p.official,
   };
 }
 
 /** Redistribue les niveaux d'écho de tous les membres autour du curseur de l'utilisateur (80 % proches, 20 % étalés). */
 export function rerollEchoes(userId) {
   const cursor = q.one('SELECT echo_level FROM users WHERE id = ?', userId)?.echo_level ?? 70;
-  const ids = q.all('SELECT id FROM personas WHERE user_id = ? ORDER BY id', userId);
+  const ids = q.all('SELECT id FROM personas WHERE user_id = ? AND official = 0 ORDER BY id', userId);
   const levels = spreadEchoes(ids.length, cursor);
   tx(() => ids.forEach((p, i) => q.run('UPDATE personas SET echo_level = ? WHERE id = ?', levels[i], p.id)));
 }
@@ -106,10 +108,10 @@ async function buildCast(ctx) {
   const userId = ctx.user.id;
   const count = activeCount(userId);
   if (count >= MIN_CAST) return [];
-  if (q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ?', userId).n >= MAX_CAST) return [];
+  if (q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND official = 0', userId).n >= MAX_CAST) return [];
   const categories = q.all('SELECT DISTINCT category FROM feeds WHERE user_id = ?', userId).map((r) => r.category);
   const interests = [...bubbleInterests(userId, 6).map((i) => i.topic), ...categories];
-  const existing = q.all('SELECT handle, archetype FROM personas WHERE user_id = ?', userId);
+  const existing = q.all('SELECT handle, archetype FROM personas WHERE user_id = ? AND official = 0', userId);
   const list = await brain.generatePersonas(ctx, {
     count: MIN_CAST - count,
     userInterests: interests,
@@ -133,7 +135,7 @@ export function pickPersonas(userId, { topics = [], n = 1, exclude = [], followe
   const all = q.all(
     `SELECT pe.*, EXISTS (SELECT 1 FROM users h WHERE h.bubble_id = pe.user_id
        AND NOT EXISTS (SELECT 1 FROM persona_unfollows x WHERE x.persona_id = pe.id AND x.user_id = h.id)) AS followed_any
-     FROM personas pe WHERE pe.user_id = ? AND pe.muted = 0`,
+     FROM personas pe WHERE pe.user_id = ? AND pe.muted = 0 AND pe.official = 0`,
     userId
   );
   // Partages d'articles et posts spontanés : par les membres suivis, sinon ils n'arriveraient pas dans le fil.
@@ -157,7 +159,7 @@ export async function maybeSpawnMirror(ctx, topics, authorId = ctx.user.id) {
     .all('SELECT topic, weight FROM interests WHERE user_id = ? AND weight >= 1.8 ORDER BY weight DESC LIMIT 5', authorId)
     .filter((i) => topics.some((t) => norm(t) === norm(i.topic)));
   if (!strong.length) return null;
-  const all = q.all('SELECT * FROM personas WHERE user_id = ?', userId);
+  const all = q.all('SELECT * FROM personas WHERE user_id = ? AND official = 0', userId);
   if (all.length >= MAX_CAST) return null;
   const latest = Math.max(0, ...all.map((p) => parseTime(p.created_at)));
   if (Date.now() - latest < 90 * 60_000) return null;
@@ -167,6 +169,7 @@ export async function maybeSpawnMirror(ctx, topics, authorId = ctx.user.id) {
   if (!spec) return null;
   const [p] = insertPersonas(userId, [spec]);
   emitBubble(userId, 'persona:new', publicPersona(p));
+  welcomePersonaOfficial(userId, p);
   return p;
 }
 
@@ -202,7 +205,7 @@ export const cleanInterests = (v) =>
 
 /** Un membre créé à la main : les champs laissés vides sont tirés au sort comme pour le casting. */
 export function createPersona(userId, spec) {
-  const taken = q.all('SELECT archetype FROM personas WHERE user_id = ?', userId).map((r) => r.archetype);
+  const taken = q.all('SELECT archetype FROM personas WHERE user_id = ? AND official = 0', userId).map((r) => r.archetype);
   const [slot] = makeSlots(1, taken);
   const name = clip(spec.name, 40);
   const [p] = insertPersonas(userId, [
@@ -223,6 +226,7 @@ export function createPersona(userId, spec) {
     },
   ]);
   emitBubble(userId, 'persona:new', publicPersona(p));
+  welcomePersonaOfficial(userId, p);
   return p;
 }
 

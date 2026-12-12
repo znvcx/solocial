@@ -54,7 +54,7 @@ export async function onUserPost(userId, postId) {
   // Au réglage normal : 2 à 4 commentaires, un de plus quand l'écho est haut.
   const nComments = r.comments + (r.extra ? (echo >= 50) + (chance(0.5) ? 1 : 0) : 0);
   const mentioned = mentionedIds.length && nComments
-    ? q.all(`SELECT * FROM personas WHERE user_id = ? AND muted = 0 AND id IN (${mentionedIds.map(() => '?').join(',')})`, userId, ...mentionedIds).slice(0, nComments)
+    ? q.all(`SELECT * FROM personas WHERE user_id = ? AND muted = 0 AND official = 0 AND id IN (${mentionedIds.map(() => '?').join(',')})`, userId, ...mentionedIds).slice(0, nComments)
     : [];
   const rest = nComments > mentioned.length ? pickDiverse(userId, { topics: names, n: nComments - mentioned.length, exclude: mentioned.map((p) => p.id) }) : [];
   const commenters = [...mentioned, ...rest];
@@ -70,7 +70,7 @@ export async function onUserPost(userId, postId) {
   // Un nouvel abonné de temps en temps.
   if (chance(0.3)) {
     const [f] = q.all(
-      'SELECT id FROM personas pe WHERE user_id = ? AND muted = 0 AND NOT EXISTS (SELECT 1 FROM persona_follows x WHERE x.persona_id = pe.id AND x.user_id = ?) ORDER BY RANDOM() LIMIT 1',
+      'SELECT id FROM personas pe WHERE user_id = ? AND muted = 0 AND official = 0 AND NOT EXISTS (SELECT 1 FROM persona_follows x WHERE x.persona_id = pe.id AND x.user_id = ?) ORDER BY RANDOM() LIMIT 1',
       userId,
       authorId
     );
@@ -114,8 +114,11 @@ export async function onUserComment(userId, commentId) {
   const tone = toneScore(comment.content);
   for (const id of addressed) heard(humanId, id, tone);
   if (responder && r.comments) {
-    const gauge = addressed.has(responder) ? tone : null;
-    enqueue(userId, 'persona_comment', { postId: post.id, personaId: responder, parentId: commentId, gauge }, rand(8_000, 35_000));
+    const resp = q.one('SELECT official FROM personas WHERE id = ?', responder);
+    if (resp && !resp.official) {
+      const gauge = addressed.has(responder) ? tone : null;
+      enqueue(userId, 'persona_comment', { postId: post.id, personaId: responder, parentId: commentId, gauge }, rand(8_000, 35_000));
+    }
   }
 
   // Un autre membre rebondit parfois sur ce que tu as dit.

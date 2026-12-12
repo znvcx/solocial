@@ -137,12 +137,12 @@ export async function render(view, handle) {
     ${stageHead(esc(p.name), { back: true, sub: `${p.posts} post${p.posts > 1 ? 's' : ''}` })}
     <section class="profile">
       <div class="profile-top">${avatar(p, 96)}</div>
-      <h2>${esc(p.name)}</h2>
+      <h2>${esc(p.name)}${p.official ? ' <span class="tag-official" title="Compte officiel de Solocial">officiel</span>' : ''}</h2>
       <div class="handle">@${esc(p.handle)}</div>
       <p class="bio">${esc(p.bio)}</p>
       <div class="profile-stats">
         <span><b>${nf(p.followers)}</b> abonnés</span>
-        <span><b>${nf(p.comments)}</b> commentaires</span>
+        ${p.official ? '' : `<span><b>${nf(p.comments)}</b> commentaires</span>`}
         <span>Membre depuis ${month(p.joinedAt)}</span>
       </div>
       <div class="chips">
@@ -151,23 +151,27 @@ export async function render(view, handle) {
       </div>
       <div class="actions-row persona-acts" data-acts>
         <button class="btn btn-small ${p.followed === false ? 'btn-primary' : 'btn-quiet'}" type="button" data-act="follow">${p.followed === false ? 'Suivre' : 'Suivi'}</button>
-        <button class="btn btn-small btn-quiet" type="button" data-act="export" title="Exporter le portrait en JSON">${icon.download}Exporter</button>
+        ${p.official ? '' : '<button class="btn btn-small btn-quiet" type="button" data-act="export" title="Exporter le portrait en JSON">' + icon.download + 'Exporter</button>'}
         ${
           state.me.bubble?.isAdmin
             ? `<button class="btn btn-small btn-quiet" type="button" data-act="mute">${p.muted ? `${icon.bell}Réactiver` : `${icon.mute}Sourdine`}</button>
-        <button class="btn btn-small btn-quiet" type="button" data-act="edit">${icon.pencil}Modifier</button>
-        <button class="btn btn-small btn-danger" type="button" data-act="exclude">Exclure</button>`
+        ${p.official ? '' : `<button class="btn btn-small btn-quiet" type="button" data-act="edit">${icon.pencil}Modifier</button>
+        <button class="btn btn-small btn-danger" type="button" data-act="exclude">Exclure</button>`}`
             : ''
         }
       </div>
       <div data-edit hidden></div>
-      ${relationCard(p)}
-      <dl class="persona-card">
+      ${p.official ? '' : relationCard(p)}
+      ${
+        p.official
+          ? '<dl class="persona-card"><div><dt>Rôle</dt><dd>Compte officiel de l’application : annonces de versions, corrections et astuces « Saviez-vous que… » (0 jeton IA).</dd></div></dl>'
+          : `<dl class="persona-card">
         ${p.archetype ? `<div><dt>Caractère</dt><dd>${esc(p.archetype.charAt(0).toUpperCase() + p.archetype.slice(1))}</dd></div>` : ''}
         ${p.worldview ? `<div><dt>Convictions</dt><dd>${esc(p.worldview)}</dd></div>` : ''}
         <div><dt>D'accord avec les autres</dt><dd>${agreement(p.agreeableness)}</dd></div>
         ${p.voice ? `<div><dt>Écrit avec</dt><dd>${esc(p.voice)}</dd></div>` : ''}
-      </dl>
+      </dl>`
+      }
     </section>
     <div>${posts.length ? posts.map((x) => postCard(x)).join('') : `<div class="empty"><h2>Pas encore de post</h2><p>${esc(p.name.split(' ')[0])} commente plus qu’il ou elle ne publie. Ça viendra.</p></div>`}</div>`;
 

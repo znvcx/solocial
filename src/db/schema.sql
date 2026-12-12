@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS personas (
   ai_key_id     INTEGER REFERENCES ai_keys(id) ON DELETE SET NULL,
   followed      INTEGER NOT NULL DEFAULT 1,   -- suivi par l'utilisateur : ses posts arrivent dans le fil
   muted         INTEGER NOT NULL DEFAULT 0,   -- en sourdine : ne publie, ne commente et ne like plus
+  official      INTEGER NOT NULL DEFAULT 0,   -- 1 = compte officiel de l'application (@solocial)
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, handle)
 );
@@ -361,4 +362,12 @@ CREATE TABLE IF NOT EXISTS password_resets (
   expires_at  TEXT NOT NULL,
   used_at     TEXT,
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Annonces et astuces déjà publiées par le compte officiel dans chaque bulle.
+CREATE TABLE IF NOT EXISTS official_posts (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key         TEXT NOT NULL,
+  posted_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, key)
 );

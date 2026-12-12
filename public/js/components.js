@@ -15,8 +15,9 @@ const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
 function head(a, createdAt, editedAt = null) {
   // Un proche est une vraie personne : son nom porte une marque, pour ne jamais le confondre avec un membre IA.
   const proche = isHuman(a) && !isMe(a) ? '<span class="tag-proche" title="Une vraie personne de ta bulle">proche</span>' : '';
+  const officiel = a?.official ? '<span class="tag-official" title="Compte officiel de Solocial">officiel</span>' : '';
   return `<header class="post-head">
-    <a class="name" href="${authorHref(a)}" data-stop>${esc(a.name)}</a>${proche}
+    <a class="name" href="${authorHref(a)}" data-stop>${esc(a.name)}</a>${proche}${officiel}
     <span class="handle">@${esc(a.handle)}</span>
     <time datetime="${esc(createdAt)}" title="${esc(fullDate(createdAt))}" data-time>${timeAgo(createdAt)}</time>
     ${editedAt ? `<span class="edited" title="Modifié le ${esc(fullDate(editedAt))}">· modifié</span>` : ''}
@@ -59,6 +60,7 @@ export function reasonText(r) {
   if (r.kind === 'proche') return '';
   if (r.kind === 'interest') return `${icon.spark}Parce que tu t’intéresses à ${r.topics.map((t) => `<a href="${topicHref(t)}" data-stop>${esc(t)}</a>`).join(' et ')}`;
   if (r.kind === 'favori') return `${icon.heart}Quelqu’un que tu aimes lire`;
+  if (r.kind === 'official') return `${icon.spark}Annonce officielle de Solocial`;
   if (r.kind === 'source') return `${icon.rss}Une source que tu lis souvent`;
   return '';
 }
@@ -99,7 +101,8 @@ export function postCard(p, { detail = false } = {}) {
   const mine = isMe(p.author);
   const why = reasonText(p.reason);
   const proche = isHuman(p.author) && !mine;
-  return `<article class="post${detail ? ' is-detail' : ''}${mine ? ' is-mine' : ''}${proche ? ' is-proche' : ''}" data-post-id="${p.id}" ${detail ? '' : 'data-open'}>
+  const official = !!p.author?.official;
+  return `<article class="post${detail ? ' is-detail' : ''}${mine ? ' is-mine' : ''}${proche ? ' is-proche' : ''}${official ? ' is-official' : ''}" data-post-id="${p.id}" ${detail ? '' : 'data-open'}>
     <a href="${authorHref(p.author)}" data-stop aria-label="Profil de ${esc(p.author.name)}">${avatar(p.author, detail ? 48 : 44, { halo: mine || proche })}</a>
     <div class="post-body">
       ${why ? `<p class="why">${why}</p>` : ''}

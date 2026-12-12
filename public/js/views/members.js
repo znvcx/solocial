@@ -64,10 +64,11 @@ export const statusChips = (p) =>
   `${p.followsYou ? '<span class="chip follows">Te suit</span>' : ''}${p.muted ? '<span class="chip muted">En sourdine</span>' : ''}${p.followed === false ? '<span class="chip">Non suivi</span>' : ''}`;
 
 function row(p) {
-  return `<div class="member${p.muted ? ' is-muted' : ''}" data-persona-id="${esc(p.id)}">
+  const badge = p.official ? '<span class="tag-official" title="Compte officiel de Solocial">officiel</span>' : '';
+  return `<div class="member${p.muted ? ' is-muted' : ''}${p.official ? ' is-official' : ''}" data-persona-id="${esc(p.id)}">
     <a href="#/@${esc(p.handle)}" aria-label="Profil de ${esc(p.name)}">${avatar(p, 44)}</a>
     <div class="member-info">
-      <a class="member-name" href="#/@${esc(p.handle)}"><strong>${esc(p.name)}</strong> <span class="handle">@${esc(p.handle)}</span></a>
+      <a class="member-name" href="#/@${esc(p.handle)}"><strong>${esc(p.name)}</strong>${badge} <span class="handle">@${esc(p.handle)}</span></a>
       <p>${esc(p.bio)}</p>
       <div class="chips">${statusChips(p)}${(p.interests || []).slice(0, 4).map((i) => `<span class="chip small">${esc(i)}</span>`).join('')}</div>
     </div>
@@ -90,7 +91,7 @@ export async function togglePersona(p, act) {
 
 export async function render(view) {
   view.innerHTML = `${stageHead('Membres', { back: true })}${skeletons(3)}`;
-  let [{ personas }, traits] = await Promise.all([api.get('/personas'), loadTraits()]);
+  let [{ personas, official }, traits] = await Promise.all([api.get('/personas'), loadTraits()]);
   const root = document.createElement('div');
   view.replaceChildren(root);
   const sort = (list) => [...list].sort((a, b) => a.muted - b.muted || (a.followed === false) - (b.followed === false) || a.name.localeCompare(b.name, 'fr'));
@@ -121,6 +122,7 @@ export async function render(view) {
           : `<b>Suivi</b> : ses posts arrivent dans ton fil ; ne plus suivre ne change rien pour les autres. Créer, retoucher ou exclure un membre revient à ${esc(state.me.bubble?.host.name || 'l’hôte')}.`
       }</p>
       ${(state.me.bubble?.humans || []).length > 1 ? '<p class="note members-help">Les vraies personnes de ta bulle sont sur la page <a href="#/proches">Proches</a>.</p>' : ''}
+      ${official ? `<div data-official-list>${row(official)}</div>` : ''}
       <div data-list>${sort(personas).map(row).join('')}</div>`;
   }
   draw();
@@ -161,7 +163,7 @@ export async function render(view) {
     const act = e.target.closest('[data-act]');
     if (!act) return;
     const id = act.closest('[data-persona-id]').dataset.personaId;
-    const p = personas.find((x) => x.id === id);
+    const p = official?.id === id ? official : personas.find((x) => x.id === id);
     act.disabled = true;
     try {
       const updated = await togglePersona(p, act.dataset.act);

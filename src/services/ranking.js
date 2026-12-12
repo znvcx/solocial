@@ -86,6 +86,7 @@ function scorePost(row, ctx) {
   if (mentioned) reason = { kind: 'mention' };
   else if (fromProche) reason = { kind: 'proche' };
   else if (aff.topics.length && aff.score > 0.25) reason = { kind: 'interest', topics: aff.topics };
+  else if (row.pe_official) reason = { kind: 'official' };
   else if (fav >= 3) reason = { kind: 'favori' };
   else if (hours < 2) reason = { kind: 'recent' };
   return { score: s * fresh, reason, author: row.persona_id ? `p${row.persona_id}` : `u${row.author_id}` };

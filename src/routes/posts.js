@@ -62,7 +62,7 @@ const readContent = (body, max, what) => {
 
 /** Votes locaux (0 jeton) des personas actifs sur un sondage, selon leur propension à être d'accord. */
 function castPersonaPollVotes(bubbleId, postId, options) {
-  const personas = q.all('SELECT id, agreeableness, avatar_seed FROM personas WHERE user_id = ? AND muted = 0 LIMIT 12', bubbleId);
+  const personas = q.all('SELECT id, agreeableness, avatar_seed FROM personas WHERE user_id = ? AND muted = 0 AND official = 0 LIMIT 12', bubbleId);
   for (const p of personas) {
     // Choix déterministe mais varié selon le persona et la taille du sondage (0 jeton).
     const hash = [...String(p.avatar_seed || p.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, postId);

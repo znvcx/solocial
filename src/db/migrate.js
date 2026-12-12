@@ -192,6 +192,15 @@ export function migrate(db) {
     db.exec('DROP TABLE ai_settings');
   }
 
+  // v0.4.5+ : compte officiel de l'application (@solocial).
+  add('personas', 'official', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec(`CREATE TABLE IF NOT EXISTS official_posts (
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key         TEXT NOT NULL,
+    posted_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, key)
+  )`);
+
   // Les personas d'avant reçoivent un caractère tiré au sort.
   const bare = db.prepare("SELECT id FROM personas WHERE archetype = ''").all();
   const update = db.prepare('UPDATE personas SET archetype = ?, agreeableness = ?, register = ?, length_pref = ? WHERE id = ?');

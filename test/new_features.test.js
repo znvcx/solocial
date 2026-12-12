@@ -75,7 +75,8 @@ before(async () => {
   server.stdout.on('data', (d) => (logs += d));
   server.stderr.on('data', (d) => (logs += d));
   const t0 = Date.now();
-  while (Date.now() - t0 < 8000) {
+  while (Date.now() - t0 < 20000) {
+    if (server.exitCode !== null) break;
     try {
       const r = await fetch(`${base}/about`);
       if (r.ok) return;

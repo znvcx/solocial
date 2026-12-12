@@ -69,7 +69,8 @@ before(async () => {
   });
   server.stdout.on('data', (d) => (logs += d));
   server.stderr.on('data', (d) => (logs += d));
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 200; i++) {
+    if (server.exitCode !== null) break;
     try {
       if ((await fetch(`${base}/about`)).ok) return;
     } catch {}

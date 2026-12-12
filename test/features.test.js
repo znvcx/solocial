@@ -10,7 +10,7 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-feat-'));
-const port = 4000 + Math.floor(Math.random() * 90);
+const port = 4100 + Math.floor(Math.random() * 90);
 const base = `http://127.0.0.1:${port}/api`;
 let server;
 let site;
@@ -103,12 +103,13 @@ before(async () => {
   server.stdout.on('data', (d) => (logs += d));
   server.stderr.on('data', (d) => (logs += d));
   await until(async () => {
+    if (server.exitCode !== null) throw new Error(`Le serveur s'est arrêté prématurément (${server.exitCode}) :\n${logs}`);
     try {
       return (await fetch(`${base}/about`)).ok;
     } catch {
       return false;
     }
-  }, 'démarrage du serveur', 50);
+  }, 'démarrage du serveur', 120);
 });
 
 after(async () => {

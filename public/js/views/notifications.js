@@ -71,7 +71,7 @@ export async function render(view) {
     const list = $('[data-list]', view);
     $('.empty', list)?.remove();
     list.insertAdjacentHTML('afterbegin', item({ ...data.notification, people: data.notification.persona ? [data.notification.persona] : [] }));
-    api.post('/notifications/read').then(() => setBadge(0));
+    api.post('/notifications/read').then(() => setBadge(0)).catch((err) => console.error('[notifications] marquage comme lues', err));
   });
   return off;
 }

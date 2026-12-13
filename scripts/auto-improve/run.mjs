@@ -280,11 +280,10 @@ function readSummary() {
 }
 
 // Constats → issues GitHub. Chaque bloc « ## titre » du fichier en attente devient une issue
-// (labels manual-fix et source:auto-improve, à traiter par une personne, pas par le bot nocturne).
+// (label source:auto-improve : une passe sur les issues les reprend, comme les autres).
 // Un titre déjà présent dans une issue (ouverte ou fermée) n'est pas recréé. Les blocs en échec
 // restent dans le fichier et sont repris au prochain passage.
 const ISSUE_LABELS = {
-  'manual-fix': ['B60205', 'Bug qui demande une personne'],
   'source:auto-improve': ['EDEDED', 'Signalé par le script d\'amélioration automatique local'],
 };
 

@@ -221,7 +221,7 @@ export function listPosts(viewer, { before = null, limit = 20, personaId = null,
 export function recentFilRows(viewer, { at, days = 10, limit = 500 }) {
   const f = filWhere(viewer.id);
   return q.all(
-    `${POST_SELECT} WHERE p.user_id = ? AND p.created_at <= ? AND p.created_at >= datetime(?, '-${Number(days)} days') AND ${f.where.join(' AND ')}
+    `${POST_SELECT} WHERE p.user_id = ? AND p.created_at <= ? AND p.created_at >= datetime(?, ?) AND ${f.where.join(' AND ')}
      ORDER BY p.id DESC LIMIT ?`,
     viewer.id,
     viewer.id,
@@ -229,6 +229,7 @@ export function recentFilRows(viewer, { at, days = 10, limit = 500 }) {
     viewer.bubble,
     at,
     at,
+    `-${Number(days)} days`,
     ...f.params,
     limit
   );

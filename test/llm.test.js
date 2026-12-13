@@ -53,3 +53,28 @@ test('completeJSON masque la clé API dans les erreurs réseau non-LLMError', as
     globalThis.fetch = origFetch;
   }
 });
+
+test('Claude 5 : la réflexion ne mange pas la réponse, et une réponse coupée se dit', async () => {
+  const origFetch = globalThis.fetch;
+  let sent;
+  let reply = { content: [{ type: 'text', text: '{"ok":true}' }], stop_reason: 'end_turn' };
+  globalThis.fetch = async (_url, opts) => {
+    sent = JSON.parse(opts.body);
+    return new Response(JSON.stringify(reply), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const ask = (model) => completeJSON({ provider: 'anthropic', model, apiKey: 'k' }, { system: 's', prompt: 'p', maxTokens: 320 });
+  try {
+    await ask('claude-haiku-5-5');
+    assert.deepEqual([sent.max_tokens, sent.thinking], [320, { type: 'disabled' }]);
+    await ask('claude-sonnet-5-5');
+    assert.deepEqual([sent.max_tokens, sent.thinking], [320, { type: 'between_tools' }]);
+    await ask('claude-opus-5-5');
+    assert.deepEqual([sent.max_tokens, sent.thinking, sent.output_config], [4416, undefined, { effort: 'low' }]);
+    await ask('claude-haiku-4-5');
+    assert.deepEqual([sent.max_tokens, sent.thinking, sent.output_config], [320, undefined, undefined]);
+    reply = { content: [{ type: 'thinking', thinking: '' }], stop_reason: 'max_tokens' };
+    await assert.rejects(() => ask('claude-haiku-5-5'), (err) => err.badOutput && /coupée/.test(err.message));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

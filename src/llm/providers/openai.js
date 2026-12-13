@@ -36,5 +36,5 @@ export async function complete({ apiKey, model, baseUrl, provider }, { system, p
   const data = await res.json();
   const text = data.choices?.[0]?.message?.content ?? '';
   const u = data.usage || {};
-  return { text, usage: { input: u.prompt_tokens || 0, output: u.completion_tokens || 0 } };
+  return { text, truncated: data.choices?.[0]?.finish_reason === 'length', usage: { input: u.prompt_tokens || 0, output: u.completion_tokens || 0 } };
 }

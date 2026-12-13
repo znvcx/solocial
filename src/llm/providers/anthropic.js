@@ -1,5 +1,18 @@
 import { httpError } from '../errors.js';
 
+/**
+ * La réflexion compte dans max_tokens : avec nos plafonds serrés, elle peut consommer toute la réponse.
+ * On la coupe là où l'API le permet ; ailleurs, effort minimal et marge pour réfléchir.
+ * Les modèles non listés ne réfléchissent pas sans qu'on le demande.
+ */
+function thinkingFor(model, maxTokens) {
+  if (/^claude-(haiku-5|sonnet-5(?!-5))/.test(model)) return { max_tokens: maxTokens, thinking: { type: 'disabled' } };
+  // Sonnet 5.5 refuse « disabled » : « between_tools » est son équivalent.
+  if (/^claude-sonnet-5-5/.test(model)) return { max_tokens: maxTokens, thinking: { type: 'between_tools' } };
+  if (/^claude-(opus-5|fable|mythos)/.test(model)) return { max_tokens: maxTokens + 4096, output_config: { effort: 'low' } };
+  return { max_tokens: maxTokens };
+}
+
 export async function complete({ apiKey, model }, { system, prompt, maxTokens }) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -10,7 +23,7 @@ export async function complete({ apiKey, model }, { system, prompt, maxTokens })
     },
     body: JSON.stringify({
       model,
-      max_tokens: maxTokens,
+      ...thinkingFor(model, maxTokens),
       system,
       messages: [{ role: 'user', content: prompt }],
     }),
@@ -25,5 +38,5 @@ export async function complete({ apiKey, model }, { system, prompt, maxTokens })
     .join('');
   const u = data.usage || {};
   const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-  return { text, usage: { input, output: u.output_tokens || 0 } };
+  return { text, truncated: data.stop_reason === 'max_tokens', usage: { input, output: u.output_tokens || 0 } };
 }

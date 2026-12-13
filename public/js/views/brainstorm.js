@@ -110,7 +110,7 @@ async function renderSession(view, id) {
       s.status === 'running'
         ? `<div class="bs-state" role="status"><span>${s.speaking ? `${esc(s.speaking)} réfléchit…` : 'Le modérateur rédige la synthèse…'}</span><button class="btn btn-ghost btn-small" type="button" data-bs="stop">Arrêter</button></div>`
         : s.status !== 'done'
-          ? `<div class="bs-state" role="status"><span>${s.status === 'paused' ? 'Séance en pause (absence, budget atteint ou moteur en panne).' : 'Séance arrêtée.'}</span><button class="btn btn-quiet btn-small" type="button" data-bs="resume">Reprendre</button></div>`
+          ? `<div class="bs-state" role="status"><span>${s.status === 'paused' ? s.error ? `Séance en pause. ${esc(s.error)}` : 'Séance en pause (absence, budget atteint ou moteur en panne).' : 'Séance arrêtée.'}</span><button class="btn btn-quiet btn-small" type="button" data-bs="resume">Reprendre</button></div>`
           : '';
     $('[data-body]', view).innerHTML = `
       <div class="bs-brief"><p>${rich(s.topic)}</p>${seats}</div>

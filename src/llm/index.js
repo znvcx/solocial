@@ -21,9 +21,11 @@ export async function completeJSON(ai, { system, prompt, maxTokens = 900, onUsag
   const provider = providers[ai.provider];
   if (!provider) throw new LLMError(`Fournisseur inconnu : ${ai.provider}`, { fatal: true });
   let text;
+  let truncated;
   try {
     const out = await provider.complete(ai, { system, prompt, maxTokens });
     text = out.text;
+    truncated = out.truncated;
     // Compté avant l'analyse du JSON : une réponse illisible a quand même été facturée.
     onUsage?.(out.usage);
   } catch (err) {
@@ -31,7 +33,12 @@ export async function completeJSON(ai, { system, prompt, maxTokens = 900, onUsag
     const reason = err.name === 'TimeoutError' || err.cause?.name === 'TimeoutError' ? 'délai dépassé' : err.message;
     throw new LLMError(`Impossible de joindre ${ai.provider} : ${redactSecret(reason, ai.apiKey)}`, { provider: ai.provider });
   }
-  return parseJSON(text);
+  try {
+    return parseJSON(text);
+  } catch (err) {
+    if (truncated) err.message = `La réponse de ${ai.model} a été coupée avant la fin (plafond de jetons atteint, souvent par la réflexion du modèle).`;
+    throw err;
+  }
 }
 
 function tryParseObject(raw) {

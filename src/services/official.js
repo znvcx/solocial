@@ -111,6 +111,14 @@ export function maybePostOfficialTip(
   return postOfficial(bubbleId, persona, next, { emit });
 }
 
+/**
+ * Au démarrage, donc après chaque mise à jour : annonce la nouvelle version dans toutes les bulles,
+ * présentes ou non (0 jeton). Sans cela, il fallait être là au moment d'un passage périodique.
+ */
+export function announceReleases() {
+  for (const b of q.all('SELECT id FROM users WHERE bubble_id = id')) syncOfficialChangelog(b.id, { emit: false });
+}
+
 /** Passage périodique : assure le compte officiel, le changelog et les astuces des bulles actives. */
 export function officialSweep() {
   const bubbles = q.all('SELECT id FROM users WHERE bubble_id = id AND active_at >= ?', activeSince());

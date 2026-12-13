@@ -39,5 +39,5 @@ export async function complete({ apiKey, model }, { system, prompt, maxTokens })
   const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
   // Les jetons de réflexion sont facturés comme des jetons de sortie.
   const u = data.usageMetadata || {};
-  return { text, usage: { input: u.promptTokenCount || 0, output: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) } };
+  return { text, truncated: data.candidates?.[0]?.finishReason === 'MAX_TOKENS', usage: { input: u.promptTokenCount || 0, output: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) } };
 }

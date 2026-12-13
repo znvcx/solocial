@@ -112,6 +112,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'nouveautés'],
     content: `Accessibilité : la touche Tab permet désormais d’atteindre les commandes d’import de fichiers OPML dans Sources et de portraits JSON dans Membres. Un contour indique la commande sélectionnée.`,
   },
+  {
+    version: '0.5.2',
+    topics: ['solocial', 'ia'],
+    content: `Correctif (v0.5.2) : avec les modèles Claude 5.5, la réflexion du modèle pouvait consommer toute la réponse, et les membres restaient muets (fil et Atelier). C’est réglé. Un atelier en panne affiche désormais la raison, et les annonces comme celle-ci arrivent dès la mise à jour.`,
+  },
 ];
 
 /**

@@ -76,6 +76,14 @@ export function nextSpeaker(session) {
 export const isPending = (session) =>
   !!q.one("SELECT 1 FROM jobs WHERE user_id = ? AND type = 'brainstorm_step' AND status IN ('queued','running') AND json_extract(payload, '$.id') = ?", session.user_id, session.id);
 
+/** Pourquoi la séance s'est arrêtée : l'erreur du dernier tour abandonné (gardée deux jours). */
+const failureOf = (session) =>
+  q.one(
+    "SELECT status, last_error FROM jobs WHERE user_id = ? AND type = 'brainstorm_step' AND json_extract(payload, '$.id') = ? ORDER BY id DESC LIMIT 1",
+    session.user_id,
+    session.id
+  );
+
 export const changed = (session) => emit(session.author_id, 'brainstorm', { id: uuidOf('brainstorms', session.id) });
 
 /** Pour l'export : les séances de la personne, échanges et synthèse compris. */
@@ -100,6 +108,11 @@ export function publicSession(s, { turns = false } = {}) {
     createdAt: s.created_at,
   };
   if (!turns) return out;
+  // Le détail d'une panne ne va qu'à l'hôte : les proches ne voient pas les erreurs de ses moteurs.
+  if (out.status === 'paused' && s.author_id === s.user_id) {
+    const job = failureOf(s);
+    out.error = job?.status === 'failed' ? job.last_error : null;
+  }
   const seats = seatsOf(s.id);
   const byId = new Map(seats.map((p) => [p.id, p]));
   return {

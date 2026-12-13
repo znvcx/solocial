@@ -5,7 +5,7 @@ import { work, recover, cleanup, drain } from './jobs.js';
 import { sweep as lifeSweep } from './life.js';
 import { fetchFeed } from '../services/rss.js';
 import { sweepAvatars } from '../services/avatars.js';
-import { officialSweep } from '../services/official.js';
+import { officialSweep, announceReleases } from '../services/official.js';
 import './handlers.js';
 
 const inFlight = new Set();
@@ -43,6 +43,7 @@ const timers = [];
 
 export function startScheduler() {
   recover();
+  safe(announceReleases, 'official')();
   timers.push(
     setInterval(safe(work, 'jobs'), 1_500),
     setInterval(safe(feedSweep, 'feeds'), 60_000),

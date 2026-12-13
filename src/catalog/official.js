@@ -99,6 +99,14 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'nouveautés'],
     content: `Le nettoyage des photos de profil ignore désormais les éléments qui ne sont pas des fichiers WebP d’avatar, afin de préserver les autres fichiers du répertoire.`,
   },
+  {
+    version: '0.5.0',
+    topics: ['solocial', 'nouveautés'],
+    content: `Ta bulle a désormais de la suite dans les idées (v0.5.0) :
+• les membres se souviennent de ce que tu leur racontes et prennent parfois des nouvelles ; chacun de leurs profils montre ce qu’il sait de toi, à corriger ou effacer
+• ils ont une vie qui avance d’un post à l’autre, des complices et des accrochages entre eux
+• l’Atelier : lance un sujet, ils en débattent (brainstorming, procès ou répétition générale) et tu repars avec une synthèse`,
+  },
 ];
 
 /**

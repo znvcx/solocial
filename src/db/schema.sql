@@ -371,3 +371,73 @@ CREATE TABLE IF NOT EXISTS official_posts (
   posted_at   TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (user_id, key)
 );
+
+-- ---------------------------------------------------------------- mémoire, liens entre membres, atelier
+
+-- Ce qu'un membre IA a retenu d'une personne. Propre à la paire ; effacé avec le message d'où il vient.
+CREATE TABLE IF NOT EXISTS persona_memories (
+  id              INTEGER PRIMARY KEY,
+  uuid            TEXT,
+  user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  persona_id      INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  fact            TEXT NOT NULL,
+  post_id         INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  comment_id      INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+  followed_up_at  TEXT,              -- le membre est déjà revenu dessus
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS persona_memories_pair ON persona_memories (user_id, persona_id, id DESC);
+CREATE INDEX IF NOT EXISTS persona_memories_persona ON persona_memories (persona_id);
+CREATE INDEX IF NOT EXISTS persona_memories_post ON persona_memories (post_id) WHERE post_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS persona_memories_comment ON persona_memories (comment_id) WHERE comment_id IS NOT NULL;
+
+-- Liens entre deux membres IA (a_id < b_id) : -100 rivaux … 100 complices.
+CREATE TABLE IF NOT EXISTS persona_links (
+  a_id        INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  b_id        INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  affinity    INTEGER NOT NULL DEFAULT 0,
+  note        TEXT,                  -- le dernier sujet qui les a rapprochés ou opposés
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (a_id, b_id)
+);
+CREATE INDEX IF NOT EXISTS persona_links_b ON persona_links (b_id);
+
+-- Atelier : un sujet soumis par une personne, débattu par quelques membres. Visible d'elle seule.
+CREATE TABLE IF NOT EXISTS brainstorms (
+  id          INTEGER PRIMARY KEY,
+  uuid        TEXT,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,  -- la bulle
+  author_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  format      TEXT NOT NULL,
+  topic       TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','done','stopped')),
+  round       INTEGER NOT NULL DEFAULT 1,
+  rounds      INTEGER NOT NULL,
+  synthesis   TEXT,                  -- JSON { verdict, sections: [{ title, items }] }
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS brainstorms_author ON brainstorms (author_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS brainstorm_seats (
+  brainstorm_id  INTEGER NOT NULL REFERENCES brainstorms(id) ON DELETE CASCADE,
+  persona_id     INTEGER NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
+  role           TEXT NOT NULL,
+  seat           INTEGER NOT NULL,
+  PRIMARY KEY (brainstorm_id, persona_id)
+);
+CREATE INDEX IF NOT EXISTS brainstorm_seats_persona ON brainstorm_seats (persona_id);
+
+-- persona_id NULL et human = 0 : le membre a quitté la bulle depuis.
+CREATE TABLE IF NOT EXISTS brainstorm_turns (
+  id             INTEGER PRIMARY KEY,
+  brainstorm_id  INTEGER NOT NULL REFERENCES brainstorms(id) ON DELETE CASCADE,
+  persona_id     INTEGER REFERENCES personas(id) ON DELETE SET NULL,
+  human          INTEGER NOT NULL DEFAULT 0,
+  name           TEXT NOT NULL,
+  role           TEXT,
+  content        TEXT NOT NULL,
+  round          INTEGER NOT NULL,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS brainstorm_turns_session ON brainstorm_turns (brainstorm_id, id);
+CREATE INDEX IF NOT EXISTS brainstorm_turns_persona ON brainstorm_turns (persona_id) WHERE persona_id IS NOT NULL;

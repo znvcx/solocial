@@ -21,6 +21,8 @@ import { publicRelation, notableRelations } from '../services/relations.js';
 import { clearSessionCookie, rateLimit, revokeOtherSessions } from '../lib/auth.js';
 import { isOwner, requireOwner } from '../lib/bubble.js';
 import { dissolveBubble, recountBubble } from '../services/circle.js';
+import { exportMemories } from '../services/memory.js';
+import { exportBrainstorms } from '../services/brainstorm.js';
 import { setAvatar, clearAvatar, dropAvatarFile, AVATAR_TYPES, AVATAR_MAX_BYTES } from '../services/avatars.js';
 
 export const router = Router();
@@ -324,6 +326,8 @@ router.get('/export', (req, res) => {
       createdAt: u.created_at,
     },
     interests: q.all('SELECT topic, weight, mentions FROM interests WHERE user_id = ? ORDER BY weight DESC', userId),
+    memories: exportMemories(userId),
+    brainstorms: exportBrainstorms(userId),
     feeds: feeds.map((f) => ({ url: f.url, title: f.title, siteUrl: f.site_url, category: f.category, active: !!f.active, createdAt: f.created_at })),
     filters: q.all('SELECT term, mode, feed_id FROM filters WHERE user_id = ?', userId).map((r) => ({ term: r.term, mode: r.mode, feed: r.feed_id ? feedUrl.get(r.feed_id) : null })),
     articles: q.all(
@@ -402,6 +406,8 @@ function exportPersonal(req, res) {
     exportedAt: new Date().toISOString(),
     profile: { handle: u.username, name: u.display_name, email: u.email, bio: u.bio, createdAt: u.created_at, joinedAt: u.joined_at, membersTowardMe: u.echo_self, relationsEvolve: u.relation_drift !== 0 },
     relations: notableRelations(u, req.bubbleId).map(({ persona, relation }) => ({ member: `@${persona.handle}`, ...relationExport(u, persona) })),
+    memories: exportMemories(u.id),
+    brainstorms: exportBrainstorms(u.id),
     interests: q.all('SELECT topic, weight, mentions FROM interests WHERE user_id = ? ORDER BY weight DESC', u.id),
     posts: q.all('SELECT * FROM posts WHERE author_id = ? AND persona_id IS NULL ORDER BY id', u.id).map((p) => ({
       id: p.uuid,

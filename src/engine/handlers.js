@@ -1,5 +1,5 @@
 // Chaque type de job = une action d'un persona (ou du moteur).
-import { q, tx } from '../db/index.js';
+import { q, tx, now, parseTime } from '../db/index.js';
 import { emit } from '../lib/events.js';
 import { emitBubble, presentHumans } from '../lib/bubble.js';
 import { uuidOf } from '../lib/ids.js';
@@ -18,6 +18,9 @@ import { toneDelta } from '../services/tone.js';
 import { fetchFeed } from '../services/rss.js';
 import { onUserPost, onUserComment } from './mirror.js';
 import { plan as planLife } from './life.js';
+import { recall, remember, markFollowedUp, memoryEnabled } from '../services/memory.js';
+import { bond, bondLine, deltaFor } from '../services/links.js';
+import './brainstorm.js';
 import { verbosityOf, ambientCommentChance } from '../services/tuning.js';
 
 function insertPost(userId, personaId, content, topics, articleId = null) {
@@ -94,7 +97,13 @@ register('persona_post', async (userId, { personaId } = {}) => {
   if (!persona) return false;
   const topic = mirrorTopic || pick(personaInterests(persona)) || 'la vie';
   const headlines = q.all("SELECT title FROM articles WHERE user_id = ? AND status = 'posted' ORDER BY id DESC LIMIT 3", userId).map((a) => a.title);
-  const out = await brain.writeSpontaneousPost(contextFor(ctx, persona), persona, { topic, headlines });
+  // Une vie qui continue : de temps en temps le post fait avancer son affaire en cours, et il relit ses derniers messages.
+  const aboutLife = chance(persona.life ? 0.35 : 0.2);
+  const lifeDays = persona.life_at ? Math.floor((Date.now() - parseTime(persona.life_at)) / (24 * 3600_000)) : 0;
+  const ownPosts = q.all('SELECT content FROM posts WHERE persona_id = ? ORDER BY id DESC LIMIT 3', persona.id).map((p) => p.content);
+  const out = await brain.writeSpontaneousPost(contextFor(ctx, persona), persona, { topic, headlines, ownPosts, aboutLife, lifeDays });
+  // life_at date le début de l'histoire : une affaire qui traîne finit par être conclue.
+  if (out.life) q.run('UPDATE personas SET life = ?, life_at = ? WHERE id = ?', out.life, persona.life && lifeDays <= 10 ? persona.life_at || now() : now(), persona.id);
   const postId = insertPost(userId, persona.id, out.text, out.topics);
   emitBubble(userId, 'post:new', { post: getPost(userId, postId) });
   notifyMentions(userId, out.text, { personaId: persona.id, postId });
@@ -144,21 +153,33 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
   // C'est sa relation avec cette personne qui règle son ton ; entre membres, chacun garde le sien.
   const targetId = parent ? (!parent.persona_id ? parent.author_id : null) : !post.persona_id ? post.author_id : null;
   const target = targetId ? q.one('SELECT * FROM users WHERE id = ?', targetId) : null;
-  const voice = towards(persona, target);
+  // L'autre membre à qui il répond : leur lien colore la réponse.
+  const otherId = parent ? parent.persona_id : post.persona_id;
+  const other = otherId && otherId !== persona.id ? q.one('SELECT id, handle FROM personas WHERE id = ? AND official = 0', otherId) : null;
+  const voice = { ...towards(persona, target), bond: other ? bondLine(persona.id, other.id, other.handle) : '' };
+  // Ce qu'il sait de la personne, et ce qu'il peut retenir de ce qu'elle vient d'écrire.
+  const memories = targetId ? recall(targetId, persona.id) : [];
+  const memo = !!targetId && memoryEnabled(targetId);
   let text;
   let angle;
+  let note = '';
   if (parent) {
     angle = chooseAngle(voice, { aboutUser: !parent.persona_id, only: REPLY_ANGLES });
     const askTone = gauge !== null && !parent.persona_id;
     let tone;
-    ({ text, tone } = await brain.writeReply(pctx, voice, ctxPost, { name: parent.name, content: parent.content, isUser: !parent.persona_id }, angle, { gauge: askTone }));
+    ({ text, tone, memo: note } = await brain.writeReply(pctx, voice, ctxPost, { name: parent.name, content: parent.content, isUser: !parent.persona_id }, angle, { gauge: askTone, memories, memo }));
     // Le modèle a lu le message mieux que la lecture rapide : on corrige l'écart.
     if (askTone && tone !== null && tone !== undefined && targetId) feel(targetId, persona.id, toneDelta(tone) - toneDelta(gauge));
     if (parent.persona_id && parent.handle && !text.startsWith('@')) text = `@${parent.handle} ${text}`;
   } else {
     angle = chooseAngle(voice, { aboutUser: !post.persona_id, used });
-    ({ text } = await brain.writeComment(pctx, voice, ctxPost, angle));
+    ({ text, memo: note } = await brain.writeComment(pctx, voice, ctxPost, angle, { memories, memo }));
   }
+  // Le message peut avoir été supprimé pendant l'appel : le souvenir n'aurait plus d'origine.
+  if (memo && note && q.one('SELECT 1 FROM posts WHERE id = ?', postId) && (!parent || q.one('SELECT 1 FROM comments WHERE id = ?', parent.id))) {
+    remember(targetId, persona.id, note, { postId, commentId: parent?.id ?? null });
+  }
+  if (other) bond(persona.id, other.id, deltaFor(angle), full.topics?.[0]);
 
   // On garde le parent réel ; l'interface aplatit les fils sur un niveau.
   const threadParent = parent ? parent.id : null;
@@ -194,6 +215,7 @@ register('persona_like', async (userId, { postId = null, commentId = null, perso
     const r = q.run('INSERT OR IGNORE INTO likes (user_id, post_id, persona_id) VALUES (?, ?, ?)', userId, postId, personaId);
     if (!r.changes) return false;
     q.run('UPDATE posts SET like_count = like_count + 1 WHERE id = ?', postId);
+    if (post.persona_id) bond(personaId, post.persona_id, 1);
     const likeCount = q.one('SELECT like_count FROM posts WHERE id = ?', postId).like_count;
     emitBubble(userId, 'like', { postId: uuidOf('posts', postId), likeCount, persona: publicPersona(persona) });
     if (!post.persona_id) notify(post.author_id, 'like', { personaId, postId });
@@ -209,6 +231,27 @@ register('persona_like', async (userId, { postId = null, commentId = null, perso
     if (!c.persona_id) notify(c.author_id, 'comment_like', { personaId, postId: c.post_id, commentId });
   }
   return false;
+});
+
+// Un membre revient sur ce qu'il a retenu d'une personne (« alors, cet entretien ? »).
+register('persona_checkin', async (userId, { memoryId }) => {
+  const ctx = getContext(userId);
+  const m = q.one('SELECT * FROM persona_memories WHERE id = ? AND followed_up_at IS NULL', memoryId);
+  if (!ctx || !m || !memoryEnabled(m.user_id)) return false;
+  const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ? AND muted = 0', m.persona_id, userId);
+  const human = q.one('SELECT * FROM users WHERE id = ? AND bubble_id = ?', m.user_id, userId);
+  if (!persona || !human) return false;
+  const days = Math.floor((Date.now() - parseTime(m.created_at)) / (24 * 3600_000));
+  const out = await brain.writeCheckin(contextFor(ctx, persona), towards(persona, human), { name: human.display_name, handle: human.username }, m.fact, days);
+  // Effacé pendant l'appel : on ne relance pas sur un souvenir que la personne a retiré.
+  if (!q.one('SELECT 1 FROM persona_memories WHERE id = ?', m.id)) return true;
+  const postId = tx(() => {
+    markFollowedUp(m.id);
+    return insertPost(userId, persona.id, out.text, []);
+  });
+  emitBubble(userId, 'post:new', { post: getPost(userId, postId) });
+  notifyMentions(userId, out.text, { personaId: persona.id, postId });
+  return true;
 });
 
 // Un membre s'abonne à un humain de la bulle (par défaut l'hôte, pour les jobs d'avant la bulle partagée).

@@ -52,7 +52,7 @@ export async function render(view, query = '', topicParam = null) {
       brand: !filtered,
       back: filtered,
       sub: filter.topic ? 'les posts qui en parlent' : feed ? 'les articles de cette source partagés dans ta bulle' : '',
-      right: `<a class="icon-btn" href="#/recherche" aria-label="Rechercher" title="Rechercher (/)">${icon.search}</a>`,
+      right: `<a class="icon-btn" href="#/atelier" aria-label="Atelier : faire débattre ta bulle" title="Atelier">${icon.bulb}</a><a class="icon-btn" href="#/recherche" aria-label="Rechercher" title="Rechercher (/)">${icon.search}</a>`,
     })}
     <div data-banners>${aiBanner()}</div>
     ${cats.length > 1 && !filter.topic && !feed ? `<nav class="tabs fil-tabs" role="tablist" aria-label="Filtrer le fil par catégorie">${tab('#/', 'Tout', !filtered)}${cats.map((c) => tab(`#/fil?c=${encodeURIComponent(c)}`, c, filter.category === c)).join('')}</nav>` : ''}

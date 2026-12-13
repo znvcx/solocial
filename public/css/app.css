@@ -1379,3 +1379,44 @@ ul.plain { margin: 0; padding-left: 18px; color: var(--ardoise); font-size: var(
 .reader-yt { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--r-s); }
 .preset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .preset-row [data-preset][aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- Profil d'un membre : vie, liens, mémoire ---------- */
+.profile-block { margin-top: 22px; display: grid; gap: 8px; }
+.profile-block h3 { margin: 0; font-size: var(--t-l); font-weight: 700; }
+.profile-block p { margin: 0; max-width: 60ch; }
+.profile-block .link-btn { justify-self: start; }
+.memory-list, .link-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.memory-list li { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-radius: 12px; background: var(--papier-2); }
+.memory-fact { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.memory-fact small { margin-left: 8px; color: var(--ardoise); font-size: var(--t-xs); }
+.link-list a { display: flex; align-items: center; gap: 10px; }
+.link-list span { display: grid; }
+.link-list small { color: var(--ardoise); font-size: var(--t-xs); }
+
+/* ---------- Atelier ---------- */
+.bs-list { display: grid; }
+.bs-item { display: grid; gap: 2px; padding: 14px 20px; border-bottom: 1px solid var(--filet); }
+.bs-item:hover { background: var(--papier-2); }
+.bs-kind { color: var(--ardoise); font-size: var(--t-xs); }
+.bs-topic { overflow-wrap: anywhere; }
+.bs-brief { padding: 16px 20px; border-bottom: 1px solid var(--filet); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bs-brief p { margin: 0; }
+.bs-seats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; white-space: normal; }
+.bs-turns { display: grid; gap: 14px; padding: 16px 20px; }
+.bs-turn { display: flex; align-items: flex-start; gap: 10px; }
+.bs-turn.is-mine { justify-content: flex-end; }
+.bs-bubble { padding: 10px 14px; border-radius: 16px; background: var(--papier-2); max-width: 62ch; min-width: 0; overflow-wrap: anywhere; }
+.bs-turn.is-mine .bs-bubble { background: var(--accent-voile); }
+.bs-bubble p { margin: 0; white-space: pre-wrap; }
+.bs-bubble .bs-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 2px; white-space: normal; }
+.bs-role { color: var(--ardoise); font-size: var(--t-xs); }
+.bs-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px 16px; color: var(--ardoise); font-size: var(--t-s); }
+.bs-synthesis { margin: 0 20px 16px; padding: 18px; border: 1.5px solid var(--filet); border-radius: 16px; }
+.bs-synthesis h2 { margin: 0 0 8px; font-size: var(--t-xl); }
+.bs-synthesis h3 { margin: 16px 0 4px; font-size: var(--t-m); }
+.bs-synthesis ul { margin: 0; padding-left: 18px; white-space: pre-wrap; }
+.bs-verdict { margin: 0; font-size: var(--t-l); }
+.bs-synthesis .actions-row { margin-top: 14px; }
+.bs-foot { padding: 0 20px 12px; }
+.bs-say { display: flex; align-items: flex-end; gap: 8px; padding: 14px 20px 24px; border-top: 1px solid var(--filet); }
+.bs-say .textarea { flex: 1; min-height: 44px; resize: none; }

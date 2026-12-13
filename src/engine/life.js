@@ -7,6 +7,8 @@ import { MIN_CAST, MAX_CAST, activeCount } from '../services/personas.js';
 // Rythme et parts de chaque activité : services/tuning.js, dosés par les réglages fins.
 import { INTERVAL_MIN, verbosityOf, lifeShares } from '../services/tuning.js';
 import { isBlocked } from '../services/budget.js';
+import { dueCheckin } from '../services/memory.js';
+import { closestTo } from '../services/links.js';
 
 export function sweep() {
   const users = q.all(
@@ -36,6 +38,12 @@ export function plan(userId, prefs = verbosityOf(q.one('SELECT verbosity FROM us
   if (pendingCount(userId, 'persona_comment') + pendingCount(userId, 'persona_post') > 6) return;
 
   const share = lifeShares(prefs);
+  // Prendre des nouvelles passe avant le reste, mais pas à chaque battement.
+  const due = (share.post || share.comment) && chance(0.3) && !pendingCount(userId, 'persona_checkin') ? dueCheckin(userId) : null;
+  if (due) {
+    enqueue(userId, 'persona_checkin', { memoryId: due.id }, rand(0, 30_000));
+    return;
+  }
   const roll = Math.random();
   if (roll < share.post) {
     enqueue(userId, 'persona_post', {}, rand(0, 40_000));
@@ -58,7 +66,8 @@ export function plan(userId, prefs = verbosityOf(q.one('SELECT verbosity FROM us
       userId,
       now(-2 * 24 * 3600_000)
     );
-    const persona = c && otherPersona(userId, c.persona_id);
+    // Une fois sur deux, c'est un complice ou un rival qui saute sur l'occasion.
+    const persona = c && ((chance(0.5) && closestTo(userId, c.persona_id)) || otherPersona(userId, c.persona_id));
     if (c && persona) enqueue(userId, 'persona_comment', { postId: c.post_id, personaId: persona.id, parentId: c.id }, rand(0, 30_000));
     return;
   }

@@ -2,7 +2,7 @@
 import { randomTraits, spreadEchoes } from '../services/traits.js';
 
 /** Tables dont les lignes ont un identifiant public (UUID v4) : voir lib/ids.js. */
-export const PUBLIC_ID_TABLES = ['posts', 'comments', 'feeds', 'ai_keys', 'personas', 'notifications', 'users', 'articles', 'filters', 'invites'];
+export const PUBLIC_ID_TABLES = ['posts', 'comments', 'feeds', 'ai_keys', 'personas', 'notifications', 'users', 'articles', 'filters', 'invites', 'persona_memories', 'brainstorms'];
 
 /** Recherche plein texte (FTS5) disponible : sinon, la recherche se rabat sur LIKE. */
 export let ftsEnabled = false;
@@ -200,6 +200,11 @@ export function migrate(db) {
     posted_at   TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (user_id, key)
   )`);
+
+  // v0.5 : mémoire des membres (désactivable par chacun) et « affaire en cours » de chaque membre.
+  add('users', 'memory', 'INTEGER NOT NULL DEFAULT 1');
+  add('personas', 'life', 'TEXT');
+  add('personas', 'life_at', 'TEXT');
 
   // Les personas d'avant reçoivent un caractère tiré au sort.
   const bare = db.prepare("SELECT id FROM personas WHERE archetype = ''").all();

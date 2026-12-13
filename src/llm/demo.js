@@ -94,8 +94,54 @@ export function welcome(persona, newcomer) {
   return { text: voice(pick(lines), persona), topics: ['bienvenue'] };
 }
 
-export function spontaneousPost(persona, topic) {
+const LIVES = [
+  'Tu repeins ta cuisine et la couleur choisie vire à la catastrophe.',
+  'Tu suis un cours du soir et tu es de loin le moins doué du groupe.',
+  'Tu héberges le chat d’un voisin qui devait ne rester que trois jours.',
+  'Tu prépares un déménagement et les cartons s’empilent sans avancer.',
+  'Tu as lancé un potager sur ton balcon et les pigeons gagnent.',
+];
+
+export function memo(text) {
+  const sentence = String(text || '').split(/(?<=[.!?])\s+/).find((s) => /(^|\s)(je |j['’]|mon |ma |mes )/i.test(s));
+  return sentence ? `A écrit : « ${truncate(sentence.trim(), 100)} »` : '';
+}
+
+export function checkin(persona, human) {
+  return { text: voice(pick([`@${human.handle} alors, des nouvelles ? Je repensais à ce que tu racontais.`, `@${human.handle} dis, ça en est où ton histoire ?`]), persona) };
+}
+
+export function brainstormTurn(persona, { topic, role, transcript }) {
+  const subject = truncate(String(topic || '').split('\n')[0], 60);
+  const last = [...transcript].reverse().find((t) => t.name !== persona.display_name);
+  const after = last ? `${last.name}, je ne te suis pas : ` : '';
+  const lines = [
+    `Je commencerais petit sur « ${subject} » : une version testable en une semaine.`,
+    `${after}le vrai obstacle est le temps disponible, pas l’idée.`,
+    'Je propose de parler à trois personnes concernées avant de construire quoi que ce soit.',
+    `${after}ton approche suppose que tout marche du premier coup.`,
+    'Qui doit être convaincu en premier ? Commençons par cette personne.',
+    'Je fixerais une date et un chiffre, sinon on ne saura jamais si ça marche.',
+    'Regardons ce qui a déjà été essayé avant d’inventer autre chose.',
+  ];
+  // Au fil de la séance, pas au hasard : deux prises de parole voisines ne se répètent pas.
+  return { text: voice(lines[(transcript.length + role.key.length) % lines.length], persona) };
+}
+
+export function brainstormSynthesis(format, transcript) {
+  const said = transcript.map((t) => truncate(t.content, 140));
+  return {
+    verdict: 'Mode démo : voici un résumé mécanique des échanges. Branche un moteur IA pour une vraie synthèse.',
+    sections: format.sections.map((title, i) => ({ title, items: [said[i % Math.max(1, said.length)] || 'Rien à signaler.'] })),
+  };
+}
+
+export function spontaneousPost(persona, topic, { aboutLife = false } = {}) {
   const t = topic || pick(persona.interests);
+  if (aboutLife) {
+    const life = persona.life || pick(LIVES);
+    return { text: `Des nouvelles du front. ${life.replace(/^Tu /, 'Je ').replace(/\bta\b/g, 'ma').replace(/\bton\b/g, 'mon')}`, topics: [t], life };
+  }
   const lines = [
     `Question du soir : c’est quoi votre meilleur souvenir lié à ${t} ?`,
     `Je me suis remis·e à fond sur ${t} cette semaine. Ça fait un bien fou.`,

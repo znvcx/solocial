@@ -26,6 +26,8 @@ import { digest } from '../services/circle.js';
 import { plan as planLife } from '../engine/life.js';
 import { publicRelation, setRelation, stepRelation, resetRelation, notableRelations, hostileAllowed } from '../services/relations.js';
 import { ECHO_MIN, ECHO_MAX, isHostile } from '../services/traits.js';
+import { listMemories, remember, cleanFact, memoryEnabled, publicMemory } from '../services/memory.js';
+import { linksOf } from '../services/links.js';
 
 export const router = Router();
 
@@ -147,6 +149,48 @@ router.get('/relations', (req, res) => {
   res.json({ relations: notableRelations(req.user, req.bubbleId).map(({ persona, relation }) => ({ persona: publicPersona(persona), relation })) });
 });
 
+// ---------------------------------------------------------------- mémoire (chacun la sienne)
+
+const myMemory = (req) => {
+  const m = q.one('SELECT * FROM persona_memories WHERE id = ? AND user_id = ?', idOf('persona_memories', req.params.id), req.user.id);
+  if (!m) throw new HttpError(404, 'Ce souvenir est déjà oublié.');
+  return m;
+};
+const readFact = (body) => {
+  const fact = cleanFact(body.fact);
+  if (fact.length < 4) throw new HttpError(400, 'Écris au moins quelques mots.');
+  return fact;
+};
+
+/** Confier soi-même quelque chose à un membre. */
+router.post('/personas/:id/memories', (req, res) => {
+  rateLimit(`memory:${req.user.id}`, 60, 600_000);
+  const p = bubblePersona(req, req.params.id);
+  if (p.official) throw new HttpError(400, 'Le compte officiel ne retient rien.');
+  if (!memoryEnabled(req.user.id)) throw new HttpError(400, 'La mémoire est désactivée.');
+  remember(req.user.id, p.id, readFact(req.body));
+  res.status(201).json({ memories: listMemories(req.user.id, p.id) });
+});
+
+router.patch('/memories/:id', (req, res) => {
+  const m = myMemory(req);
+  q.run('UPDATE persona_memories SET fact = ? WHERE id = ?', readFact(req.body), m.id);
+  res.json({ memory: publicMemory(q.one('SELECT * FROM persona_memories WHERE id = ?', m.id)) });
+});
+
+router.delete('/memories/:id', (req, res) => {
+  q.run('DELETE FROM persona_memories WHERE id = ?', myMemory(req).id);
+  res.json({ ok: true });
+});
+
+/** Activer ou couper la mémoire, pour tous les membres. La couper efface ce qui a été retenu. */
+router.put('/memory', (req, res) => {
+  const enabled = req.body.enabled === true;
+  q.run('UPDATE users SET memory = ? WHERE id = ?', enabled ? 1 : 0, req.user.id);
+  if (!enabled) q.run('DELETE FROM persona_memories WHERE user_id = ?', req.user.id);
+  res.json({ enabled });
+});
+
 router.delete('/personas/:id', (req, res) => {
   adminOnly(req);
   const p = bubblePersona(req, req.params.id);
@@ -182,6 +226,10 @@ router.get('/personas/:handle', (req, res) => {
       register: p.register,
       voice: key ? keyLabel(key) : null,
       relation: publicRelation(req.user, p),
+      life: p.life,
+      links: linksOf(p.id),
+      memoryEnabled: memoryEnabled(me),
+      memories: listMemories(me, p.id),
       ...stats,
     },
     posts: listPosts(viewerOf(req), { personaId: p.id, limit: 30 }),

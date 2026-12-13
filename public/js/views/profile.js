@@ -6,6 +6,7 @@ import { esc, nf, parseTime, icon, toast, toastError, $ } from '../ui.js';
 import { personaForm, formValues, loadTraits, statusChips, togglePersona } from './members.js';
 import { refreshPersonas } from '../app.js';
 import { relationCard } from '../relation.js';
+import { memorySections, bindMemory } from './memory.js';
 
 const agreement = (v = 50) => (v >= 80 ? 'Presque toujours' : v >= 60 ? 'Souvent' : v >= 40 ? 'Une fois sur deux' : v >= 20 ? 'Rarement' : 'Presque jamais');
 const month = (s) => parseTime(s).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
@@ -168,6 +169,7 @@ export async function render(view, handle) {
       </div>
       <div data-edit hidden></div>
       ${p.official ? '' : relationCard(p)}
+      ${p.official ? '' : memorySections(p)}
       ${
         p.official
           ? '<dl class="persona-card"><div><dt>Rôle</dt><dd>Compte officiel de l’application : annonces de versions, corrections et astuces « Saviez-vous que… » (0 jeton IA).</dd></div></dl>'
@@ -181,6 +183,7 @@ export async function render(view, handle) {
     </section>
     <div>${posts.length ? posts.map((x) => postCard(x)).join('') : `<div class="empty"><h2>Pas encore de post</h2><p>${esc(p.name.split(' ')[0])} commente plus qu’il ou elle ne publie. Ça viendra.</p></div>`}</div>`;
 
+  bindMemory(root, p);
   const edit = $('[data-edit]', root);
   // Échap referme le formulaire de retouche, comme le bouton Annuler.
   root.addEventListener('keydown', (e) => {

@@ -22,6 +22,7 @@ import * as articlesView from './views/articles.js';
 import * as readerView from './views/reader.js';
 import * as searchView from './views/search.js';
 import * as membersView from './views/members.js';
+import * as brainstormView from './views/brainstorm.js';
 import { startKeyboard } from './keyboard.js';
 import { clearOfflineArticles } from './offline.js';
 
@@ -42,6 +43,8 @@ const routes = [
   [new RegExp(`^#/article/${UUID}$`, 'i'), readerView, 'articles'],
   [/^#\/recherche(\?.*)?$/, searchView, 'recherche'],
   [/^#\/membres$/, membersView, 'moi'],
+  [/^#\/atelier$/, brainstormView, 'atelier'],
+  [new RegExp(`^#/atelier/${UUID}$`, 'i'), brainstormView, 'atelier'],
   [/^#\/proches$/, circleView, 'proches'],
   [/^#\/moi$/, profileView, 'moi'],
   [/^#\/@([\w]+)$/, profileView, ''],
@@ -113,6 +116,7 @@ function ensureShell() {
           <a href="#/notifications" data-nav="notifications" title="Notifications">${icon.bell}<span class="label">Notifications</span><span class="badge" data-badge hidden></span></a>
           <a class="nav-wide" href="#/recherche" data-nav="recherche" title="Recherche">${icon.search}<span class="label">Recherche</span></a>
           <a class="nav-wide" href="#/decouvrir" data-nav="decouvrir" title="Découvrir">${icon.compass}<span class="label">Découvrir</span></a>
+          <a class="nav-wide" href="#/atelier" data-nav="atelier" title="Atelier">${icon.bulb}<span class="label">Atelier</span></a>
           <a href="#/proches" data-nav="proches" title="Proches">${icon.people}<span class="label">Proches</span></a>
           <a href="#/sources" data-nav="sources" title="Sources">${icon.rss}<span class="label">Sources</span></a>
           <a href="#/moi" data-nav="moi" title="Profil">${icon.user}<span class="label">Profil</span></a>
@@ -345,6 +349,7 @@ function connectStream() {
     $('[data-banners]')?.insertAdjacentHTML('afterbegin', budgetBanner());
   });
   on('post:new');
+  on('brainstorm');
   on('articles', ({ unread }) => setArticlesBadge(unread));
   // La bulle partagée : arrivées, départs, rôle changé, contenus retirés par leur auteur ou un hôte.
   on('human:join', ({ human }) => {

@@ -113,6 +113,8 @@ users ─┬─ sessions           (users.active_at : dernier signe de présence
        ├─ persona_relations  (par personne : echo fixe, mood, mood_at)
        ├─ post_hides         (« moins de ce genre », par personne)
        ├─ post_bookmarks     (posts enregistrés, par personne)
+       ├─ persona_memories   (par personne et par membre) · persona_links (entre deux membres)
+       ├─ brainstorms        (+ brainstorm_seats, brainstorm_turns ; visibles de leur auteur seul)
        └─ jobs               (type, payload JSON, run_at, status, attempts)
 ```
 
@@ -154,6 +156,16 @@ Le navigateur (`public/js/presence.js`) n'envoie `POST /api/presence` qu'une foi
 
 **La diversité des voix**
 Le code impose la variété au lieu de la demander au modèle. `traits.makeSlots` distribue des caractères, registres, longueurs et degrés d'accord différents à chaque nouveau membre. `traits.chooseAngle` choisit l'angle de chaque commentaire selon le niveau d'écho, la propension du membre à être d'accord et les angles déjà pris dans la discussion. `personas.pickDiverse` choisit des commentateurs aux caractères éloignés. Chaque membre est rattaché à un moteur (`ai_key_id`) ; avec plusieurs fournisseurs, les styles divergent encore davantage.
+
+## Mémoire, vies, liens
+
+- `services/memory.js` : `persona_memories` (personne × membre, 20 faits au plus, 6 dans le prompt). Le fait est demandé au modèle dans le même appel que le commentaire ou la réponse (`memo`). Il disparaît avec le message d'où il vient, et `users.memory = 0` coupe tout. `life.plan` programme parfois un job `persona_checkin` (souvenir de 18 h à 14 jours, une relance par personne et par jour).
+- `personas.life` : l'affaire en cours, mise à jour par les posts spontanés (`vie`), conclue au-delà de dix jours.
+- `services/links.js` : `persona_links`, une affinité de -100 à 100 par paire, calculée sans appel au modèle à partir des angles de réponse et des likes. Au-delà de 25, elle entre dans le prompt.
+
+## L'atelier
+
+`POST /api/brainstorms` choisit les participants et leur donne un rôle. Chaque job `brainstorm_step` produit une prise de parole et programme la suivante, puis la synthèse. Une séance sans job en attente (absence, budget, moteur en panne) s'affiche « en pause » et se reprend à la main. Formats et rôles : `services/brainstorm.js`.
 
 ## Robustesse
 

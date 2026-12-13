@@ -43,7 +43,17 @@ export function memorySections(p) {
 }
 
 export function bindMemory(root, p) {
-  const redraw = () => ($('[data-memories]', root).outerHTML = memoryBox(p));
+  let envoiEnCours = false;
+  const actualiserBouton = () => {
+    const bouton = $('[data-memory-add] button', root);
+    if (!bouton) return;
+    bouton.disabled = envoiEnCours;
+    bouton.innerHTML = envoiEnCours ? 'Envoi…' : `${icon.plus}Retenir`;
+  };
+  const redraw = () => {
+    $('[data-memories]', root).outerHTML = memoryBox(p);
+    if (envoiEnCours) actualiserBouton();
+  };
 
   root.addEventListener('click', async (e) => {
     const toggle = e.target.closest('[data-memory-toggle]');
@@ -80,12 +90,17 @@ export function bindMemory(root, p) {
     if (!e.target.matches('[data-memory-add]')) return;
     e.preventDefault();
     const input = e.target.querySelector('input');
-    if (!input.value.trim()) return;
+    if (envoiEnCours || !input.value.trim()) return;
+    envoiEnCours = true;
+    actualiserBouton();
     try {
       p.memories = (await api.post(`/personas/${p.id}/memories`, { fact: input.value })).memories;
+      envoiEnCours = false;
       redraw();
       $('#memory-add', root)?.focus();
     } catch (err) {
+      envoiEnCours = false;
+      actualiserBouton();
       toastError(err);
     }
   });

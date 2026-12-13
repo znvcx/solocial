@@ -29,7 +29,11 @@ export async function onUserPost(userId, postId) {
   await ensureCast(ctx);
   const authorId = post.author_id || userId;
 
-  const topics = await brain.extractTopics(ctx, post.content);
+  const art = post.article_id ? q.one('SELECT title FROM articles WHERE id = ?', post.article_id) : null;
+  const topicInput = art ? `${post.content}\n${art.title}` : post.content;
+  const quick = quickTopics(topicInput);
+  const useLLM = !(post.content.length < 40 && quick.some((t) => t.weight >= 1));
+  const topics = useLLM ? await brain.extractTopics(ctx, topicInput) : quick;
   const names = topics.map((t) => t.topic);
   q.run('UPDATE posts SET topics = ? WHERE id = ?', JSON.stringify(names), postId);
   bumpInterests(authorId, topics, 1);
@@ -48,6 +52,24 @@ export async function onUserPost(userId, postId) {
   for (const p of likers) {
     enqueue(userId, 'persona_like', { postId, personaId: p.id }, t);
     t += rand(3_000, 40_000);
+  }
+
+  // Réactions émojis organiques (0 jeton) : 1 à 2 personas réagissent avec un émoji.
+  const reactors = pickPersonas(userId, { topics: names, n: rand(1, 2) });
+  let rt = rand(8_000, 25_000);
+  for (const p of reactors) {
+    enqueue(userId, 'persona_react', { postId, personaId: p.id }, rt);
+    rt += rand(15_000, 60_000);
+  }
+
+  // Sondage : les votes arrivent progressivement dans le temps, comme de vrais membres (0 jeton).
+  if (post.poll_json) {
+    const voters = pickPersonas(userId, { topics: names, n: rand(4, 9) });
+    let vt = rand(6_000, 18_000);
+    for (const p of voters) {
+      enqueue(userId, 'persona_vote', { postId, personaId: p.id }, vt);
+      vt += rand(12_000, 75_000);
+    }
   }
 
   // Commentaires : les @mentions en priorité (sans appel supplémentaire), puis le plus concerné et des tempéraments éloignés.
@@ -138,6 +160,10 @@ export async function onUserComment(userId, commentId) {
   for (const p of likers) {
     enqueue(userId, 'persona_like', { commentId, personaId: p.id }, t);
     t += rand(5_000, 45_000);
+  }
+  if (chance(0.45)) {
+    const [reactor] = pickPersonas(userId, { topics: names, n: 1 });
+    if (reactor) enqueue(userId, 'persona_react', { commentId, personaId: reactor.id }, rand(10_000, 50_000));
   }
 
   bumpInterests(comment.author_id || userId, topics, 0.5);

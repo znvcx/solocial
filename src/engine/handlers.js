@@ -3,7 +3,7 @@ import { q, tx } from '../db/index.js';
 import { emit } from '../lib/events.js';
 import { emitBubble, presentHumans } from '../lib/bubble.js';
 import { uuidOf } from '../lib/ids.js';
-import { rand, chance, pick } from '../lib/util.js';
+import { rand, chance, pick, jsonParse } from '../lib/util.js';
 import { register, enqueue } from './jobs.js';
 import * as brain from '../services/brain.js';
 import { extractTopics as quickTopics } from '../llm/demo.js';
@@ -116,7 +116,7 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
   const ctx = getContext(userId);
   const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', postId, userId);
   const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ? AND muted = 0', personaId, userId);
-  if (!ctx || !post || !persona) return false;
+  if (!ctx || !post || post.no_ai || !persona) return false;
 
   let parent = parentId ? commentWithName(userId, parentId) : null;
   if (replyToLatestPersona) {
@@ -188,7 +188,7 @@ register('persona_like', async (userId, { postId = null, commentId = null, perso
   if (!persona) return false;
   if (postId) {
     const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', postId, userId);
-    if (!post || post.persona_id === personaId) return false;
+    if (!post || post.no_ai || post.persona_id === personaId) return false;
     // Un membre hostile envers l'auteur ne like pas ce qu'il écrit.
     if (!post.persona_id && hostileTowards(persona, post.author_id)) return false;
     const r = q.run('INSERT OR IGNORE INTO likes (user_id, post_id, persona_id) VALUES (?, ?, ?)', userId, postId, personaId);
@@ -251,6 +251,57 @@ register('analyze_user_post', async (userId, { postId }) => onUserPost(userId, p
 register('analyze_user_comment', async (userId, { commentId }) => onUserComment(userId, commentId));
 register('life_tick', async (userId) => {
   planLife(userId);
+  return false;
+});
+
+/** Vote progressif d'un persona sur un sondage (0 jeton). */
+register('persona_vote', async (userId, { postId, personaId }) => {
+  const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', postId, userId);
+  const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ? AND muted = 0 AND official = 0', personaId, userId);
+  if (!post || post.no_ai || !post.poll_json || !persona) return false;
+  const poll = jsonParse(post.poll_json, null);
+  if (!poll?.options?.length) return false;
+  const hash = [...String(persona.avatar_seed || persona.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, postId);
+  const hostile = !post.persona_id && hostileTowards(persona, post.author_id);
+  const idx = hostile ? poll.options.length - 1 : persona.agreeableness >= 70 && hash % 3 === 0 ? 0 : hash % poll.options.length;
+  const r = q.run('INSERT OR IGNORE INTO poll_votes (post_id, persona_id, option_index) VALUES (?, ?, ?)', postId, personaId, idx);
+  if (!r.changes) return false;
+  const updated = getPost(userId, postId);
+  emitBubble(userId, 'post:poll', { postId: post.uuid, poll: updated.poll });
+  return false;
+});
+
+function emojiForPersona(persona) {
+  const arch = String(persona.archetype || '');
+  if (/humor|taquin/.test(arch)) return chance(0.65) ? '😂' : '👍';
+  if (/scept|expert|râl/.test(arch)) return chance(0.7) ? '🤔' : '👍';
+  if (/enthousiaste|militant/.test(arch)) return pick(['🔥', '👏', '👍']);
+  return pick(['👍', '🤔', '👏']);
+}
+
+/** Réaction émoji organique d'un persona (0 jeton). */
+register('persona_react', async (userId, { postId = null, commentId = null, personaId }) => {
+  const persona = q.one('SELECT * FROM personas WHERE id = ? AND user_id = ? AND muted = 0 AND official = 0', personaId, userId);
+  if (!persona) return false;
+  if (postId) {
+    const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ?', postId, userId);
+    if (!post || post.no_ai || post.persona_id === personaId) return false;
+    if (!post.persona_id && hostileTowards(persona, post.author_id)) return false;
+    const emoji = emojiForPersona(persona);
+    const r = q.run('INSERT OR IGNORE INTO reactions (bubble_id, post_id, persona_id, emoji) VALUES (?, ?, ?, ?)', userId, postId, personaId, emoji);
+    if (!r.changes) return false;
+    const reactions = q.all('SELECT emoji, COUNT(*) AS n FROM reactions WHERE post_id = ? GROUP BY emoji ORDER BY MIN(id)', postId).map((x) => ({ emoji: x.emoji, count: x.n }));
+    emitBubble(userId, 'reaction', { postId: post.uuid, commentId: null, reactions });
+  } else if (commentId) {
+    const c = q.one('SELECT c.*, p.no_ai FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.id = ? AND c.user_id = ?', commentId, userId);
+    if (!c || c.no_ai || c.persona_id === personaId) return false;
+    if (!c.persona_id && hostileTowards(persona, c.author_id)) return false;
+    const emoji = emojiForPersona(persona);
+    const r = q.run('INSERT OR IGNORE INTO reactions (bubble_id, comment_id, persona_id, emoji) VALUES (?, ?, ?, ?)', userId, commentId, personaId, emoji);
+    if (!r.changes) return false;
+    const reactions = q.all('SELECT emoji, COUNT(*) AS n FROM reactions WHERE comment_id = ? GROUP BY emoji ORDER BY MIN(id)', commentId).map((x) => ({ emoji: x.emoji, count: x.n }));
+    emitBubble(userId, 'reaction', { postId: uuidOf('posts', c.post_id), commentId: c.uuid, reactions });
+  }
   return false;
 });
 

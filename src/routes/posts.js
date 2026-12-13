@@ -60,17 +60,6 @@ const readContent = (body, max, what) => {
   return content;
 };
 
-/** Votes locaux (0 jeton) des personas actifs sur un sondage, selon leur propension à être d'accord. */
-function castPersonaPollVotes(bubbleId, postId, options) {
-  const personas = q.all('SELECT id, agreeableness, avatar_seed FROM personas WHERE user_id = ? AND muted = 0 AND official = 0 LIMIT 12', bubbleId);
-  for (const p of personas) {
-    // Choix déterministe mais varié selon le persona et la taille du sondage (0 jeton).
-    const hash = [...String(p.avatar_seed || p.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, postId);
-    const idx = p.agreeableness >= 70 && hash % 3 === 0 ? 0 : hash % options.length;
-    q.run('INSERT OR IGNORE INTO poll_votes (post_id, persona_id, option_index) VALUES (?, ?, ?)', postId, p.id, idx);
-  }
-}
-
 router.post('/', (req, res) => {
   const content = readContent(req.body, 1000, 'post');
   const noAi = !!req.body.noAi;
@@ -82,11 +71,10 @@ router.post('/', (req, res) => {
     articleId = art.id;
   }
   let pollJson = null;
-  let pollOptions = null;
   if (req.body.poll) {
     const raw = Array.isArray(req.body.poll.options) ? req.body.poll.options : [];
     const seen = new Set();
-    pollOptions = [];
+    const pollOptions = [];
     for (const item of raw) {
       const opt = String(item || '').trim().slice(0, 80);
       const key = opt.toLowerCase();
@@ -102,19 +90,16 @@ router.post('/', (req, res) => {
   }
   // Chaque post déclenche une vague de réactions sur les moteurs de l'hôte : un plafond raisonnable par personne.
   rateLimit(`post:${req.user.id}`, 40, 3600_000);
-  const postId = tx(() => {
-    const r = q.run(
-      'INSERT INTO posts (user_id, author_id, article_id, content, no_ai, poll_json) VALUES (?, ?, ?, ?, ?, ?)',
-      req.bubbleId,
-      req.user.id,
-      articleId,
-      content,
-      noAi ? 1 : 0,
-      pollJson
-    );
-    if (pollOptions && !noAi) castPersonaPollVotes(req.bubbleId, r.lastInsertRowid, pollOptions);
-    return r.lastInsertRowid;
-  });
+  const r = q.run(
+    'INSERT INTO posts (user_id, author_id, article_id, content, no_ai, poll_json) VALUES (?, ?, ?, ?, ?, ?)',
+    req.bubbleId,
+    req.user.id,
+    articleId,
+    content,
+    noAi ? 1 : 0,
+    pollJson
+  );
+  const postId = r.lastInsertRowid;
   if (!noAi) enqueue(req.bubbleId, 'analyze_user_post', { postId });
   notifyMentions(req.bubbleId, content, { actorId: req.user.id, postId });
   emitBubble(req.bubbleId, 'post:new', { post: getPost(req.bubbleId, postId) }, { except: req.user.id });

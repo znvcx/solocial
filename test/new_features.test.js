@@ -122,6 +122,8 @@ test('nouvelles fonctionnalités économes en jetons de bout en bout', async () 
   });
   assert.equal(pollPost.status, 201);
   assert.equal(pollPost.json.post.poll.options.length, 2);
+  // Un sondage fraîchement publié commence à 0 vote (les votes IA arrivent progressivement en tâche de fond).
+  assert.equal(pollPost.json.post.poll.totalVotes, 0);
   const pid = pollPost.json.post.id;
 
   const badVote = await host('POST', `/posts/${pid}/vote`, { optionIndex: 9 });

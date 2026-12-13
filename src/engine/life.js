@@ -45,8 +45,8 @@ export function plan(userId, prefs = verbosityOf(q.one('SELECT verbosity FROM us
     // Un commentaire sur un post récent ; les posts de l'utilisateur ont leur chance aussi.
     const preferUser = chance(0.3);
     const post =
-      (preferUser && q.one(`SELECT id, persona_id FROM posts WHERE user_id = ? AND persona_id IS NULL AND created_at >= ? ORDER BY RANDOM() LIMIT 1`, userId, now(-7 * 24 * 3600_000))) ||
-      q.one(`SELECT id, persona_id FROM posts WHERE user_id = ? AND comment_count < 7 AND created_at >= ? ORDER BY RANDOM() LIMIT 1`, userId, now(-3 * 24 * 3600_000));
+      (preferUser && q.one(`SELECT id, persona_id FROM posts WHERE user_id = ? AND persona_id IS NULL AND no_ai = 0 AND created_at >= ? ORDER BY RANDOM() LIMIT 1`, userId, now(-7 * 24 * 3600_000))) ||
+      q.one(`SELECT id, persona_id FROM posts WHERE user_id = ? AND no_ai = 0 AND comment_count < 7 AND created_at >= ? ORDER BY RANDOM() LIMIT 1`, userId, now(-3 * 24 * 3600_000));
     const persona = post && otherPersona(userId, post.persona_id);
     if (post && persona) enqueue(userId, 'persona_comment', { postId: post.id, personaId: persona.id }, rand(0, 30_000));
     return;
@@ -63,12 +63,17 @@ export function plan(userId, prefs = verbosityOf(q.one('SELECT verbosity FROM us
     return;
   }
   if (roll >= share.post + share.comment + share.reply + share.likes) return; // battement sans effet
-  // Une pluie de likes, y compris sur d'anciens posts de l'utilisateur.
-  const posts = q.all('SELECT id FROM posts WHERE user_id = ? AND created_at >= ? ORDER BY RANDOM() LIMIT 4', userId, now(-7 * 24 * 3600_000));
+  // Une pluie de likes, réactions et votes sur les sondages récents (0 jeton).
+  const posts = q.all('SELECT id, poll_json FROM posts WHERE user_id = ? AND no_ai = 0 AND created_at >= ? ORDER BY RANDOM() LIMIT 4', userId, now(-7 * 24 * 3600_000));
   let t = rand(0, 20_000);
   for (let i = 0; i < rand(2, 5) && posts.length; i++) {
     const persona = otherPersona(userId, null);
-    if (persona) enqueue(userId, 'persona_like', { postId: pick(posts).id, personaId: persona.id }, t);
+    if (persona) {
+      const target = pick(posts);
+      enqueue(userId, 'persona_like', { postId: target.id, personaId: persona.id }, t);
+      if (chance(0.25)) enqueue(userId, 'persona_react', { postId: target.id, personaId: persona.id }, t + rand(5_000, 25_000));
+      if (target.poll_json && chance(0.5)) enqueue(userId, 'persona_vote', { postId: target.id, personaId: persona.id }, t + rand(3_000, 20_000));
+    }
     t += rand(10_000, 60_000);
   }
 }

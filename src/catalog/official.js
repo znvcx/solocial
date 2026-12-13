@@ -59,6 +59,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'ia'],
     content: `Moteurs IA : le modèle OpenAI proposé par défaut dans les réglages est désormais gpt-6-luna (tarif indicatif : 0,1 $ / M en entrée, 0,5 $ / M en sortie).`,
   },
+  {
+    version: '0.4.7-a11y',
+    topics: ['solocial', 'nouveautés'],
+    content: `Contraste amélioré pour plusieurs textes secondaires (métadonnées de découverte de flux, domaine des articles partagés, mention « modifié » et plafonds de budget désactivés) afin de rester bien lisible dans tous les thèmes.`,
+  },
 ];
 
 /**

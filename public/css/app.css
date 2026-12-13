@@ -751,7 +751,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .disc-info { flex: 1; min-width: 0; line-height: 1.35; }
 .disc-info strong { display: block; }
 .disc-info p { margin: 2px 0 0; color: var(--ardoise); font-size: var(--t-s); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.disc-info .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; color: var(--ardoise-2); font-size: var(--t-xs); }
+.disc-info .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; color: var(--ardoise); font-size: var(--t-xs); }
 .disc-info .lang { font-weight: 700; color: var(--ardoise); }
 .disc-actions { display: flex; gap: 4px; align-items: center; flex: none; }
 .btn.follow { background: var(--accent); color: var(--sur-accent); min-width: 96px; }
@@ -805,7 +805,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .budget-meter { display: grid; gap: 6px; }
 .budget-meter-row { display: flex; justify-content: space-between; gap: 12px; font-size: var(--t-s); }
 .budget-meter-row span:last-child { font-variant-numeric: tabular-nums; color: var(--ardoise); }
-.budget-meter.off .budget-meter-row span:last-child { color: var(--ardoise-2); }
+.budget-meter.off .budget-meter-row span:last-child { color: var(--ardoise); }
 .budget-bar { height: 8px; border-radius: 999px; background: var(--papier-2); overflow: hidden; }
 .budget-bar span { display: block; height: 100%; border-radius: inherit; background: var(--menthe); transition: width 0.3s; }
 .budget-meter.near .budget-bar span { background: var(--ambre); }
@@ -1027,7 +1027,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 
 /* Carte d'article dans un post */
 .article.is-read strong { color: var(--ardoise); font-weight: 600; }
-.article-dom { color: var(--ardoise-2); }
+.article-dom { color: var(--ardoise); }
 
 /* ---------- Lecteur d'article ---------- */
 .reader { padding: 28px 20px 24px; }
@@ -1073,7 +1073,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 a.chip { transition: background-color 0.15s, color 0.15s; }
 a.chip:hover { background: var(--filet); color: var(--encre); }
 .post-topics { margin-top: 12px; }
-.post-head .edited { color: var(--ardoise-2); font-size: var(--t-xs); }
+.post-head .edited { color: var(--ardoise); font-size: var(--t-xs); }
 .bub { cursor: pointer; }
 .bub:focus-visible { outline: none; }
 .bub:focus-visible circle { stroke: var(--focus-c); stroke-width: 3; }

@@ -333,7 +333,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--filet);
 }
-.stage-head h1 { margin: 0; font-size: var(--t-xl); font-weight: 750; letter-spacing: -0.01em; }
+.stage-head h1, .stage-head .stage-title { margin: 0; font-size: var(--t-xl); font-weight: 750; letter-spacing: -0.01em; }
 .stage-head .sub { color: var(--ardoise); font-size: var(--t-s); }
 .stage-head .back { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; margin-left: -8px; }
 .stage-head .back:hover { background: var(--papier-2); }
@@ -1174,7 +1174,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 
   .stage-head.has-brand .stage-brand { display: flex; }
   .stage-head.has-brand .stage-brand .wordmark { font-size: 1.5rem; }
   .stage-head.has-brand h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .stage-head h1 { font-size: var(--t-l); }
+  .stage-head h1, .stage-head .stage-title { font-size: var(--t-l); }
   .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
   .post, .composer, .comment-form, .notif, .section, .profile { padding-left: 16px; padding-right: 16px; }
   .nav .nav-wide { display: none; }

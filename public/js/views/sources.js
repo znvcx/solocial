@@ -43,7 +43,7 @@ const filterForm = (feeds) => `<form class="filter-form" data-filter-add>
       <label class="field"><span>Mot ou expression</span><input class="input" name="term" minlength="2" maxlength="60" required placeholder="crypto, ligue 1…"></label>
       <label class="field"><span>Action</span><select class="select" name="mode"><option value="mute">Masquer</option><option value="only">Ne garder que</option></select></label>
       <label class="field"><span>Sources</span><select class="select" name="feedId"><option value="">Toutes</option>${feeds.map((f) => `<option value="${esc(f.id)}">${esc(f.title)}</option>`).join('')}</select></label>
-      <button class="btn btn-primary" type="submit">${icon.filter}Ajouter</button>
+      <button class="btn btn-quiet" type="submit">${icon.filter}Ajouter</button>
     </form>
     <p class="form-error" data-filter-error role="alert"></p>`;
 
@@ -79,7 +79,7 @@ export async function render(view, query = '') {
     const cats = [...new Set(feeds.map((f) => f.category))];
     const groups = feeds.reduce((acc, f) => ((acc[f.category] ||= []).push(f), acc), {});
     root.innerHTML = `
-      ${stageHead('Sources', { sub: `${feeds.length} flux suivi${feeds.length > 1 ? 's' : ''}`, right: `<a class="btn btn-primary btn-small" href="#/decouvrir">${icon.compass}Découvrir des sources</a>` })}
+      ${stageHead('Sources', { sub: `${feeds.length} flux suivi${feeds.length > 1 ? 's' : ''}`, right: `<a class="btn btn-quiet btn-small" href="#/decouvrir">${icon.compass}Découvrir des sources</a>` })}
       <section class="section">
         <h2>Ajouter une source</h2>
         <p class="lead">Colle l’adresse d’un flux RSS ou Atom, ou simplement celle d’un site : Solocial cherche son flux tout seul. Pour parcourir les sources par thème, ouvre <a href="#/decouvrir"><b>Découvrir</b></a>.</p>

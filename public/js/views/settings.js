@@ -562,6 +562,12 @@ export async function render(view) {
   };
   pwBtn.addEventListener('click', () => togglePassword(pwForm.hidden));
   $('[data-password-cancel]', pwForm).addEventListener('click', () => togglePassword(false));
+  pwForm.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      togglePassword(false);
+      pwBtn.focus();
+    }
+  });
   pwForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const submit = pwForm.querySelector('[type=submit]');
@@ -592,6 +598,12 @@ export async function render(view) {
   };
   delBtn.addEventListener('click', () => toggleDelete(delForm.hidden));
   $('[data-delete-cancel]', delForm).addEventListener('click', () => toggleDelete(false));
+  delForm.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      toggleDelete(false);
+      delBtn.focus();
+    }
+  });
   delForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const submit = delForm.querySelector('[type=submit]');

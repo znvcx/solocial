@@ -201,11 +201,12 @@ export const skeletons = (n = 3) =>
   ).join('');
 
 /** brand : sur mobile, le logo remplace le titre (gardé pour les lecteurs d'écran). Réservé au fil. */
-export function stageHead(title, { sub = '', back = false, right = '', brand = false } = {}) {
+export function stageHead(title, { sub = '', back = false, right = '', brand = false, tag = 'h1' } = {}) {
+  const cls = tag === 'h1' ? '' : ' class="stage-title"';
   return `<header class="stage-head${brand ? ' has-brand' : ''}">
     ${back ? `<button class="back" type="button" data-action="back" aria-label="Retour">${icon.back}</button>` : ''}
     ${brand ? `<span class="stage-brand" aria-hidden="true">${wordmark()}</span>` : ''}
-    <div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
+    <div><${tag}${cls}>${title}</${tag}>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
     <span class="spacer"></span>${right}
   </header>`;
 }
@@ -255,7 +256,7 @@ function engineBanner() {
 // ---------------------------------------------------------------- lecteur RSS
 
 /** Une ligne de la liste d'articles. */
-export function articleRow(a) {
+export function articleRow(a, { heading = 'h2' } = {}) {
   const img = safeUrl(a.image);
   const date = a.publishedAt || a.sortAt;
   return `<article class="art${a.read ? ' is-read' : ''}${a.starred ? ' is-starred' : ''}" data-article-id="${esc(a.id)}" data-open-article>
@@ -263,7 +264,7 @@ export function articleRow(a) {
     <div class="art-main">
       ${a.reason ? `<p class="why">${reasonText(a.reason)}</p>` : ''}
       <div class="art-meta"><span class="art-src">${esc(a.feed.title || a.domain || '')}</span><time datetime="${esc(date)}" title="${esc(fullDate(date))}" data-time>${timeAgo(date)}</time>${a.postId ? `<a class="art-shared" href="#/post/${esc(a.postId)}" data-stop title="Partagé dans ta bulle">${icon.chat}discussion</a>` : ''}</div>
-      <h3 class="art-title"><a href="#/article/${esc(a.id)}" data-stop data-article-link="${esc(a.id)}">${esc(a.title)}</a></h3>
+      <${heading} class="art-title"><a href="#/article/${esc(a.id)}" data-stop data-article-link="${esc(a.id)}">${esc(a.title)}</a></${heading}>
       ${a.summary ? `<p class="art-sum">${esc(a.summary)}</p>` : ''}
     </div>
     ${img ? `<img class="art-img" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}

@@ -98,7 +98,7 @@ export function startKeyboard() {
   window.addEventListener('hashchange', () => (gPending = 0));
 
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || dialog?.open) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || $('dialog[open]')) return;
     if (!document.querySelector('.shell')) return; // pas avant la connexion
     const k = e.key;
     if (Date.now() - gPending < 1500 && GOTO[k]) {

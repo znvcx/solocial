@@ -40,7 +40,7 @@ export async function render(view, query = '') {
       }
       const section = (title, n, html) => (n ? `<h2 class="list-title">${title} <small>${n}${n >= 20 ? '+' : ''}</small></h2>${html}` : '');
       out.innerHTML =
-        section('Articles', r.articles.length, r.articles.map(articleRow).join('')) +
+        section('Articles', r.articles.length, r.articles.map((a) => articleRow(a, { heading: 'h3' })).join('')) +
         section('Posts', r.posts.length, r.posts.map((p) => postCard(p)).join('')) +
         section(
           'Commentaires',
@@ -79,7 +79,7 @@ export async function render(view, query = '') {
       const key = act.dataset.act === 'star' ? 'starred' : 'read';
       try {
         const r = await api.patch(`/articles/${row.dataset.articleId}`, { [key]: act.getAttribute('aria-pressed') !== 'true' });
-        row.outerHTML = articleRow(r.article);
+        row.outerHTML = articleRow(r.article, { heading: 'h3' });
         setArticlesBadge(r.unread);
       } catch (err) {
         toastError(err);

@@ -44,6 +44,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'nouveautés'],
     content: `Petite amélioration de confort (v0.4.7) : les boutons d’action (envoi, suppression, rafraîchissement de flux, gestion de la bulle et des moteurs IA) se désactivent désormais pendant le chargement pour éviter les doubles clics.`,
   },
+  {
+    version: '0.4.7-ux',
+    topics: ['solocial', 'nouveautés'],
+    content: `Améliorations d’accessibilité et de navigation au clavier : la touche Échap ferme proprement les modales et les formulaires de réglages sans quitter la page, et la hiérarchie des titres a été affinée dans le lecteur d’articles.`,
+  },
 ];
 
 /**

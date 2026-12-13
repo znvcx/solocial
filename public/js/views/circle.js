@@ -239,8 +239,9 @@ export function openSendDialog(postId) {
   if (!others.length) return toast('Personne d’autre dans ta bulle pour l’instant. Invite tes proches depuis la page Proches.');
   const dlg = document.createElement('dialog');
   dlg.className = 'dialog send-dialog';
+  dlg.setAttribute('aria-labelledby', 'send-title');
   dlg.innerHTML = `<form method="dialog" data-send>
-    <h2>Montrer ce post à…</h2>
+    <h2 id="send-title">Montrer ce post à…</h2>
     <div class="send-people">${others
       .map((h) => `<label class="send-person"><input type="checkbox" name="to" value="${esc(h.id)}"${others.length === 1 ? ' checked' : ''}>${avatar(h, 32, { halo: true })}<span>${esc(h.name)}</span></label>`)
       .join('')}</div>
@@ -255,6 +256,7 @@ export function openSendDialog(postId) {
     dlg.remove();
   };
   dlg.addEventListener('cancel', close);
+  dlg.addEventListener('click', (e) => e.target === dlg && close());
   $('[data-cancel]', dlg).addEventListener('click', close);
   $('[data-send]', dlg).addEventListener('submit', async (e) => {
     e.preventDefault();

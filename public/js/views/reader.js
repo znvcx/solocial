@@ -82,6 +82,7 @@ export async function render(view, id) {
   root.innerHTML = `
     ${stageHead(esc(a.feed.title || 'Article'), {
       back: true,
+      tag: 'p',
       sub: esc(a.domain || ''),
       right: `${prev ? `<a class="icon-btn" href="#/article/${prev}" aria-label="Article précédent" title="Article précédent (k)" data-nav-prev>${icon.back}</a>` : ''}${
         next ? `<a class="icon-btn flip" href="#/article/${next}" aria-label="Article suivant" title="Article suivant (j)" data-nav-next>${icon.back}</a>` : ''

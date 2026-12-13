@@ -11,7 +11,7 @@ export function subscribe(userId, res) {
   if (set.size >= MAX_STREAMS_PER_USER) {
     const oldest = set.values().next().value;
     set.delete(oldest);
-    oldest.end();
+    if (!oldest.writableEnded && !oldest.destroyed) oldest.end();
   }
   set.add(res);
   return () => {
@@ -25,13 +25,28 @@ export function emit(userId, type, data = {}) {
   const set = clients.get(userId);
   if (!set) return;
   const frame = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of set) res.write(frame);
+  for (const res of set) {
+    if (res.writableEnded || res.destroyed) {
+      set.delete(res);
+      continue;
+    }
+    try {
+      res.write(frame);
+    } catch {
+      set.delete(res);
+    }
+  }
+  if (set.size === 0) clients.delete(userId);
 }
 
 export const isOnline = (userId) => clients.has(userId);
 
 /** À l'arrêt du serveur : ferme tous les flux temps réel (le navigateur se reconnectera seul). */
 export function closeAll() {
-  for (const set of clients.values()) for (const res of set) res.end();
+  for (const set of clients.values()) {
+    for (const res of set) {
+      if (!res.writableEnded && !res.destroyed) res.end();
+    }
+  }
   clients.clear();
 }

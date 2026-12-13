@@ -125,7 +125,7 @@ async function readKeyFields(userId, body, current = null) {
     }
   }
   const keyEnc = newKey ? encrypt(newKey, apiKeyContext(userId)) : keptEnc;
-  const keyHint = newKey ? newKey.slice(-4) : keyEnc ? current?.key_hint || null : null;
+  const keyHint = newKey ? (newKey.length >= 12 ? newKey.slice(-4) : null) : keyEnc ? current?.key_hint || null : null;
   if (spec.needsKey && !keyEnc) throw new HttpError(400, `Colle ta clé API ${spec.label}.`);
   const label = body.label !== undefined ? String(body.label).trim().slice(0, 40) || null : current?.label ?? null;
   return { provider, model, baseUrl, keyEnc, keyHint, label };

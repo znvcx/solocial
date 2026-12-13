@@ -14,6 +14,7 @@ export async function complete({ apiKey, model }, { system, prompt, maxTokens })
       system,
       messages: [{ role: 'user', content: prompt }],
     }),
+    redirect: 'error',
     signal: AbortSignal.timeout(90_000),
   });
   if (!res.ok) throw await httpError('anthropic', res, apiKey);

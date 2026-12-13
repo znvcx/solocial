@@ -1,8 +1,8 @@
 [
   { "id": "secu-sql", "area": "sécurité", "title": "Injections SQL (SQLite)", "scope": "fix",
     "focus": "Cherche les requêtes SQL construites par concaténation ou interpolation dans src/ : toute valeur dynamique doit passer par des paramètres liés (?) dans q.one / q.all / q.run." },
-  { "id": "secu-xss", "area": "sécurité", "title": "XSS dans la SPA et le mode lecture", "scope": "fix",
-    "focus": "Relis public/js/ (innerHTML, insertAdjacentHTML, template literals HTML) et src/services/reader.js : vérifie l'échappement systématique des contenus RSS, articles, commentaires et profils." },
+  { "id": "secu-xss", "area": "sécurité", "title": "XSS dans la SPA, mode lecture et CSP serveur", "scope": "fix",
+    "focus": "Relis public/js/ (innerHTML, insertAdjacentHTML, template literals HTML), src/services/reader.js et src/server.js (CSP, en-têtes HTTP, limites JSON) : vérifie l'échappement systématique des contenus RSS, articles, commentaires et profils." },
   { "id": "secu-bulle", "area": "sécurité", "title": "Cloisonnement entre bulles et permissions des proches", "scope": "fix", "sensitive": true,
     "focus": "Vérifie dans src/routes/, src/services/ (circle.js, avatars.js) et src/lib/bubble.js que les lectures/écritures de contenu filtrent par req.bubbleId, les tables personnelles par req.user.id, les actions réservées à l'hôte/co-hôte par bubble_role, et que les avatars ne fuient pas hors de la bulle." },
   { "id": "secu-auth", "area": "sécurité", "title": "Sessions, CSRF et mots de passe", "scope": "fix", "sensitive": true,
@@ -20,6 +20,10 @@
     "focus": "Relis src/llm/ et src/services/usage.js : timeouts, parsing JSON tolérant, bascule entre moteurs en panne, calcul des coûts et mode démo sans clé." },
   { "id": "bugs-budget-avatars", "area": "bugs", "title": "Budget IA et traitement des avatars", "scope": "fix",
     "focus": "Relis src/services/budget.js, public/js/views/budget.js et src/services/avatars.js : vérifie le calcul des dépenses et plafonds UTC, la suspension/reprise des jobs au plafond, le filtrage des formats d'image (sniffFormat), les limites sharp et la purge des fichiers orphelins." },
+  { "id": "bugs-fil-social", "area": "bugs", "title": "Fil « Pour toi », posts, relations et notifications", "scope": "fix",
+    "focus": "Relis src/services/ (ranking.js, posts.js, relations.js, notifications.js, tone.js, tuning.js, official.js) et src/routes/ (posts.js, social.js) : classement « Pour toi » et pagination at/offset, sondages, réactions, signets, mentions @pseudo, humeur/dérive et annonces @solocial." },
+  { "id": "bugs-spa-etat", "area": "bugs", "title": "Routeur SPA, client SSE, présence et état local", "scope": "fix",
+    "focus": "Relis public/js/ (app.js, api.js, state.js, presence.js, offline.js, bubble.js) : reconnexion SSE et nettoyage des écouteurs, état périmé après déconnexion ou changement de bulle, gestion d'erreurs HTTP non JSON et minuteurs de présence." },
 
   { "id": "qualite-erreurs", "area": "qualité", "title": "Gestion des erreurs et code mort", "scope": "fix",
     "focus": "Cherche les catch vides, erreurs avalées sans log, promesses non attendues et fonctions/imports inutilisés dans src/ et public/js/." },

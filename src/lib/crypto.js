@@ -22,6 +22,7 @@ export function encrypt(plain, context) {
 export function decrypt(payload, context) {
   const [v, iv, tag, data] = String(payload).split('.');
   if (v !== 'v1' && v !== 'v2') throw new Error('Format de chiffrement inconnu');
+  if (v === 'v2' && !context) throw new Error('Contexte de chiffrement manquant');
   const decipher = crypto.createDecipheriv('aes-256-gcm', v === 'v2' ? keyV2 : keyV1, Buffer.from(iv, 'base64url'));
   if (v === 'v2') decipher.setAAD(Buffer.from(String(context), 'utf8'));
   decipher.setAuthTag(Buffer.from(tag, 'base64url'));

@@ -1,7 +1,7 @@
 import * as openai from './providers/openai.js';
 import * as anthropic from './providers/anthropic.js';
 import * as gemini from './providers/gemini.js';
-import { LLMError } from './errors.js';
+import { LLMError, redactSecret } from './errors.js';
 
 export { LLMError };
 
@@ -29,7 +29,7 @@ export async function completeJSON(ai, { system, prompt, maxTokens = 900, onUsag
   } catch (err) {
     if (err instanceof LLMError) throw err;
     const reason = err.name === 'TimeoutError' || err.cause?.name === 'TimeoutError' ? 'délai dépassé' : err.message;
-    throw new LLMError(`Impossible de joindre ${ai.provider} : ${reason}`, { provider: ai.provider });
+    throw new LLMError(`Impossible de joindre ${ai.provider} : ${redactSecret(reason, ai.apiKey)}`, { provider: ai.provider });
   }
   return parseJSON(text);
 }

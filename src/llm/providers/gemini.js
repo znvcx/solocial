@@ -31,6 +31,7 @@ export async function complete({ apiKey, model }, { system, prompt, maxTokens })
         ...(thinking ? { thinkingConfig: thinking } : {}),
       },
     }),
+    redirect: 'error',
     signal: AbortSignal.timeout(90_000),
   });
   if (!res.ok) throw await httpError('gemini', res, apiKey);

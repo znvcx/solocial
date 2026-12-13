@@ -197,10 +197,15 @@ export function pickDiverse(userId, { topics = [], n = 3, exclude = [] } = {}) {
 
 // ---------------------------------------------------------------- gestion par l'utilisateur
 
-const clip = (v, n) => String(v ?? '').trim().slice(0, n);
+const cleanInline = (v) =>
+  String(v ?? '')
+    .replace(/[\p{C}\s]+/gu, ' ')
+    .replace(/[<>]/g, (c) => (c === '<' ? '‹' : '›'))
+    .trim();
+const clip = (v, n) => cleanInline(v).slice(0, n);
 export const cleanInterests = (v) =>
   [...new Set((Array.isArray(v) ? v : String(v || '').split(','))
-    .map((t) => String(t).toLowerCase().trim().slice(0, 32))
+    .map((t) => cleanInline(t).toLowerCase().slice(0, 32))
     .filter(Boolean))].slice(0, 8);
 
 /** Un membre créé à la main : les champs laissés vides sont tirés au sort comme pour le casting. */

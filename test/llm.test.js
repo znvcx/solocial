@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseJSON, LLMError } from '../src/llm/index.js';
+import { parseJSON, completeJSON, LLMError } from '../src/llm/index.js';
 
 test('parseJSON lit un objet ou tableau brut ou entouré de balises Markdown', () => {
   assert.deepEqual(parseJSON('{"ok":true}'), { ok: true });
@@ -31,5 +31,25 @@ test('parseJSON rejette les primitives JSON et les sorties vides avec badOutput'
       () => parseJSON(bad),
       (err) => err instanceof LLMError && err.badOutput === true
     );
+  }
+});
+
+test('completeJSON masque la clé API dans les erreurs réseau non-LLMError', async () => {
+  const origFetch = globalThis.fetch;
+  const secret = 'mon-jeton-secret-12345';
+  globalThis.fetch = async () => {
+    throw new Error(`ECONNREFUSED avec ${secret} et Bearer tok_xyz`);
+  };
+  try {
+    await assert.rejects(
+      () => completeJSON({ provider: 'openai', model: 'gpt-test', apiKey: secret }, { system: 's', prompt: 'p' }),
+      (err) =>
+        err instanceof LLMError &&
+        !err.message.includes(secret) &&
+        !err.message.includes('tok_xyz') &&
+        err.message.includes('***')
+    );
+  } finally {
+    globalThis.fetch = origFetch;
   }
 });

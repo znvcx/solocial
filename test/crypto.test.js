@@ -30,6 +30,8 @@ test('v2 : aller-retour, et illisible dans le contexte d’un autre utilisateur'
   assert.match(enc, /^v2\./);
   assert.equal(decrypt(enc, apiKeyContext(1)), 'sk-abc');
   assert.throws(() => decrypt(enc, apiKeyContext(2)));
+  assert.throws(() => decrypt(enc), /Contexte/);
+  assert.throws(() => decrypt(enc, ''), /Contexte/);
   assert.throws(() => encrypt('sk-abc'), /Contexte/);
 });
 

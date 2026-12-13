@@ -15,7 +15,7 @@ export class LLMError extends Error {
 
 const NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openai_compatible: 'ton serveur compatible OpenAI' };
 
-function redactSecret(text, apiKey) {
+export function redactSecret(text, apiKey) {
   let out = String(text || '');
   if (apiKey && apiKey.length >= 4) out = out.replaceAll(apiKey, '***');
   return out

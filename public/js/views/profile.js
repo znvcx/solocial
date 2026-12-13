@@ -95,6 +95,7 @@ export async function render(view, handle) {
           ? savedPosts.map((p) => postCard(p)).join('')
           : '<div class="empty"><h2>Aucun post enregistré</h2><p>Clique sur le signet d’un post pour le retrouver ici.</p></div>';
       } catch (err) {
+        box.innerHTML = `<div class="empty"><h2>Impossible de charger</h2><p>${esc(err.message)}</p></div>`;
         toastError(err);
       }
     });

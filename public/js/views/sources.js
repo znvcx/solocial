@@ -166,9 +166,14 @@ export async function render(view, query = '') {
 
   root.addEventListener('change', async (e) => {
     if (!e.target.matches('[data-opml]')) return;
-    const file = e.target.files[0];
+    const input = e.target;
+    const file = input.files[0];
+    input.value = '';
     if (!file) return;
     if (file.size > 2_000_000) return toastError(new Error('Ce fichier est trop lourd (2 Mo maximum).'));
+    const btn = input.closest('.file-btn');
+    input.disabled = true;
+    btn?.setAttribute('aria-busy', 'true');
     try {
       toast('Import en cours…', { timeout: 2000 });
       const r = await api.post('/feeds/opml', { opml: await file.text() });
@@ -177,6 +182,8 @@ export async function render(view, query = '') {
       draw();
       toast(`${r.added} source${r.added > 1 ? 's' : ''} importée${r.added > 1 ? 's' : ''} sur ${r.found}.${r.errors.length ? ` ${r.errors.length} ignorée${r.errors.length > 1 ? 's' : ''}.` : ''}`, { timeout: 6000 });
     } catch (err) {
+      input.disabled = false;
+      btn?.removeAttribute('aria-busy');
       toastError(err);
     }
   });

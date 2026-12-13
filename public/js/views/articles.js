@@ -211,6 +211,8 @@ export async function render(view, query = '') {
     if (!n) return toast('Tout est déjà lu.');
     const where = feed ? `de « ${feed.title} »` : scope.category ? `de la catégorie ${scope.category}` : 'de toutes tes sources';
     if (n > 10 && !confirm(`Marquer comme lus les ${n} articles ${where} ?`)) return;
+    const btn = $('[data-action="read-all"]', root);
+    if (btn) btn.disabled = true;
     try {
       const r = await api.post('/articles/read-all', { feed: scope.feed, category: scope.feed ? null : scope.category, until: loadedAt });
       Object.assign(counts, r);
@@ -228,6 +230,8 @@ export async function render(view, query = '') {
       setSub();
     } catch (err) {
       toastError(err);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 

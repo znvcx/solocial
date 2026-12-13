@@ -450,8 +450,15 @@ app.addEventListener('click', async (e) => {
           const card = postEl.cloneNode(true);
           if (!location.hash.startsWith('#/post/')) postEl.replaceWith(Object.assign(document.createElement('div'), { className: 'hidden-note', innerHTML: `<p>Post écarté de ton fil${topics.length ? ` : tu verras moins de « ${esc(topics.slice(0, 2).join(' », « '))} »` : ''}.</p><button class="btn btn-ghost btn-small" type="button" data-undo-hide="${esc(id)}">Annuler</button>` }));
           document.querySelector(`[data-undo-hide="${id}"]`)?.addEventListener('click', async (ev) => {
-            await api.post(`/posts/${id}/hide`, { undo: true }).catch(toastError);
-            ev.target.closest('.hidden-note').replaceWith(card);
+            const btn = ev.currentTarget;
+            btn.disabled = true;
+            try {
+              await api.post(`/posts/${id}/hide`, { undo: true });
+              btn.closest('.hidden-note').replaceWith(card);
+            } catch (err) {
+              btn.disabled = false;
+              toastError(err);
+            }
           });
           if (location.hash.startsWith('#/post/')) toast('Noté : tu verras moins de posts de ce genre.');
         } catch (err) {
@@ -510,10 +517,12 @@ app.addEventListener('click', async (e) => {
       case 'vote-poll': {
         e.stopPropagation();
         const id = postEl.dataset.postId;
+        action.disabled = true;
         try {
           const { poll } = await api.post(`/posts/${id}/vote`, { optionIndex: Number(action.dataset.opt) });
           $$(`[data-post-id="${id}"] [data-poll]`).forEach((el) => (el.outerHTML = pollBlock(poll)));
         } catch (err) {
+          action.disabled = false;
           toastError(err);
         }
         return;

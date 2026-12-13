@@ -64,6 +64,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'nouveautés'],
     content: `Contraste amélioré pour plusieurs textes secondaires (métadonnées de découverte de flux, domaine des articles partagés, mention « modifié » et plafonds de budget désactivés) afin de rester bien lisible dans tous les thèmes.`,
   },
+  {
+    version: '0.4.7-ux-errors',
+    topics: ['solocial', 'nouveautés'],
+    content: `Meilleur retour pendant les chargements et en cas d’erreur : l’import OPML, « Tout marquer comme lu » et le vote dans les sondages bloquent les doubles clics ; l’annulation d’un masquage de post et l’onglet des posts enregistrés affichent correctement les erreurs au lieu de rester figés.`,
+  },
 ];
 
 /**

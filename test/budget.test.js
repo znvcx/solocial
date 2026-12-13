@@ -9,7 +9,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-budget-')
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 const { q, db } = await import('../src/db/index.js');
 const { budgetState, checkBudget, isBlocked, readCap, sharedBudget } = await import('../src/services/budget.js');
-const { verbosityOf, mergeVerbosity, lifeShares, ambientCommentChance, DEFAULTS, SHARE } = await import('../src/services/tuning.js');
+const { verbosityOf, mergeVerbosity, lifeShares, ambientCommentChance, lengthOf, LENGTHS, DEFAULTS, SHARE } = await import('../src/services/tuning.js');
 const { actionsPerHour } = await import('../src/services/verbosity.js');
 const { onUserPost, onUserComment } = await import('../src/engine/mirror.js');
 
@@ -106,9 +106,18 @@ test('un moteur sans tarif connu est signalé, pas compté', () => {
 test('verbosityOf : valeurs par défaut, valeurs invalides ignorées', () => {
   assert.deepEqual(verbosityOf({ verbosity: null }), { ...DEFAULTS });
   assert.deepEqual(verbosityOf({ verbosity: '{"posts":0,"length":9,"bidon":1}' }), { ...DEFAULTS, posts: 0 });
+  assert.deepEqual(verbosityOf({ verbosity: '{invalide' }), { ...DEFAULTS });
   assert.equal(mergeVerbosity(DEFAULTS, { posts: 4 }), null);
   assert.equal(mergeVerbosity(DEFAULTS, { inconnu: 1 }), null);
+  assert.equal(mergeVerbosity(DEFAULTS, []), null);
   assert.deepEqual(mergeVerbosity(DEFAULTS, { replies: 0, length: 2 }), { ...DEFAULTS, replies: 0, length: 2 });
+});
+
+test('lengthOf : choix valide et repli sur la longueur normale', () => {
+  assert.equal(lengthOf({ length: 0 }), LENGTHS[0]);
+  assert.equal(lengthOf({ length: 2 }), LENGTHS[2]);
+  assert.equal(lengthOf({ length: 99 }), LENGTHS[DEFAULTS.length]);
+  assert.equal(lengthOf({}), LENGTHS[DEFAULTS.length]);
 });
 
 test('lifeShares : « Normal » reprend les parts historiques, « Jamais » coupe, « Beaucoup » reste une probabilité', () => {

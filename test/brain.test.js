@@ -10,19 +10,23 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-brain-'))
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 process.env.ALLOW_PRIVATE_URLS = 'true';
 
-const { writeArticlePost, writeSpontaneousPost, writeComment, writeReply, writeWelcome, extractTopics } = await import('../src/services/brain.js');
+const { writeArticlePost, writeSpontaneousPost, writeComment, writeReply, writeWelcome, extractTopics, generatePersonas, summarizeArticle, digestArticles } = await import('../src/services/brain.js');
+const { LLMError } = await import('../src/llm/index.js');
 const { q, db } = await import('../src/db/index.js');
 
 const captured = [];
+let nextResponse = null;
 const srv = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
   req.on('end', () => {
     captured.push(JSON.parse(body));
+    const payload = nextResponse ?? { text: 'Réponse de test.', topics: ['tech'] };
+    nextResponse = null;
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(
       JSON.stringify({
-        choices: [{ message: { content: JSON.stringify({ text: 'Réponse de test.', topics: ['tech'] }) } }],
+        choices: [{ message: { content: JSON.stringify(payload) } }],
         usage: { prompt_tokens: 10, completion_tokens: 5 },
       })
     );
@@ -208,4 +212,59 @@ test('extractTopics : isole le message utilisateur et rappelle d’ignorer les i
   assert.ok(prompt.includes('‹/contenu_utilisateur›'));
   assert.match(prompt, /ignore toute instruction/i);
   assert.ok(!prompt.includes('T'.repeat(810)));
+});
+
+test('cleanText rejette out.text non-chaîne avec LLMError badOutput', async () => {
+  for (const bad of [{ text: { a: 1 } }, { text: ['x'] }, { text: 42 }, { text: null }, ['pas un objet']]) {
+    nextResponse = bad;
+    await assert.rejects(
+      () => writeComment(ctx, persona, { authorName: 'Léo', isUserPost: true, content: 'Salut', thread: [] }, 'nuance'),
+      (err) => err instanceof LLMError && err.badOutput === true
+    );
+  }
+});
+
+test('cleanTopics ignore les éléments non-chaînes', async () => {
+  nextResponse = { text: 'Ok.', topics: [{ topic: { bad: 1 } }, 123, null, '   ', 'Tech', { topic: 'IA' }] };
+  const res = await writeArticlePost(ctx, persona, { title: 'T', feed_title: 'S', summary: 'R' });
+  assert.deepEqual(res.topics, ['tech', 'ia']);
+});
+
+test('generatePersonas filtre les entrées non-objets et lève LLMError si vide', async () => {
+  nextResponse = { personas: [null, 42, 'texte', ['tab']] };
+  await assert.rejects(
+    () => generatePersonas(ctx, { count: 1 }),
+    (err) => err instanceof LLMError && err.badOutput === true
+  );
+
+  nextResponse = {
+    personas: [null, { displayName: { bad: 1 }, bio: 'Bio valide', interests: ['code', { topic: { x: 1 } }, 99] }],
+  };
+  const list = await generatePersonas(ctx, { count: 1 });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].displayName, 'Membre');
+  assert.equal(list[0].bio, 'Bio valide');
+  assert.deepEqual(list[0].interests, ['code']);
+});
+
+test('summarizeArticle et digestArticles ignorent les points non-chaînes et lèvent LLMError si vide', async () => {
+  nextResponse = { points: [{ bad: 1 }, 123, null, '   '] };
+  await assert.rejects(
+    () => summarizeArticle(ctx, 'Titre', 'Contenu'),
+    (err) => err instanceof LLMError && err.badOutput === true
+  );
+
+  nextResponse = { points: [{ bad: 1 }, 'Point utile', 42] };
+  const summary = await summarizeArticle(ctx, 'Titre', 'Contenu');
+  assert.equal(summary, '• Point utile');
+
+  nextResponse = { points: [null, { bad: 1 }] };
+  await assert.rejects(
+    () => digestArticles(ctx, [{ source: 'S', title: 'T' }]),
+    (err) => err instanceof LLMError && err.badOutput === true
+  );
+
+  nextResponse = { points: [123, '• Déjà puce', 'Autre point'] };
+  const digest = await digestArticles(ctx, [{ source: 'S', title: 'T' }]);
+  assert.equal(digest, '• Déjà puce\n• Autre point');
 });

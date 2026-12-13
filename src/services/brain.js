@@ -85,6 +85,7 @@ function personaSystem(ctx, p) {
 
 function cleanText(out, max = 600) {
   let text = typeof out === 'string' ? out : out?.text;
+  if (typeof text !== 'string') throw new LLMError('Le modèle a renvoyé un texte vide.', { badOutput: true });
   text = noEmDash(text)
     .replace(/^["«»“”\s]+|["«»“”\s]+$/g, '')
     .replace(/^@\w+\s*:\s*/, '');
@@ -95,8 +96,9 @@ function cleanText(out, max = 600) {
 const cleanTopics = (list) =>
   (Array.isArray(list) ? list : [])
     .map((t) => (typeof t === 'string' ? t : t?.topic))
+    .filter((t) => typeof t === 'string')
+    .map((t) => t.toLowerCase().trim().slice(0, 32))
     .filter(Boolean)
-    .map((t) => String(t).toLowerCase().trim().slice(0, 32))
     .slice(0, 4);
 
 // ---------------------------------------------------------------------------
@@ -132,15 +134,17 @@ Identifiants déjà pris : ${takenHandles.join(', ') || 'aucun'}.
 Format : {"personas":[{"displayName":"Prénom Nom ou pseudo","handle":"identifiant_minuscule_sans_espace","bio":"bio à la première personne, 110 caractères max","tone":"2 à 4 adjectifs","style":"tics d'écriture concrets (ponctuation, émojis, expressions fétiches)","worldview":"2 ou 3 convictions tranchées et ce qui l'agace, en une ou deux phrases","stance":"fan|curieux|taquin|expert","interests":["3 à 5 sujets courts en minuscules"],"activity":3}]}`,
     maxTokens: 420 * count + 400,
   });
-  const list = Array.isArray(out) ? out : out.personas;
-  if (!Array.isArray(list) || !list.length) throw new LLMError("Le modèle n'a pas renvoyé de profils.", { badOutput: true });
+  const rawList = Array.isArray(out) ? out : out.personas;
+  const list = (Array.isArray(rawList) ? rawList : []).filter((p) => p && typeof p === 'object' && !Array.isArray(p));
+  if (!list.length) throw new LLMError("Le modèle n'a pas renvoyé de profils.", { badOutput: true });
+  const str = (v) => (typeof v === 'string' ? v : '');
   return list.slice(0, count).map((p, i) => ({
-    displayName: truncate(noEmDash(p.displayName || p.name || 'Membre'), 40),
-    handle: slugHandle(p.handle || p.displayName),
-    bio: truncate(noEmDash(p.bio), 160),
-    tone: truncate(noEmDash(p.tone), 80),
-    style: truncate(noEmDash(p.style), 160),
-    worldview: truncate(noEmDash(p.worldview), 300),
+    displayName: truncate(noEmDash(str(p.displayName) || str(p.name) || 'Membre'), 40),
+    handle: slugHandle(str(p.handle) || str(p.displayName)),
+    bio: truncate(noEmDash(str(p.bio)), 160),
+    tone: truncate(noEmDash(str(p.tone)), 80),
+    style: truncate(noEmDash(str(p.style)), 160),
+    worldview: truncate(noEmDash(str(p.worldview)), 300),
     stance: ['fan', 'curieux', 'taquin', 'expert'].includes(p.stance) ? p.stance : 'curieux',
     interests: cleanTopics(p.interests),
     activity: Math.min(5, Math.max(1, Number.parseInt(p.activity, 10) || 3)),
@@ -307,8 +311,8 @@ weight entre 0.3 (évoqué en passant) et 1 (sujet principal).
 Format : {"topics":[{"topic":"…","weight":1}]}`,
       maxTokens: OUT.topics,
     });
-    const list = (out.topics || []).filter((t) => t?.topic);
-    return list.slice(0, 4).map((t) => ({ topic: String(t.topic).toLowerCase().trim().slice(0, 32), weight: Math.min(1, Math.max(0.2, Number(t.weight) || 0.6)) }));
+    const list = (Array.isArray(out.topics) ? out.topics : []).filter((t) => typeof t?.topic === 'string' && t.topic.trim());
+    return list.slice(0, 4).map((t) => ({ topic: t.topic.toLowerCase().trim().slice(0, 32), weight: Math.min(1, Math.max(0.2, Number(t.weight) || 0.6)) }));
   } catch (err) {
     if (err instanceof LLMError && err.fatal) throw err;
     return demo.extractTopics(text);
@@ -319,6 +323,16 @@ export async function ping(ctx) {
   if (isDemo(ctx)) return { ok: true };
   const out = await call(ctx, { system: 'Réponds uniquement en JSON.', prompt: 'Réponds exactement {"ok":true}', maxTokens: 50, force: true });
   return { ok: out.ok === true || out.ok === 'true' };
+}
+
+function cleanPoints(points, max, emptyMsg) {
+  const pts = (Array.isArray(points) ? points : [])
+    .filter((p) => typeof p === 'string')
+    .map((p) => noEmDash(p.trim()))
+    .filter(Boolean)
+    .slice(0, max);
+  if (!pts.length) throw new LLMError(emptyMsg, { badOutput: true });
+  return pts.map((p) => (p.startsWith('•') ? p : `• ${p}`)).join('\n');
 }
 
 /** Résumé ultra-concis en 3 points (entrée tronquée à 2400 car., sortie plafonnée à 180 jetons). */
@@ -333,12 +347,7 @@ Donne 3 points essentiels, 120 caractères max par point.
 Format : {"points":["…","…","…"]}`,
     maxTokens: 180,
   });
-  const pts = (Array.isArray(out.points) ? out.points : [])
-    .map((p) => noEmDash(String(p || '').trim()))
-    .filter(Boolean)
-    .slice(0, 4);
-  if (!pts.length) throw new LLMError('Le modèle a renvoyé un résumé vide.', { badOutput: true });
-  return pts.map((p) => (p.startsWith('•') ? p : `• ${p}`)).join('\n');
+  return cleanPoints(out.points, 4, 'Le modèle a renvoyé un résumé vide.');
 }
 
 /** Synthèse des titres non lus (n'envoie que les titres, jamais le texte des articles). */
@@ -353,10 +362,5 @@ Regroupe les thèmes principaux en 3 à 5 points courts (puces "• "), 130 cara
 Format : {"points":["…"]}`,
     maxTokens: 240,
   });
-  const pts = (Array.isArray(out.points) ? out.points : [])
-    .map((p) => noEmDash(String(p || '').trim()))
-    .filter(Boolean)
-    .slice(0, 6);
-  if (!pts.length) throw new LLMError('Le modèle a renvoyé une synthèse vide.', { badOutput: true });
-  return pts.map((p) => (p.startsWith('•') ? p : `• ${p}`)).join('\n');
+  return cleanPoints(out.points, 6, 'Le modèle a renvoyé une synthèse vide.');
 }

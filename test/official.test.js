@@ -176,6 +176,17 @@ test('service officiel : idempotence, intervalle des astuces « Saviez-vous que�
     assert.equal(q.all("SELECT key FROM official_posts WHERE user_id = ? AND key LIKE 'tip:%'", uid).length, 2);
     assert.ok(TIPS.length >= 2);
 
+    // Une annonce publiée avec un ancien texte prend le nouveau.
+    const { createHash } = await import('node:crypto');
+    const { rewordAnnouncements } = await import('../src/services/official.js');
+    const last = CHANGELOG.at(-1);
+    const was = last.was;
+    last.was = createHash('sha256').update('ancien texte').digest('hex').slice(0, 16);
+    q.run('UPDATE posts SET content = ? WHERE id = ?', 'ancien texte', created[0]);
+    rewordAnnouncements();
+    last.was = was;
+    assert.equal(q.one('SELECT content FROM posts WHERE id = ?', created[0]).content, last.content);
+
     // En sourdine : aucune astuce publiée.
     q.run('UPDATE personas SET muted = 1 WHERE id = ?', p1.id);
     assert.equal(maybePostOfficialTip(uid, { nowMs: future + 100 * 3600_000, emit: false }), null);

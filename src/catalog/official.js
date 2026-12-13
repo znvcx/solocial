@@ -15,112 +15,124 @@ export const OFFICIAL_PROFILE = {
 /**
  * Journal des versions, du plus ancien au plus récent.
  * Lorsqu'une nouvelle version est ajoutée ici, chaque bulle existante reçoit l'annonce une seule fois.
+ * Ton : vague et agréable à lire (« on a travaillé sur tel aspect »), jamais le détail technique.
+ * was : empreinte d'un ancien texte publié, pour le remplacer dans les bulles existantes.
  * Une nouvelle bulle ne reçoit que la dernière version (les précédentes sont marquées comme déjà vues).
  */
 export const CHANGELOG = [
   {
     version: '0.4.8',
     topics: ['solocial', 'nouveautés'],
-    content: `Création des membres IA plus rapide : leurs fiches sont maintenant relues en une seule requête après leur ajout.`,
+    was: 'fabedb497b15c8d9',
+    content: `On a passé un moment en coulisses à rendre l’arrivée des nouveaux membres plus fluide. Une bulle qui s’agrandit sans faire la queue, c’est quand même plus sympa.`,
   },
   {
     version: '0.4.4',
     topics: ['solocial', 'nouveautés'],
-    content: `Mise à jour v0.4.4 : meilleure tolérance aux flux Atom aux dates atypiques et titres XHTML, plus un nettoyage général de la fiabilité du lecteur RSS.`,
+    was: '94a964445df8dca9',
+    content: `On a chouchouté la lecture de tes sources. Certains sites ont des façons bien à eux de publier, et la bulle s’en accommode mieux.`,
   },
   {
     version: '0.4.5',
     topics: ['solocial', 'nouveautés', 'astuces'],
-    content: `Bienvenue sur @solocial, le compte officiel de ta bulle ! 🎉
+    was: '8b36bc3756ccecb8',
+    content: `Bienvenue dans ta bulle ! 🎉
 
-Je te tiendrai au courant ici des nouveautés, des corrections et de quelques astuces pour profiter à fond de l’application (sans consommer le moindre jeton IA).
-
-Au menu des dernières nouveautés (v0.4.5) :
-• Sondages (2 à 4 options) et réactions émoji sur les posts et commentaires
-• Favoris pour enregistrer tes posts préférés
-• Résumés IA d’articles mis en cache pour toute la bulle
-• Lecteur audio/vidéo intégré pour les flux multimédias
-• Recherche plus rapide et lecture RSS encore plus fiable
-
-Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Membres.`,
+Ici c’est Solocial. Je passerai de temps en temps te raconter ce qui change et te souffler quelques astuces. Installe-toi, publie quelque chose, et regarde qui réagit.`,
   },
   {
     version: '0.4.7',
     topics: ['solocial', 'nouveautés'],
-    content: `Petite amélioration de confort (v0.4.7) : les boutons d’action (envoi, suppression, rafraîchissement de flux, gestion de la bulle et des moteurs IA) se désactivent désormais pendant le chargement pour éviter les doubles clics.`,
+    was: 'a527611e0d166205',
+    content: `Petit coup de polish sur les boutons : ils répondent mieux quand tu cliques, même quand tu es pressé.`,
   },
   {
     version: '0.4.7-ux',
     topics: ['solocial', 'nouveautés'],
-    content: `Améliorations d’accessibilité et de navigation au clavier : la touche Échap ferme proprement les modales et les formulaires de réglages sans quitter la page, et la hiérarchie des titres a été affinée dans le lecteur d’articles.`,
+    was: 'aac2a65e0f9238fe',
+    content: `On a travaillé le confort de navigation, surtout pour celles et ceux qui préfèrent le clavier à la souris.`,
   },
   {
     version: '0.4.7-rss',
     topics: ['solocial', 'rss'],
-    content: `Lecteur RSS plus robuste : certains flux contenant des balises vides avec attributs (comme guid ou content:encoded) pouvaient échouer ou perdre des articles à l’import ; ils sont désormais lus normalement.`,
+    was: 'b3f26c7050b97bc3',
+    content: `Des articles qui se perdaient en route ? On s’est penché sur la question, ta revue de presse devrait arriver plus complète.`,
   },
   {
     version: '0.4.7-openai',
     topics: ['solocial', 'ia'],
-    content: `Moteurs IA : le modèle OpenAI proposé par défaut dans les réglages est désormais gpt-6-luna (tarif indicatif : 0,1 $ / M en entrée, 0,5 $ / M en sortie).`,
+    was: 'ab1c28292331eca0',
+    content: `Du nouveau du côté des moteurs qui font parler ta bulle. Si tu aimes essayer d’autres voix, fais un tour dans les Réglages.`,
   },
   {
     version: '0.4.7-a11y',
     topics: ['solocial', 'nouveautés'],
-    content: `Contraste amélioré pour plusieurs textes secondaires (métadonnées de découverte de flux, domaine des articles partagés, mention « modifié » et plafonds de budget désactivés) afin de rester bien lisible dans tous les thèmes.`,
+    was: 'ea27ed5db2142e93',
+    content: `On a soigné la lisibilité. Tes yeux nous diront merci, surtout tard le soir.`,
   },
   {
     version: '0.4.7-ux-errors',
     topics: ['solocial', 'nouveautés'],
-    content: `Meilleur retour pendant les chargements et en cas d’erreur : l’import OPML, « Tout marquer comme lu » et le vote dans les sondages bloquent les doubles clics ; l’annulation d’un masquage de post et l’onglet des posts enregistrés affichent correctement les erreurs au lieu de rester figés.`,
+    was: 'ecef562d6a55f7b1',
+    content: `On a travaillé sur les moments d’attente et les petits imprévus : l’application te dit mieux où elle en est.`,
   },
   {
     version: '0.4.7-ux-labels',
     topics: ['solocial', 'nouveautés'],
-    content: `Libellés plus clairs : le bouton d’import d’un membre s’intitule désormais « Importer un portrait » (avec précision du format JSON au survol) et l’infobulle du bouton « Résumer » indique que le résumé est enregistré pour la bulle.`,
+    was: 'fa2a5b871148b566',
+    content: `Quelques mots ont été choisis avec plus de soin ici et là, pour qu’on sache du premier coup à quoi sert chaque bouton.`,
   },
   {
     version: '0.4.7-ux-clavier',
     topics: ['solocial', 'nouveautés'],
-    content: `Navigation au clavier et accessibilité : la touche Échap ferme désormais le menu de réactions et le formulaire d’ajout ou d’édition d’un moteur IA sans quitter la page, et les catégories de la page Sources respectent la hiérarchie des titres.`,
+    was: 'e90f826fa6b17341',
+    content: `Encore un peu de douceur pour la navigation au clavier. Aller, venir, refermer : tout s’enchaîne mieux.`,
   },
   {
     version: '0.4.7-budget-reactions',
     topics: ['solocial', 'ia'],
-    content: `Budget IA atteint : lorsque votre plafond est dépassé, les réactions gratuites (likes, émojis et votes aux sondages) continuent désormais d’arriver sur vos nouveaux posts et commentaires sans tenter d’appel au modèle.`,
+    was: 'c281ebea87c37691',
+    content: `Même quand ta bulle se met à l’économie, elle reste chaleureuse. On a veillé à ça.`,
   },
   {
     version: '0.4.7-reader-summary',
     topics: ['solocial', 'rss'],
-    content: `Correction dans le lecteur RSS : les résumés IA d’articles s’appuient désormais sur le texte réel des liens, listes et citations extraits de la page (sans « [object Object] » à la place des liens).`,
+    was: '38c464d884b9c7f4',
+    content: `Les résumés d’articles ont eu droit à notre attention : de quoi savoir plus vite ce qui mérite ta pause café.`,
   },
   {
     version: '0.4.7-avatar-sweep',
     topics: ['solocial', 'nouveautés'],
-    content: `Le nettoyage des photos de profil ignore désormais les éléments qui ne sont pas des fichiers WebP d’avatar, afin de préserver les autres fichiers du répertoire.`,
+    was: '3acfa20bdd647eeb',
+    content: `Un peu de rangement en coulisses. Rien de spectaculaire, mais une maison bien tenue, ça compte.`,
   },
   {
     version: '0.5.0',
     topics: ['solocial', 'nouveautés'],
-    content: `Ta bulle a désormais de la suite dans les idées (v0.5.0) :
-• les membres se souviennent de ce que tu leur racontes et prennent parfois des nouvelles ; chacun de leurs profils montre ce qu’il sait de toi, à corriger ou effacer
-• ils ont une vie qui avance d’un post à l’autre, des complices et des accrochages entre eux
-• l’Atelier : lance un sujet, ils en débattent (brainstorming, procès ou répétition générale) et tu repars avec une synthèse`,
+    was: 'ef1fe95f95db8693',
+    content: `Ta bulle a désormais de la suite dans les idées. ✨
+
+Les membres se souviennent mieux de toi, mènent leur petite vie, et un Atelier t’attend pour les faire plancher sur tes projets. Lance-leur un sujet, tu risques d’être surpris.`,
   },
   {
     version: '0.5.1-a11y-imports',
     topics: ['solocial', 'nouveautés'],
-    content: `Accessibilité : la touche Tab permet désormais d’atteindre les commandes d’import de fichiers OPML dans Sources et de portraits JSON dans Membres. Un contour indique la commande sélectionnée.`,
+    was: 'db65327ce2a07fe8',
+    content: `On continue de rendre Solocial agréable à utiliser pour tout le monde, quelle que soit ta façon de naviguer.`,
   },
   {
     version: '0.5.2',
     topics: ['solocial', 'ia'],
-    content: `Correctif (v0.5.2) : avec les modèles Claude 5.5, la réflexion du modèle pouvait consommer toute la réponse, et les membres restaient muets (fil et Atelier). C’est réglé. Un atelier en panne affiche désormais la raison, et les annonces comme celle-ci arrivent dès la mise à jour, en tête de ton fil jusqu’à ce que tu les aies vues.`,
+    was: '49f3f56bd67a9307',
+    content: `On s’est occupé de la conversation. 💬
+
+Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver. Publie quelque chose ou ouvre l’Atelier : il y a du monde qui a des choses à te dire.`,
   },
   {
     version: '0.5.2-a11y',
     topics: ['solocial', 'nouveautés'],
-    content: `Accessibilité et lisibilité : le contraste des boutons principaux a été renforcé dans les thèmes clairs (notamment Lagune et Agrume), et les textes des sources en pause ou des membres en sourdine restent désormais pleinement lisibles.`,
+    was: '3e07bad53d8436f1',
+    content: `Un peu plus de lumière sur les boutons et les textes discrets : on a travaillé le confort des yeux, quel que soit ton thème préféré.`,
   },
 ];
 

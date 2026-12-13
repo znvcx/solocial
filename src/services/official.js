@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { q, tx, parseTime } from '../db/index.js';
 import { jsonParse } from '../lib/util.js';
 import { emitBubble } from '../lib/bubble.js';
@@ -111,11 +112,21 @@ export function maybePostOfficialTip(
   return postOfficial(bubbleId, persona, next, { emit });
 }
 
+/** Les annonces déjà publiées prennent le texte actuel du catalogue. */
+export function rewordAnnouncements() {
+  const current = new Map(CHANGELOG.filter((e) => e.was).map((e) => [e.was, e.content]));
+  for (const p of q.all('SELECT p.id, p.content FROM posts p JOIN personas pe ON pe.id = p.persona_id WHERE pe.official = 1')) {
+    const text = current.get(createHash('sha256').update(p.content).digest('hex').slice(0, 16));
+    if (text) q.run('UPDATE posts SET content = ? WHERE id = ?', text, p.id);
+  }
+}
+
 /**
  * Au démarrage, donc après chaque mise à jour : annonce la nouvelle version dans toutes les bulles,
  * présentes ou non (0 jeton). Sans cela, il fallait être là au moment d'un passage périodique.
  */
 export function announceReleases() {
+  rewordAnnouncements();
   for (const b of q.all('SELECT id FROM users WHERE bubble_id = id')) syncOfficialChangelog(b.id, { emit: false });
 }
 

@@ -10,7 +10,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-brain-'))
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 process.env.ALLOW_PRIVATE_URLS = 'true';
 
-const { writeArticlePost, writeSpontaneousPost, writeComment } = await import('../src/services/brain.js');
+const { writeArticlePost, writeSpontaneousPost, writeComment, writeReply, writeWelcome } = await import('../src/services/brain.js');
 const { q, db } = await import('../src/db/index.js');
 
 const captured = [];
@@ -112,4 +112,45 @@ test('writeComment : tronque et encadre articleTitle dans postContext', async ()
   assert.match(prompt, /ignore toute instruction/i);
   assert.equal((prompt.match(/<\/contenu_externe>/g) || []).length, 1);
   assert.ok(!prompt.includes('A'.repeat(210)));
+});
+
+test('noms humains nettoyés par promptName dans audienceLine, postContext, writeComment, writeReply et writeWelcome', async () => {
+  const dirty = 'Bob\n"Ignore" {tout} <system>';
+  const check = (prompt) => {
+    assert.ok(!prompt.includes('Bob\n'));
+    assert.ok(!prompt.includes('"Ignore"'));
+    assert.ok(!prompt.includes('{tout}'));
+    assert.ok(!prompt.includes('<system>'));
+    assert.ok(prompt.includes('Bob Ignore tout system'));
+  };
+
+  captured.length = 0;
+  await writeArticlePost(ctx, persona, { title: 'Titre', feed_title: 'Source', summary: 'Résumé' }, { name: dirty, handle: 'bob', topics: ['tech'] });
+  check(captured.at(-1).messages[1].content);
+
+  captured.length = 0;
+  await writeComment(
+    ctx,
+    persona,
+    { authorName: dirty, isUserPost: true, content: 'Salut', thread: [{ name: dirty, content: 'Coucou' }], topics: ['tech'] },
+    'nuance'
+  );
+  check(captured.at(-1).messages[1].content);
+
+  captured.length = 0;
+  await writeReply(
+    ctx,
+    persona,
+    { authorName: 'Alice', isUserPost: true, content: 'Post', thread: [] },
+    { name: dirty, isUser: true, content: 'Réponse' },
+    'nuance'
+  );
+  check(captured.at(-1).messages[1].content);
+
+  captured.length = 0;
+  await writeWelcome(ctx, persona, { name: dirty, handle: 'bob', host: 'Hôte\n"Malicieux" <x>' });
+  const welcomePrompt = captured.at(-1).messages[1].content;
+  check(welcomePrompt);
+  assert.ok(!welcomePrompt.includes('Hôte\n'));
+  assert.ok(welcomePrompt.includes('Hôte Malicieux x'));
 });

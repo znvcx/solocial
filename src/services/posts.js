@@ -132,11 +132,6 @@ export function hydratePosts(rows, viewer) {
   return rows.map((r) => toPost(r, { reactions: rx.get(r.id) || [], poll: polls.get(r.id) || null }));
 }
 
-function orderedById(ids, rows, mapFn) {
-  const byId = new Map(rows.map((r) => [r.id, mapFn(r)]));
-  return ids.map((id) => byId.get(id)).filter(Boolean);
-}
-
 export function getPost(bubbleId, id, viewer = null) {
   const v = vid(viewer);
   const row = q.one(`${POST_SELECT} WHERE p.user_id = ? AND p.id = ?`, v, v, v, bubbleId, id);

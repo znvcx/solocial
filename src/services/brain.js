@@ -325,14 +325,15 @@ export async function ping(ctx) {
   return { ok: out.ok === true || out.ok === 'true' };
 }
 
-function cleanPoints(points, max, emptyMsg) {
+function cleanPoints(points, max, emptyMsg, maxPoint = 160, maxTotal = max * (maxPoint + 1)) {
   const pts = (Array.isArray(points) ? points : [])
     .filter((p) => typeof p === 'string')
     .map((p) => noEmDash(p.trim()))
     .filter(Boolean)
-    .slice(0, max);
+    .slice(0, max)
+    .map((p) => truncate(p.startsWith('•') ? p : `• ${p}`, maxPoint));
   if (!pts.length) throw new LLMError(emptyMsg, { badOutput: true });
-  return pts.map((p) => (p.startsWith('•') ? p : `• ${p}`)).join('\n');
+  return truncate(pts.join('\n'), maxTotal);
 }
 
 /** Résumé ultra-concis en 3 points (entrée tronquée à 2400 car., sortie plafonnée à 180 jetons). */

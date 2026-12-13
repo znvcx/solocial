@@ -268,3 +268,28 @@ test('summarizeArticle et digestArticles ignorent les points non-chaînes et lè
   const digest = await digestArticles(ctx, [{ source: 'S', title: 'T' }]);
   assert.equal(digest, '• Déjà puce\n• Autre point');
 });
+
+test('summarizeArticle et digestArticles tronquent chaque point et bornent la taille totale', async () => {
+  const longPoint = 'A'.repeat(400);
+  nextResponse = { points: [longPoint, `• ${longPoint}`, longPoint, longPoint, longPoint] };
+  const summary = await summarizeArticle(ctx, 'Titre', 'Contenu');
+  const sumLines = summary.split('\n');
+  assert.equal(sumLines.length, 4);
+  for (const line of sumLines) {
+    assert.ok(line.startsWith('• '));
+    assert.ok(line.length <= 160);
+    assert.ok(line.endsWith('…'));
+  }
+  assert.ok(summary.length <= 4 * 161);
+
+  nextResponse = { points: Array.from({ length: 8 }, () => longPoint) };
+  const digest = await digestArticles(ctx, [{ source: 'S', title: 'T' }]);
+  const digLines = digest.split('\n');
+  assert.equal(digLines.length, 6);
+  for (const line of digLines) {
+    assert.ok(line.startsWith('• '));
+    assert.ok(line.length <= 160);
+    assert.ok(line.endsWith('…'));
+  }
+  assert.ok(digest.length <= 6 * 161);
+});

@@ -104,7 +104,7 @@ router.post('/register', (req, res) => {
   const email = String(req.body.email || '').trim();
   const name = String(req.body.name || '').trim();
   const password = String(req.body.password || '');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "L'adresse e-mail n'est pas valide.");
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "L'adresse e-mail n'est pas valide.");
   if (name.length < 1 || name.length > 40) throw new HttpError(400, 'Ton pseudo doit faire 1 à 40 caractères.');
   if (password.length < 8 || password.length > 256) throw new HttpError(400, 'Le mot de passe doit faire entre 8 et 256 caractères.');
   if (q.one('SELECT 1 FROM users WHERE email = ?', email)) throw new HttpError(409, 'Un compte existe déjà avec cette adresse.');

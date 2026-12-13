@@ -110,6 +110,7 @@ test('connexion : bon et mauvais mot de passe, cookie malformé', async () => {
   assert.equal((await call('POST', '/auth/login', { email: 'inconnu_zz@example.com', password: 'mauvais!!' })).status, 401);
   assert.equal((await call('POST', '/auth/login', { email: `${name}@example.com`, password: 'motdepasse1' })).status, 200);
   assert.equal((await client()('GET', '/auth/me', undefined, { cookie: 'solocial_sid=%E0%A4%A' })).status, 401);
+  assert.equal((await client()('POST', '/auth/register', { email: `${'a'.repeat(250)}@example.com`, name: 'Long', password: 'motdepasse1' }, { 'x-forwarded-for': '203.0.113.8' })).status, 400);
 });
 
 test('URL vers le réseau interne refusées', async () => {

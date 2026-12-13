@@ -84,6 +84,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'ia'],
     content: `Budget IA atteint : lorsque votre plafond est dépassé, les réactions gratuites (likes, émojis et votes aux sondages) continuent désormais d’arriver sur vos nouveaux posts et commentaires sans tenter d’appel au modèle.`,
   },
+  {
+    version: '0.4.7-reader-summary',
+    topics: ['solocial', 'rss'],
+    content: `Correction dans le lecteur RSS : les résumés IA d’articles s’appuient désormais sur le texte réel des liens, listes et citations extraits de la page (sans « [object Object] » à la place des liens).`,
+  },
 ];
 
 /**

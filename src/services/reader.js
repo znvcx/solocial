@@ -158,6 +158,15 @@ export function htmlToBlocks(html, baseUrl) {
 export const blocksLength = (blocks) =>
   blocks.reduce((n, b) => n + (b.x ? b.x.reduce((m, s) => m + (typeof s === 'string' ? s.length : s.s.length), 0) : 0) + (b.s?.length || 0) + (b.items?.flat().length || 0) * 20, 0);
 
+const segsText = (segs) => segs.map((s) => (typeof s === 'string' ? s : s.s)).join('');
+
+/** Texte brut d'une liste de blocs (paragraphes, titres, citations, listes, code, légendes). */
+export const blocksText = (blocks) =>
+  blocks
+    .map((b) => (Array.isArray(b.x) ? segsText(b.x) : Array.isArray(b.items) ? b.items.map(segsText).join(' ') : typeof b.s === 'string' ? b.s : ''))
+    .filter(Boolean)
+    .join(' ');
+
 /** Télécharge la page d'un article et en extrait le contenu principal (Readability, comme le mode lecture de Firefox). */
 export async function extractPage(url) {
   const res = await safeFetch(url, { accept: 'text/html,application/xhtml+xml', timeout: 15_000 });

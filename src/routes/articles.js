@@ -7,7 +7,7 @@ import { viewerOf } from '../lib/bubble.js';
 import { listArticles, getArticle, articleCounts, scopeWhere, unreadTotal, cachedFullText, cursorRow, markArticle, MARKS_JOIN, READ_AT } from '../services/articles.js';
 import { rankedArticles, articleTopics } from '../services/ranking.js';
 import { bumpInterests, hasAI, getContext } from '../services/settings.js';
-import { extractPage } from '../services/reader.js';
+import { extractPage, blocksText } from '../services/reader.js';
 import { summarizeArticle, digestArticles } from '../services/brain.js';
 
 export const router = Router();
@@ -145,12 +145,12 @@ router.post('/:id/summary', async (req, res) => {
       let text = row.summary || '';
       const cached = cachedFullText(row.id);
       if (cached?.blocks?.length) {
-        text = cached.blocks.map((b) => (Array.isArray(b.x) ? b.x.join(' ') : '')).join(' ');
+        text = blocksText(cached.blocks) || text;
       } else if (row.link && text.length < 400) {
         try {
           const blocks = await extractPage(row.link);
           q.run('UPDATE articles SET full_text = ? WHERE id = ?', JSON.stringify({ source: 'page', blocks }), row.id);
-          text = blocks.map((b) => (Array.isArray(b.x) ? b.x.join(' ') : '')).join(' ');
+          text = blocksText(blocks) || text;
         } catch {}
       }
       const summary = await summarizeArticle(ctx, row.title, text || row.title);

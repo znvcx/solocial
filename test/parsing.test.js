@@ -9,7 +9,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-parse-'))
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 
 const { parseOpml } = await import('../src/services/discover.js');
-const { htmlToBlocks } = await import('../src/services/reader.js');
+const { htmlToBlocks, blocksText } = await import('../src/services/reader.js');
 const { db } = await import('../src/db/index.js');
 
 after(() => {
@@ -76,4 +76,14 @@ test('htmlToBlocks : titres, listes, citations, code, images différées et pixe
     { t: 'cap', s: 'Légende' },
     { t: 'img', src: 'https://exemple.test/petite.jpg', alt: 'Srcset' },
   ]);
+});
+
+test('blocksText : extrait le texte des liens, listes, code et légendes sans [object Object]', () => {
+  const blocks = htmlToBlocks(
+    '<h2>Titre</h2><p>Voir <a href="/a">ce lien</a> ici.</p><ul><li>Un <a href="/b">élément</a></li><li>Deux</li></ul><pre>x = 1;</pre><img src="/img.jpg" alt="Photo"><figcaption>Légende</figcaption>',
+    'https://exemple.test'
+  );
+  const text = blocksText(blocks);
+  assert.equal(text, 'Titre Voir ce lien ici. Un élément Deux x = 1; Légende');
+  assert.ok(!text.includes('[object Object]'));
 });

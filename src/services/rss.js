@@ -191,11 +191,14 @@ export async function fetchFeed(feed, { initial = false } = {}) {
     const recentItems = fresh.filter((it) => !it.published || Date.now() - it.published.getTime() < maxAge);
     const toPost = recentItems.slice(0, articleAllowance(feed.user_id, initial ? 3 : config.maxPostsPerFetch));
     let delay = initial ? rand(3_000, 8_000) : rand(20_000, 90_000);
-    for (const it of toPost) {
-      q.run("UPDATE articles SET status = 'pending' WHERE id = ?", it.id);
-      enqueue(feed.user_id, 'article_post', { articleId: it.id }, delay);
-      delay += initial ? rand(15_000, 35_000) : rand(2 * 60_000, 9 * 60_000);
-    }
+    // Une seule transaction : 2 écritures par article, donc une seule synchronisation disque.
+    tx(() => {
+      for (const it of toPost) {
+        q.run("UPDATE articles SET status = 'pending' WHERE id = ?", it.id);
+        enqueue(feed.user_id, 'article_post', { articleId: it.id }, delay);
+        delay += initial ? rand(15_000, 35_000) : rand(2 * 60_000, 9 * 60_000);
+      }
+    });
 
     q.run(
       'UPDATE feeds SET last_fetched_at = ?, last_error = NULL, title = COALESCE(title, ?), site_url = COALESCE(site_url, ?), etag = ?, last_modified = ? WHERE id = ?',

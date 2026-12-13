@@ -56,7 +56,7 @@ function imageOf(item) {
   const fromMedia = item.mediaContent?.find?.((m) => m?.$?.url && (!m.$.medium || m.$.medium === 'image'))?.$?.url;
   const enclosure = item.enclosure?.url && /^image\//.test(item.enclosure.type || 'image/') ? item.enclosure.url : null;
   const thumb = item.mediaThumbnail?.$?.url;
-  const inline = (item.contentEncoded || item.content || '').match(/<img[^>]+src=["']([^"']+)["']/i)?.[1];
+  const inline = (textOf(item.contentEncoded) || textOf(item.content)).match(/<img[^>]+src=["']([^"']+)["']/i)?.[1];
   const url = fromMedia || enclosure || thumb || inline;
   return url && /^https?:\/\//.test(url) ? url : null;
 }
@@ -96,7 +96,7 @@ export async function resolveFeed(raw) {
  */
 /** Texte intégral fourni par le flux lui-même (beaucoup de blogs publient l'article entier). */
 function feedFullText(it, link) {
-  const html = it.contentEncoded || it.content || '';
+  const html = textOf(it.contentEncoded) || textOf(it.content);
   // Plus long que le résumé (900 caractères) : le flux en dit davantage que ce qu'on garde en résumé.
   if (stripHtml(html).length < 1000) return null;
   try {
@@ -137,10 +137,10 @@ export async function fetchFeed(feed, { initial = false } = {}) {
       .map((it) => {
         const media = mediaOf(it);
         return {
-          guid: String(it.guid || it.id || it.link || textOf(it.title) || '').slice(0, 500),
+          guid: (textOf(it.guid) || textOf(it.id) || textOf(it.link) || textOf(it.title)).slice(0, 500),
           title: stripHtml(textOf(it.title)).slice(0, 300),
-          link: it.link || null,
-          summary: truncate(stripHtml(it.contentSnippet || it.summary || it.content || it.contentEncoded || ''), 900),
+          link: textOf(it.link) || null,
+          summary: truncate(stripHtml(textOf(it.contentSnippet) || textOf(it.summary) || textOf(it.content) || textOf(it.contentEncoded)), 900),
           image: imageOf(it),
           mediaUrl: media.url,
           mediaType: media.type,
@@ -226,7 +226,7 @@ export async function previewFeed(raw) {
     description: truncate(stripHtml(textOf(feed.description)), 200),
     items: (feed.items || []).slice(0, 5).map((it) => ({
       title: stripHtml(textOf(it.title)).slice(0, 200),
-      link: it.link || null,
+      link: textOf(it.link) || null,
       date: it.isoDate || null,
       image: imageOf(it),
     })),

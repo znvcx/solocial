@@ -49,6 +49,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'nouveautés'],
     content: `Améliorations d’accessibilité et de navigation au clavier : la touche Échap ferme proprement les modales et les formulaires de réglages sans quitter la page, et la hiérarchie des titres a été affinée dans le lecteur d’articles.`,
   },
+  {
+    version: '0.4.7-rss',
+    topics: ['solocial', 'rss'],
+    content: `Lecteur RSS plus robuste : certains flux contenant des balises vides avec attributs (comme guid ou content:encoded) pouvaient échouer ou perdre des articles à l’import ; ils sont désormais lus normalement.`,
+  },
 ];
 
 /**

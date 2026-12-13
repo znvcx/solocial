@@ -72,3 +72,45 @@ test('fetchFeed : importe un flux Atom malgré une date invalide et un titre XHT
     srv.close();
   }
 });
+
+test('fetchFeed : tolère les balises guid/content:encoded vides avec attributs et id Atom avec attributs', async () => {
+  const rss = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Flux RSS atypique</title>
+    <item>
+      <guid isPermaLink="false"/>
+      <title>Premier article</title>
+      <link>https://exemple.test/1</link>
+      <content:encoded xml:lang="fr"/>
+    </item>
+    <item>
+      <guid isPermaLink="false"/>
+      <title>Deuxième article</title>
+      <link>https://exemple.test/2</link>
+      <description>Résumé normal</description>
+    </item>
+  </channel>
+</rss>`;
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8' });
+    res.end(rss);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const userId = q.run("INSERT INTO users (email, username, display_name, avatar_seed, password_hash) VALUES ('rss2@example.com', 'rssuser2', 'RSS2', 'seed', 'hash')").lastInsertRowid;
+    const url = `http://127.0.0.1:${srv.address().port}/rss.xml`;
+    const feedId = q.run('INSERT INTO feeds (user_id, url) VALUES (?, ?)', userId, url).lastInsertRowid;
+    const feed = q.one('SELECT * FROM feeds WHERE id = ?', feedId);
+    const res = await fetchFeed(feed);
+    assert.equal(res.error, undefined);
+    assert.equal(res.fresh, 2);
+    const rows = q.all('SELECT guid, title, summary FROM articles WHERE feed_id = ? ORDER BY guid', feedId);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].guid, 'https://exemple.test/1');
+    assert.equal(rows[0].summary, '');
+    assert.equal(rows[1].guid, 'https://exemple.test/2');
+  } finally {
+    srv.close();
+  }
+});

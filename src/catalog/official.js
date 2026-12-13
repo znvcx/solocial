@@ -117,6 +117,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'ia'],
     content: `Correctif (v0.5.2) : avec les modèles Claude 5.5, la réflexion du modèle pouvait consommer toute la réponse, et les membres restaient muets (fil et Atelier). C’est réglé. Un atelier en panne affiche désormais la raison, et les annonces comme celle-ci arrivent dès la mise à jour, en tête de ton fil jusqu’à ce que tu les aies vues.`,
   },
+  {
+    version: '0.5.2-a11y',
+    topics: ['solocial', 'nouveautés'],
+    content: `Accessibilité et lisibilité : le contraste des boutons principaux a été renforcé dans les thèmes clairs (notamment Lagune et Agrume), et les textes des sources en pause ou des membres en sourdine restent désormais pleinement lisibles.`,
+  },
 ];
 
 /**

@@ -51,7 +51,7 @@
 :root, [data-theme='bulle'] {
   --brume: #eceef4; --papier: #ffffff; --papier-2: #f6f7fb; --encre: #1d1a44;
   --ardoise: #62668a; --ardoise-2: #8a8eab; --filet: #dfe1ec;
-  --accent: #e0336b; --sur-accent: #ffffff; --lien: #5b55e0; --focus-c: #6f6ae8;
+  --accent: #da2b64; --sur-accent: #ffffff; --lien: #5b55e0; --focus-c: #6f6ae8;
   --i1: #ff8fb1; --i2: #ffc46b; --i3: #7fe0c8; --i4: #8fa8ff; --i5: #c99bff; --i6: #ffa98f; --i7: #9fd8ff;
 }
 [data-theme='bulle'][data-scheme='dark'] {
@@ -73,7 +73,7 @@
 [data-theme='lagune'] {
   --brume: #d9eeeb; --papier: #fbfffe; --papier-2: #eef8f6; --encre: #0e3433;
   --ardoise: #48706d; --ardoise-2: #7f9f9c; --filet: #cbe4e1;
-  --accent: #f0532c; --sur-accent: #ffffff; --lien: #087e8b; --focus-c: #0a9396;
+  --accent: #d1431f; --sur-accent: #ffffff; --lien: #087e8b; --focus-c: #0a9396;
   --i1: #ffb703; --i2: #fb8500; --i3: #2ec4b6; --i4: #0a9396; --i5: #94d2bd; --i6: #ff8c69; --i7: #6ad5e0;
 }
 [data-theme='lagune'][data-scheme='dark'] {
@@ -99,7 +99,7 @@
 [data-theme='agrume'] {
   --brume: #fcefcf; --papier: #fffdf6; --papier-2: #fff6e0; --encre: #2d1e0a;
   --ardoise: #77613d; --ardoise-2: #a8946d; --filet: #f0dfb6;
-  --accent: #e4572e; --sur-accent: #ffffff; --lien: #17785a; --focus-c: #17785a;
+  --accent: #cc431d; --sur-accent: #ffffff; --lien: #17785a; --focus-c: #17785a;
   --i1: #f9c80e; --i2: #f86624; --i3: #ea3546; --i4: #43bccd; --i5: #662e9b; --i6: #9bc53d; --i7: #ff9f1c;
 }
 [data-theme='agrume'][data-scheme='dark'] {
@@ -705,7 +705,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .feed-info strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .feed-info .meta { color: var(--ardoise); font-size: var(--t-xs); display: flex; gap: 10px; flex-wrap: wrap; }
 .feed-info .meta .err { color: var(--accent); }
-.feed-row.paused .feed-info { opacity: 0.5; }
+.feed-row.paused .feed-fav { opacity: 0.5; }
 .icon-btn { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--ardoise); flex: none; transition: background-color 0.15s, color 0.15s; }
 .icon-btn:hover { background: var(--papier-2); color: var(--encre); }
 .icon-btn svg { width: 18px; height: 18px; }
@@ -1100,7 +1100,7 @@ a.chip:hover { background: var(--filet); color: var(--encre); }
 /* ---------- Membres ---------- */
 .members-help { padding: 14px 20px; border-bottom: 1px solid var(--filet); margin: 0; }
 .member { display: flex; gap: 14px; align-items: flex-start; padding: 14px 20px; border-bottom: 1px solid var(--filet); }
-.member.is-muted > a, .member.is-muted .member-info { opacity: 0.55; }
+.member.is-muted > a { opacity: 0.55; }
 .member-info { flex: 1; min-width: 0; }
 .member-name strong:hover { text-decoration: underline; }
 .member-name .handle { color: var(--ardoise); font-size: var(--t-s); }

@@ -42,3 +42,10 @@ export function removeOfflineArticle(id) {
     localStorage.setItem(INDEX_KEY, JSON.stringify(readIndex().filter((x) => x !== id)));
   } catch {}
 }
+
+export function clearOfflineArticles() {
+  try {
+    for (const id of readIndex()) localStorage.removeItem(PREFIX + id);
+    localStorage.removeItem(INDEX_KEY);
+  } catch {}
+}

@@ -63,7 +63,7 @@ export async function render(view, id) {
   try {
     ({ article: a } = await api.get(`/articles/${id}`));
   } catch (err) {
-    const cached = getOfflineArticle(id);
+    const cached = err?.status === 0 || err?.status >= 500 ? getOfflineArticle(id) : null;
     if (!cached) throw err;
     a = cached.article;
     offlineFull = cached.full;

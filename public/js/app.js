@@ -23,6 +23,7 @@ import * as readerView from './views/reader.js';
 import * as searchView from './views/search.js';
 import * as membersView from './views/members.js';
 import { startKeyboard } from './keyboard.js';
+import { clearOfflineArticles } from './offline.js';
 
 const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
 const topicView = { render: (view, topic) => feedView.render(view, '', topic) };
@@ -632,6 +633,7 @@ export function signedOut() {
   stream?.close();
   stream = null;
   stopPresence();
+  clearOfflineArticles();
   document.body.classList.remove('is-asleep');
   state.me = null;
   app.innerHTML = '';

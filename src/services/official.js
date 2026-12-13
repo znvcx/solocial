@@ -3,7 +3,7 @@ import { jsonParse } from '../lib/util.js';
 import { emitBubble } from '../lib/bubble.js';
 import { activeSince } from '../lib/auth.js';
 import { OFFICIAL_PROFILE, CHANGELOG, TIPS } from '../catalog/official.js';
-import { getPost } from './posts.js';
+import { getPost, filWhere } from './posts.js';
 
 export const TIP_INTERVAL_MS = 48 * 3600_000; // un message « Saviez-vous que… » tous les ~2 jours
 export const TIP_COOLDOWN_MS = 4 * 3600_000;  // pas de doublon juste après une annonce de version
@@ -126,6 +126,24 @@ export function officialSweep() {
     syncOfficialChangelog(b.id);
     maybePostOfficialTip(b.id);
   }
+}
+
+/**
+ * L'annonce de la dernière version, épinglée en tête du fil.
+ * null si la personne l'a écartée, ou ne suit pas @solocial (ou l'a mis en sourdine).
+ */
+export function pinnedAnnouncement(viewer) {
+  const latest = CHANGELOG.at(-1);
+  if (!latest) return null;
+  const f = filWhere(viewer.id);
+  const row = q.one(
+    `SELECT p.id FROM posts p JOIN personas pe ON pe.id = p.persona_id LEFT JOIN articles a ON a.id = p.article_id
+     WHERE p.user_id = ? AND pe.official = 1 AND p.content = ? AND ${f.where.join(' AND ')} ORDER BY p.id DESC LIMIT 1`,
+    viewer.bubble,
+    latest.content,
+    ...f.params
+  );
+  return row ? { ...getPost(viewer.bubble, row.id, viewer), pinned: true, reason: { kind: 'official' } } : null;
 }
 
 /** Message d'accueil de @solocial lorsqu'un proche rejoint la bulle (0 jeton). */

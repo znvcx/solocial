@@ -5,6 +5,7 @@ import { enqueue } from '../engine/jobs.js';
 import { onUserLike } from '../engine/mirror.js';
 import { getPost, listPosts, listComments, getComment, REACTION_EMOJIS } from '../services/posts.js';
 import { rankedFil } from '../services/ranking.js';
+import { pinnedAnnouncement } from '../services/official.js';
 import { hasAI, bumpInterests } from '../services/settings.js';
 import { notify, notifyMentions } from '../services/notifications.js';
 import { idOf, uuidOf } from '../lib/ids.js';
@@ -39,12 +40,19 @@ router.get('/', (req, res) => {
   const category = req.query.category ? String(req.query.category).slice(0, 30) : null;
   const topic = req.query.topic ? String(req.query.topic).trim().slice(0, 40) : null;
   const saved = req.query.saved === '1' || req.query.saved === 'true';
+  // En tête du fil entier (première page seulement) : l'annonce de la dernière version.
+  const withPin = (posts, first) => {
+    const pin = first && !feedId && !category && !topic && !saved ? pinnedAnnouncement(viewer) : null;
+    return pin ? [pin, ...posts.filter((p) => p.id !== pin.id)] : posts;
+  };
   if (req.query.mode === 'pourtoi' && !before && !feedId && !category && !topic && !saved) {
     const at = TIME_RE.test(String(req.query.at || '')) ? String(req.query.at) : now();
     const offset = Math.max(0, Math.min(2000, Number.parseInt(req.query.offset, 10) || 0));
-    return res.json(rankedFil(viewer, { at, offset, username: req.user.username }));
+    const fil = rankedFil(viewer, { at, offset, username: req.user.username });
+    return res.json({ ...fil, posts: withPin(fil.posts, !offset) });
   }
-  res.json({ posts: listPosts(viewer, { before, limit: 20, fil: true, feedId, category, topic, saved }) });
+  const posts = listPosts(viewer, { before, limit: 20, fil: true, feedId, category, topic, saved });
+  res.json({ posts: withPin(posts, !before) });
 });
 
 router.get('/:id', (req, res) => {

@@ -120,8 +120,10 @@ export async function render(view, query = '', topicParam = null) {
         else if (filter.category) qs.set('category', filter.category);
         if (filter.topic) qs.set('topic', filter.topic);
         ({ posts } = await api.get(`/posts${qs.toString() ? `?${qs}` : ''}`));
-        if (posts.length) oldest = posts[posts.length - 1].id;
-        done = posts.length < 20;
+        // L'annonce épinglée s'ajoute à la page : elle ne compte ni pour le curseur ni pour la fin du fil.
+        const page = posts.filter((p) => !p.pinned);
+        if (page.length) oldest = page[page.length - 1].id;
+        done = page.length < 20;
       }
       posts = posts.filter((p) => !shown.has(p.id));
       posts.forEach((p) => shown.add(p.id));
@@ -138,7 +140,11 @@ export async function render(view, query = '', topicParam = null) {
 
   function prepend(posts, fresh = true) {
     $('.empty', list)?.remove();
-    list.insertAdjacentHTML('afterbegin', posts.map((p) => postCard(p)).join(''));
+    // Les nouveaux posts passent sous l'annonce épinglée.
+    const pin = $('[data-pinned]', list);
+    const html = posts.map((p) => postCard(p)).join('');
+    if (pin) pin.insertAdjacentHTML('afterend', html);
+    else list.insertAdjacentHTML('afterbegin', html);
     if (fresh) posts.forEach((p) => $(`[data-post-id="${p.id}"]`, list)?.classList.add('fresh'));
   }
 

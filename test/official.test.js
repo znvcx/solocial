@@ -103,6 +103,15 @@ test('compte officiel @solocial : création, changelog, protection et suivi', as
   assert.equal((await host('GET', '/posts')).json.posts.length, 1);
 
   // Accueil d'un nouveau persona créé à la main.
+  // L'annonce de version reste en tête du fil, dans les deux ordres, même après des posts plus récents.
+  assert.equal((await host('POST', '/posts', { content: 'Plus récent que l’annonce', noAi: true })).status, 201);
+  for (const url of ['/posts', '/posts?mode=pourtoi']) {
+    const { posts } = (await host('GET', url)).json;
+    assert.equal(posts[0].pinned, true);
+    assert.equal(posts[0].author.handle, 'solocial');
+    assert.equal(posts.filter((p) => p.id === posts[0].id).length, 1);
+  }
+
   const createdP = await host('POST', '/personas', { name: 'Claire Test', interests: 'astro, vélo' });
   assert.equal(createdP.status, 201);
   const postsAfterP = (await host('GET', '/posts')).json.posts;

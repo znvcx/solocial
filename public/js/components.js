@@ -102,7 +102,7 @@ export function postCard(p, { detail = false } = {}) {
   const why = reasonText(p.reason);
   const proche = isHuman(p.author) && !mine;
   const official = !!p.author?.official;
-  return `<article class="post${detail ? ' is-detail' : ''}${mine ? ' is-mine' : ''}${proche ? ' is-proche' : ''}${official ? ' is-official' : ''}" data-post-id="${p.id}" ${detail ? '' : 'data-open'}>
+  return `<article class="post${detail ? ' is-detail' : ''}${mine ? ' is-mine' : ''}${proche ? ' is-proche' : ''}${official ? ' is-official' : ''}" data-post-id="${p.id}"${p.pinned ? ' data-pinned' : ''} ${detail ? '' : 'data-open'}>
     <a href="${authorHref(p.author)}" data-stop aria-label="Profil de ${esc(p.author.name)}">${avatar(p.author, detail ? 48 : 44, { halo: mine || proche })}</a>
     <div class="post-body">
       ${why ? `<p class="why">${why}</p>` : ''}

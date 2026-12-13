@@ -10,6 +10,9 @@
 //   node scripts/auto-improve/run.mjs --issues    corrige la plus ancienne issue auto-improve ouverte (commit local avec Fixes #N)
 //   node scripts/auto-improve/run.mjs --issue <n> corrige l'issue n, même si elle a déjà été tentée
 //   node scripts/auto-improve/run.mjs --import-constats  publie constats.md en issues GitHub
+//   node scripts/auto-improve/run.mjs --retry <id> retente un correctif refusé (.auto-improve/patches)
+//   … --review <moteur> [--review-model <m>]       contre-expertise du diff avant le commit
+// AIM_RUNNER_V2 : correctifs conservés, nouvelle tentative et contre-expertise.
 //
 // Garde-fous : arbre git propre exigé, branche main, aucune modification des fichiers protégés,
 // taille limitée, lint + tests verts sinon retour arrière complet. Aucun push.
@@ -32,10 +35,14 @@ const LEGACY_FILE = path.join(DIR, 'constats.md');
 const PENDING_REL = path.relative(ROOT, PENDING_FILE).replaceAll('\\', '/');
 const ISSUE_BODY_FILE = path.join(DIR, 'issue-body.md');
 const LOG_DIR = path.join(DIR, 'logs');
+const PATCH_DIR = path.join(DIR, 'patches');
+const MAX_PATCHES = 20;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TASKS = JSON.parse(fs.readFileSync(path.join(HERE, 'tasks.json'), 'utf8'));
 // Réglages propres au projet : nom, fichier de contexte, fichiers protégés, vérifications, règles en plus.
 const CONFIG = JSON.parse(fs.readFileSync(path.join(HERE, 'config.json'), 'utf8'));
+// Option « changelog » : le projet fournit scripts/changelog.mjs et chaque commit alimente sa page de nouveautés.
+const CHANGELOG = CONFIG.changelog ? await import('../changelog.mjs') : null;
 
 const DEFAULT_MODELS = { claude: 'sonnet', agy: 'gemini-4-hydrogen-medium', codex: 'gpt-6.2-sol:medium' };
 const PROVIDER_NAMES = { claude: 'Claude', agy: 'Antigravity', codex: 'Codex' };
@@ -54,8 +61,12 @@ const option = (name) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 
-const PROVIDER = Object.hasOwn(PROVIDER_NAMES, option('provider') ?? '') ? option('provider') : 'claude';
-const MODEL = (option('model') || '').trim() || DEFAULT_MODELS[PROVIDER];
+// Moteur courant : celui qui corrige, puis celui qui relit pendant la contre-expertise.
+let PROVIDER = Object.hasOwn(PROVIDER_NAMES, option('provider') ?? '') ? option('provider') : 'claude';
+let MODEL = (option('model') || '').trim() || DEFAULT_MODELS[PROVIDER];
+const REVIEWER = Object.hasOwn(PROVIDER_NAMES, option('review') ?? '') ? option('review') : null;
+const REVIEW_MODEL = REVIEWER ? (option('review-model') || '').trim() || DEFAULT_MODELS[REVIEWER] : null;
+let tokensUsed = 0;
 
 function resolveAgyBin() {
   if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
@@ -79,9 +90,9 @@ function resolveProviderBin() {
 }
 
 // Un modèle Codex s'écrit « nom:effort ». Le bac à sable limite l'écriture au projet (.git exclu), sans réseau.
-function codexArgs() {
+function codexArgs(readOnly) {
   const [model, effort = EFFORT] = MODEL.split(':');
-  return ['exec', '--json', '--ephemeral', '--sandbox', 'workspace-write', '--model', model,
+  return ['exec', '--json', '--ephemeral', '--sandbox', readOnly ? 'read-only' : 'workspace-write', '--model', model,
     '-c', `model_reasoning_effort=${effort}`, '-c', 'approval_policy=never', '-'];
 }
 
@@ -143,8 +154,14 @@ Règles :
 8. S'il n'y a rien d'utile à faire sur cet axe, ne modifie rien : c'est un résultat acceptable.
 9. Quand tu as fini, écris ${path.relative(ROOT, SUMMARY_FILE).replaceAll('\\', '/')} en français :
    - première ligne : le message de commit, au format « type(scope): message » (type parmi fix, feat, refactor, perf, test, docs, chore ; moins de 72 caractères). Si tu n'as rien modifié, écris « aucun changement ».
-   - ensuite, au plus huit lignes : le problème, la correction, comment le vérifier.
+   - ensuite, au plus huit lignes : le problème, la correction, comment le vérifier.${CHANGELOG ? '\n   - dernière ligne : « Changelog : » suivi d\'une phrase non technique, assez vague, disant ce qui s\'améliore pour la personne qui utilise l\'application (au tutoiement, sans nom de fichier ni détail de faille). Ne modifie pas toi-même public/changelog.json.' : ''}
 ${rule10}${task.sensitive ? `\n11. Zone SENSIBLE (sécurité, paiement ou chiffrement) : ne modifie que ce que tu peux prouver faux ou dangereux, par le plus petit changement possible. Au moindre doute, ${task.issue ? 'explique' : 'consigne'} au lieu de modifier.` : ''}`;
+}
+
+function emitUsage(entries) {
+  if (!entries.length) return;
+  tokensUsed += entries.reduce((n, e) => n + (e.totalTokens || 0), 0);
+  process.stdout.write(`\n__AIM_USAGE__ ${JSON.stringify({ entries })}\n`);
 }
 
 function extractUsageEntries(evt) {
@@ -208,32 +225,33 @@ function handleCodexEvent(evt, write) {
       totalTokens: input + output,
       costUsd: 0,
     };
-    process.stdout.write(`\n__AIM_USAGE__ ${JSON.stringify({ entries: [entry] })}\n`);
+    emitUsage([entry]);
   }
 }
 
-function runClaude(prompt, logPath) {
+function runClaude(prompt, logPath, { readOnly = false, onText } = {}) {
   return new Promise((resolve) => {
     const cmd = resolveProviderBin();
     let cliArgs;
     if (PROVIDER === 'agy') {
-      cliArgs = ['--model', MODEL, '--effort', EFFORT, '--dangerously-skip-permissions', '--output-format', 'stream-json', '-p', prompt];
+      const mode = readOnly ? ['--mode', 'plan'] : ['--dangerously-skip-permissions'];
+      cliArgs = ['--model', MODEL, '--effort', EFFORT, ...mode, '--output-format', 'stream-json', '-p', prompt];
     } else if (PROVIDER === 'codex') {
-      cliArgs = codexArgs();
+      cliArgs = codexArgs(readOnly);
     } else {
       cliArgs = [
         '-p',
         '--model', MODEL,
         '--effort', EFFORT,
-        '--permission-mode', 'acceptEdits',
+        ...(readOnly ? [] : ['--permission-mode', 'acceptEdits']),
         '--no-session-persistence',
         '--output-format', 'stream-json',
         '--verbose',
         '--allowedTools',
-        ['Read', 'Edit', 'Write', 'Grep', 'Glob', ...CONFIG.allowedBash.map((c) => `Bash(${c})`)].join(','),
+        (readOnly ? ['Read', 'Grep', 'Glob'] : ['Read', 'Edit', 'Write', 'Grep', 'Glob', ...CONFIG.allowedBash.map((c) => `Bash(${c})`)]).join(','),
       ];
     }
-    const out = fs.createWriteStream(logPath);
+    const out = fs.createWriteStream(logPath, { flags: readOnly ? 'a' : 'w' });
     const child = spawn(cmd, cliArgs, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const timer = setTimeout(() => {
       say(`⏱ Délai dépassé : arrêt de ${PROVIDER_NAMES[PROVIDER]}.`);
@@ -241,6 +259,7 @@ function runClaude(prompt, logPath) {
       else child.kill('SIGKILL');
     }, CLAUDE_TIMEOUT_MS);
     const writeVisible = (text) => {
+      onText?.(text);
       process.stdout.write(text);
       out.write(text);
     };
@@ -263,8 +282,7 @@ function runClaude(prompt, logPath) {
           else if (su.step_type === 'tool_call' && su.state === 'ACTIVE' && su.tool_name) writeVisible(`\n[outil] ${su.tool_name}\n`);
         } else if (evt.event === 'result') {
           if (evt.result?.error) writeVisible(`\nErreur : ${evt.result.error}\n`);
-          const entries = extractUsageEntries(evt);
-          if (entries.length > 0) process.stdout.write(`\n__AIM_USAGE__ ${JSON.stringify({ entries })}\n`);
+          emitUsage(extractUsageEntries(evt));
         }
         return;
       }
@@ -275,8 +293,7 @@ function runClaude(prompt, logPath) {
         }
       } else if (evt.type === 'result') {
         if (evt.is_error && evt.result) writeVisible(`\nErreur : ${evt.result}\n`);
-        const entries = extractUsageEntries(evt);
-        if (entries.length > 0) process.stdout.write(`\n__AIM_USAGE__ ${JSON.stringify({ entries })}\n`);
+        emitUsage(extractUsageEntries(evt));
       }
     };
     const stdoutDecoder = new StringDecoder('utf8');
@@ -341,7 +358,88 @@ function changedFiles() {
 
 function rollback(startHead) {
   git('reset', '--hard', startHead);
-  git('clean', '-fd');
+  // Les correctifs conservés et l'état doivent survivre même si .auto-improve/ n'est pas ignoré.
+  git('clean', '-fd', '-e', '.auto-improve');
+}
+
+// Diff de tout le travail en cours (fichiers nouveaux compris), sans toucher à l'index final.
+function workingDiff() {
+  // L'exclusion porte sur le diff : « git add » échoue si on lui nomme un chemin ignoré.
+  git('add', '-A');
+  const diff = git('diff', '--cached', '--binary', '--', '.', ':(exclude).auto-improve');
+  git('reset', '-q');
+  return diff;
+}
+
+// Met le travail refusé de côté avant le retour arrière, pour le relire ou le retenter.
+function savePatch(task, reason, output = '') {
+  try {
+    const diff = workingDiff();
+    if (!diff.trim()) return false;
+    fs.mkdirSync(PATCH_DIR, { recursive: true });
+    const id = `${stamp()}-${task.id}`.replace(/[^A-Za-z0-9_-]/g, '-');
+    fs.writeFileSync(path.join(PATCH_DIR, `${id}.patch`), diff);
+    const meta = {
+      id, taskId: task.id, issue: task.issue ?? null, title: task.title, date: new Date().toISOString(),
+      reason, output: output.slice(-4000), provider: PROVIDER, model: MODEL,
+    };
+    fs.writeFileSync(path.join(PATCH_DIR, `${id}.json`), `${JSON.stringify(meta, null, 2)}\n`);
+    const old = fs.readdirSync(PATCH_DIR).filter((f) => f.endsWith('.json')).sort().slice(0, -MAX_PATCHES);
+    for (const f of old) {
+      fs.rmSync(path.join(PATCH_DIR, f), { force: true });
+      fs.rmSync(path.join(PATCH_DIR, f.replace(/json$/, 'patch')), { force: true });
+    }
+    say(`Correctif refusé conservé : .auto-improve/patches/${id}.patch`);
+    return true;
+  } catch (err) {
+    say(`[avertissement] Correctif non conservé : ${err.message}`);
+    return false;
+  }
+}
+
+function loadPatch(id) {
+  if (!/^[A-Za-z0-9_-]+$/.test(id ?? '')) throw new Error('Identifiant de correctif invalide.');
+  const file = path.join(PATCH_DIR, `${id}.json`);
+  if (!fs.existsSync(file)) throw new Error(`Correctif introuvable : ${id}.`);
+  return { ...JSON.parse(fs.readFileSync(file, 'utf8')), diff: fs.readFileSync(path.join(PATCH_DIR, `${id}.patch`), 'utf8') };
+}
+
+function removePatch(id) {
+  fs.rmSync(path.join(PATCH_DIR, `${id}.json`), { force: true });
+  fs.rmSync(path.join(PATCH_DIR, `${id}.patch`), { force: true });
+}
+
+// Ajoute à la consigne ce qui a fait échouer la tentative précédente (tailles bornées : agy passe tout en argument).
+function retryContext(patch) {
+  return `\n\nUne tentative précédente a été refusée : ${patch.reason}
+${patch.output ? `Sortie de la vérification ou de la relecture (fin) :\n${patch.output.slice(-3000)}\n` : ''}Diff refusé (il n'est PAS appliqué ; reprends ce qui est juste et corrige la cause du refus) :
+${patch.diff.slice(0, 14000)}`;
+}
+
+// Contre-expertise : un autre modèle relit le diff, en lecture seule, avant le commit.
+async function reviewDiff(task, logPath) {
+  const before = workingDiff();
+  const author = { provider: PROVIDER, model: MODEL };
+  const prompt = `Tu relis un changement proposé par un autre modèle sur ${CONFIG.name}, avant son commit. Ne modifie aucun fichier.
+Objectif annoncé : ${task.title}
+Refuse seulement pour un problème réel et vérifié : bug, régression, faille, perte de données, ou changement sans rapport avec l'objectif.
+La toute première ligne de ta réponse est exactement « VERDICT: OK » ou « VERDICT: REJET », puis au plus cinq lignes d'explication.
+
+${before.slice(0, 20000)}${before.length > 20000 ? '\n[diff tronqué : lis les fichiers concernés pour le reste]' : ''}`;
+  let answer = '';
+  PROVIDER = REVIEWER;
+  MODEL = REVIEW_MODEL;
+  say(`\nContre-expertise par ${PROVIDER_NAMES[PROVIDER]} (${MODEL}) …`);
+  try {
+    const code = await runClaude(prompt, logPath, { readOnly: true, onText: (t) => { answer += t; } });
+    if (workingDiff() !== before) return { ok: false, reason: 'Le relecteur a modifié des fichiers', output: answer };
+    const verdict = answer.match(/VERDICT\s*:\s*(OK|REJET)/i)?.[1]?.toUpperCase();
+    if (code !== 0 || !verdict) return { ok: false, reason: 'Contre-expertise sans verdict', output: answer };
+    return { ok: verdict === 'OK', reason: 'Refusé par la contre-expertise', output: answer };
+  } finally {
+    PROVIDER = author.provider;
+    MODEL = author.model;
+  }
 }
 
 function readSummary() {
@@ -448,6 +546,17 @@ function publishFindings(task) {
 // Une issue déjà tentée (commit ou échec) n'est pas reprise, sauf demandée explicitement avec --issue N.
 const ISSUE_SOURCE = 'source:auto-improve';
 
+// Un moteur coupé en route (quota, délai, panne) n'a pas jugé l'issue : elle est reprise, trois fois au plus.
+function triedIssues(history) {
+  const cuts = new Map();
+  const tried = new Set();
+  for (const h of history) {
+    if (h.interrupted) cuts.set(h.id, (cuts.get(h.id) ?? 0) + 1);
+    if (!h.interrupted || cuts.get(h.id) >= 3) tried.add(h.id);
+  }
+  return tried;
+}
+
 async function pickIssue(number, state) {
   const issues = JSON.parse(
     ghOrThrow(['issue', 'list', '--state', 'open', '--label', ISSUE_SOURCE, '--limit', '200', '--json', 'number,title,body']),
@@ -456,7 +565,7 @@ async function pickIssue(number, state) {
   if (number) {
     issue = issues.find((i) => i.number === Number(number));
   } else {
-    const tried = new Set(state.history.map((h) => h.id));
+    const tried = triedIssues(state.history);
     issue = issues.sort((a, b) => a.number - b.number).find((i) => !tried.has(`issue-${i.number}`));
   }
   if (!issue) return null;
@@ -481,16 +590,18 @@ async function main() {
     return say('Catalogue remis à la première tâche.');
   }
 
-  const issueMode = flag('issues') || option('issue') !== undefined;
-  const forced = issueMode ? true : option('task');
+  const patch = option('retry') !== undefined ? loadPatch(option('retry')) : null;
+  const issueNumber = patch?.issue ?? option('issue');
+  const issueMode = flag('issues') || issueNumber !== undefined;
+  const forced = issueMode ? true : (patch?.taskId ?? option('task'));
   let index = state.next % TASKS.length;
   let task;
   if (issueMode) {
-    task = await pickIssue(option('issue'), state);
+    task = await pickIssue(issueNumber, state);
     if (!task) {
       return say(
-        option('issue')
-          ? `Issue #${option('issue')} introuvable parmi les issues auto-improve ouvertes.`
+        issueNumber
+          ? `Issue #${issueNumber} introuvable parmi les issues auto-improve ouvertes.`
           : 'Aucune issue auto-improve à corriger (toutes ont déjà été tentées).',
       );
     }
@@ -543,14 +654,17 @@ async function main() {
   const logPath = path.join(LOG_DIR, `${stamp()}-${task.id}.log`);
   let outcome = 'échec';
   let detail = '';
+  let interrupted = false;
 
   try {
     fs.rmSync(SUMMARY_FILE, { force: true });
-    const code = await runClaude(buildPrompt(task), logPath);
+    const code = await runClaude(buildPrompt(task) + (patch ? retryContext(patch) : ''), logPath);
     say('');
 
     if (code !== 0) {
       detail = `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) s'est terminé avec le code ${code}.`;
+      interrupted = true;
+      savePatch(task, detail);
       rollback(startHead);
     } else {
       const files = changedFiles().filter((f) => !f.startsWith('.auto-improve/'));
@@ -560,6 +674,7 @@ async function main() {
       } else if (task.scope === 'report') {
         outcome = 'échec';
         detail = 'Audit : des fichiers ont été modifiés alors que la tâche est en lecture seule.';
+        savePatch(task, detail);
         rollback(startHead);
       } else {
         const bad = files.filter((f) => PROTECTED.some((re) => re.test(f)));
@@ -573,9 +688,11 @@ async function main() {
 
         if (bad.length) {
           detail = `Fichiers protégés modifiés (${bad.join(', ')}) : retour arrière.`;
+          savePatch(task, detail);
           rollback(startHead);
         } else if (lines > MAX_CHANGED_LINES || files.length > MAX_FILES) {
           detail = `Changement trop gros (${lines} lignes, ${files.length} fichiers) : retour arrière.`;
+          savePatch(task, detail);
           rollback(startHead);
         } else {
           let failed = null;
@@ -595,20 +712,32 @@ async function main() {
 
 --- ${detail}
 ${failOutput}`);
+            savePatch(task, detail, failOutput);
             rollback(startHead);
           } else {
+            // Le résumé est lu avant la relecture, qui ne doit pas pouvoir l'influencer.
             const summary = readSummary();
+            const review = REVIEWER ? await reviewDiff(task, logPath) : { ok: true };
+            if (!review.ok) {
+              detail = `${review.reason} : retour arrière.`;
+              savePatch(task, detail, review.output);
+              rollback(startHead);
+            } else {
             const lines0 = summary.split('\n');
             let subject = lines0[0]?.replace(/^[«"\s]+|[»"\s]+$/g, '') ?? '';
             if (!/^[a-z]+(\([^)]+\))?: .{3,}/.test(subject)) subject = `chore(auto): ${task.title.toLowerCase()}`;
-            const body = lines0.slice(1).join('\n').trim();
+            const isNote = (l) => CHANGELOG && /^\s*changelog\s*:/i.test(l);
+            const note = lines0.find(isNote)?.replace(/^[^:]*:/, '').trim();
+            const body = lines0.slice(1).filter((l) => !isNote(l)).join('\n').trim();
             const email = { claude: 'noreply@anthropic.com', agy: 'noreply@antigravity.google', codex: 'noreply@openai.com' }[PROVIDER];
             const coAuthor = `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) <${email}>`;
             const message = `${subject}\n\n${body ? `${body}\n\n` : ''}${task.issue ? `Fixes #${task.issue}\n\n` : ''}Tâche automatique : ${task.id}\n\nCo-Authored-By: ${coAuthor}`;
+            CHANGELOG?.update((releases) => CHANGELOG.addEntry(releases, note || 'Petites améliorations en coulisses.'));
             git('add', '-A');
             git('commit', '-m', message);
             outcome = 'commit';
             detail = `${git('rev-parse', '--short', 'HEAD').trim()} ${subject} (${lines} lignes, ${files.length} fichier(s))`;
+            }
           }
         }
       }
@@ -616,6 +745,7 @@ ${failOutput}`);
   } catch (err) {
     detail = err instanceof Error ? err.message : String(err);
     try {
+      savePatch(task, detail);
       rollback(startHead);
     } catch {
       // l'état git est signalé ci-dessous
@@ -632,7 +762,8 @@ ${failOutput}`);
   }
 
   // En cas d'échec, on n'avance pas next pour ne pas sauter d'axe lors d'un incident passager.
-  state.history.push({ id: task.id, date: new Date().toISOString(), outcome, detail });
+  if (patch && outcome === 'commit') removePatch(patch.id);
+  state.history.push({ id: task.id, date: new Date().toISOString(), outcome, detail, tokens: tokensUsed, interrupted });
   state.history = state.history.slice(-300);
   if (!forced && outcome !== 'échec') state.next = (index + 1) % TASKS.length;
   saveState(state);

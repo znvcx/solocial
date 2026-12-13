@@ -1,6 +1,6 @@
 // Service worker Solocial : coquille de l'app en cache pour un démarrage instantané et hors ligne.
 // Les appels /api ne sont jamais interceptés (données toujours fraîches, flux SSE intact).
-const CACHE = 'solocial-shell-v2';
+const CACHE = 'solocial-shell-v3';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'favicon.svg', 'manifest.webmanifest'])).then(() => self.skipWaiting()));
@@ -28,9 +28,9 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(req)
       .then((res) => {
-        if (res.ok) {
+        if (res.ok && res.status !== 206) {
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req.mode === 'navigate' ? './' : req, copy));
+          caches.open(CACHE).then((c) => c.put(req.mode === 'navigate' ? './' : req, copy)).catch(() => {});
         }
         return res;
       })

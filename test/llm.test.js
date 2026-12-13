@@ -12,6 +12,12 @@ test('parseJSON extrait un bloc Markdown ou JSON même entouré de texte avec cr
   const withFence = 'Voici [1] :\n```json\n{"text":"bonjour"}\n```\n[note : relu]';
   assert.deepEqual(parseJSON(withFence), { text: 'bonjour' });
 
+  const withFenceAtEnd = 'Voici [1] :\n```json\n{"text":"fin"}\n```';
+  assert.deepEqual(parseJSON(withFenceAtEnd), { text: 'fin' });
+
+  const withUnclosedFence = '```json\n{"text":"tronqué"}';
+  assert.deepEqual(parseJSON(withUnclosedFence), { text: 'tronqué' });
+
   const withTrailingNote = 'Réponse : {"text":"avec } accolade et [crochet]"} [fin]';
   assert.deepEqual(parseJSON(withTrailingNote), { text: 'avec } accolade et [crochet]' });
 

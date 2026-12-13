@@ -77,20 +77,19 @@ function extractBalancedJSON(text) {
 }
 
 export function parseJSON(text) {
-  const t = String(text || '')
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/```\s*$/, '');
-  const direct = tryParseObject(t);
+  const raw = String(text || '').trim();
+  const direct = tryParseObject(raw);
   if (direct) return direct;
 
-  // Bloc Markdown entouré de texte : on extrait son contenu avant de balayer le reste.
-  for (const m of t.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+  // Bloc Markdown (seul ou entouré de texte) : on extrait son contenu avant de balayer le reste.
+  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
     const fenced = tryParseObject(m[1].trim());
     if (fenced) return fenced;
   }
 
-  const balanced = extractBalancedJSON(t);
+  // Réponse tronquée après ```json sans balise de fermeture : on retire le préfixe et on balaie.
+  const stripped = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  const balanced = extractBalancedJSON(stripped);
   if (balanced) return balanced;
 
   throw new LLMError("Le modèle a renvoyé une réponse illisible (JSON attendu).", { badOutput: true });

@@ -971,6 +971,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .onboard-card > header p { margin: 8px 0 0; color: var(--ardoise); max-width: 58ch; }
 .onboard-card .section { border-bottom: 0; padding: 22px 28px; }
 .onboard-card footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 28px; border-top: 1px solid var(--filet); background: var(--papier-2); }
+.onboard-card [data-enter-error]:empty { min-height: 0; }
 
 .cast { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .cast-item { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: var(--r-m); background: var(--papier-2); animation: bubble-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.3) backwards; }

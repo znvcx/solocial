@@ -157,7 +157,10 @@ export async function render(root, step) {
     <div class="section"><div class="cast" data-cast></div><p class="note" data-cast-note>Les membres arrivent…</p></div>
     <footer>
       <span class="note">Les premiers articles arrivent dans ton fil d’ici une minute.</span>
-      <button class="btn btn-primary" type="button" data-enter>Entrer dans mon fil</button>
+      <div>
+        <button class="btn btn-primary" type="button" data-enter>Entrer dans mon fil</button>
+        <p class="form-error" role="alert" data-enter-error></p>
+      </div>
     </footer>`
   );
   const cast = $('[data-cast]', root);
@@ -182,9 +185,22 @@ export async function render(root, step) {
   await load();
   const poll = setInterval(() => (shown.size >= 10 ? clearInterval(poll) : load()), 2500);
   const off = onLive((type, data) => type === 'persona:new' && add(data));
-  $('[data-enter]', root).addEventListener('click', async () => {
-    state.me = await api.get('/auth/me');
-    go('#/');
+  const enter = $('[data-enter]', root);
+  const enterError = $('[data-enter-error]', root);
+  enter.addEventListener('click', async () => {
+    enter.disabled = true;
+    const label = enter.textContent;
+    enter.textContent = 'Ouverture du fil…';
+    enterError.textContent = '';
+    try {
+      state.me = await api.get('/auth/me');
+      go('#/');
+    } catch {
+      enter.textContent = label;
+      enter.disabled = false;
+      enterError.textContent = 'Impossible d’ouvrir ton fil. Réessaie dans un instant.';
+      if (document.activeElement === document.body) enter.focus();
+    }
   });
   return () => {
     clearInterval(poll);

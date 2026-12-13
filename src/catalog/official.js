@@ -134,6 +134,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     was: '3e07bad53d8436f1',
     content: `Un peu plus de lumière sur les boutons et les textes discrets : on a travaillé le confort des yeux, quel que soit ton thème préféré.`,
   },
+  {
+    version: '0.5.3-accueil',
+    topics: ['solocial', 'nouveautés'],
+    content: `À la fin de l’accueil, le bouton t’indique que ton fil s’ouvre. Si l’ouverture échoue, tu peux réessayer sur place.`,
+  },
 ];
 
 /**

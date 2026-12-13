@@ -129,7 +129,18 @@ function printList(state) {
   });
 }
 
-function buildPrompt(task) {
+// Titres déjà signalés (issues ouvertes et fermées), pour que le moteur ne les reformule pas en doublons.
+// Liste bornée : agy reçoit toute la consigne en argument.
+function knownFindings() {
+  try {
+    const r = gh(['issue', 'list', '--state', 'all', '--label', ISSUE_SOURCE, '--limit', '60', '--json', 'title']);
+    return r.status === 0 ? JSON.parse(r.stdout).map((i) => i.title.slice(0, 80)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function buildPrompt(task, known = []) {
   const scope =
     task.scope === 'report'
       ? `Cette tâche est un AUDIT : ne modifie aucun fichier du projet. Consigne uniquement tes constats dans ${PENDING_REL} (règle 10).`
@@ -137,6 +148,9 @@ function buildPrompt(task) {
   const rule10 = task.issue
     ? "10. Ce mode corrige une issue GitHub existante : n'écris aucun constat dans un fichier. Si tu ne peux pas la corriger en sûreté, explique pourquoi dans le résumé (règle 9)."
     : `10. Les problèmes réels que tu décides de ne pas corriger (trop vastes, risqués, interdits par la règle 3) vont dans ${PENDING_REL} : ajoute à la fin du fichier (sans écraser) un bloc « ## titre court » avec Fichier (chemin:ligne), Problème (deux lignes au plus) et Correction proposée. Chaque bloc deviendra une issue GitHub ; ne crée aucune issue toi-même et n'écris aucun autre fichier de constats.`;
+  const knownRule = known.length && !task.issue
+    ? `\nProblèmes déjà signalés : n'en consigne aucun à nouveau, même reformulé, précisé ou regroupé avec un autre.\n${known.map((t) => `- ${t}`).join('\n')}`
+    : '';
   return `Tu améliores de façon ciblée le projet ${CONFIG.name} (${CONFIG.stack}). Lis ${CONFIG.contextFile} en premier : il décrit l'architecture, les commandes et les règles de travail.
 
 Tâche du jour : [${task.area}] ${task.title}
@@ -156,7 +170,7 @@ Règles :
 9. Quand tu as fini, écris ${path.relative(ROOT, SUMMARY_FILE).replaceAll('\\', '/')} en français :
    - première ligne : le message de commit, au format « type(scope): message » (type parmi fix, feat, refactor, perf, test, docs, chore ; moins de 72 caractères). Si tu n'as rien modifié, écris « aucun changement ».
    - ensuite, au plus huit lignes : le problème, la correction, comment le vérifier.${CHANGELOG ? '\n   - dernière ligne : « Changelog : » suivi d\'une phrase non technique, assez vague, disant ce qui s\'améliore pour la personne qui utilise l\'application (au tutoiement, sans nom de fichier ni détail de faille). Ne modifie pas toi-même public/changelog.json.' : ''}
-${rule10}${task.sensitive ? `\n11. Zone SENSIBLE (sécurité, paiement ou chiffrement) : ne modifie que ce que tu peux prouver faux ou dangereux, par le plus petit changement possible. Au moindre doute, ${task.issue ? 'explique' : 'consigne'} au lieu de modifier.` : ''}`;
+${rule10}${knownRule}${task.sensitive ? `\n11. Zone SENSIBLE (sécurité, paiement ou chiffrement) : ne modifie que ce que tu peux prouver faux ou dangereux, par le plus petit changement possible. Au moindre doute, ${task.issue ? 'explique' : 'consigne'} au lieu de modifier.` : ''}`;
 }
 
 function emitUsage(entries) {
@@ -663,7 +677,7 @@ async function main() {
 
   try {
     fs.rmSync(SUMMARY_FILE, { force: true });
-    const code = await runClaude(buildPrompt(task) + (patch ? retryContext(patch) : ''), logPath);
+    const code = await runClaude(buildPrompt(task, issueMode ? [] : knownFindings()) + (patch ? retryContext(patch) : ''), logPath);
     say('');
 
     if (code !== 0) {
@@ -768,12 +782,16 @@ ${failOutput}`);
 
   // En cas d'échec, on n'avance pas next pour ne pas sauter d'axe lors d'un incident passager.
   if (patch && outcome === 'commit') removePatch(patch.id);
+  // Deux échecs d'affilée : la tâche ne passera pas, et la rejouer ne ferait que consommer et recréer des constats.
+  const last = state.history.at(-1);
+  const stuck = outcome === 'échec' && !interrupted && last?.id === task.id && last.outcome === 'échec' && !last.interrupted;
   state.history.push({ id: task.id, date: new Date().toISOString(), outcome, detail, tokens: tokensUsed, interrupted });
   state.history = state.history.slice(-300);
-  if (!forced && outcome !== 'échec') state.next = (index + 1) % TASKS.length;
+  if (!forced && (outcome !== 'échec' || stuck)) state.next = (index + 1) % TASKS.length;
   saveState(state);
 
   say(`\n=== Résultat : ${outcome} ===`);
+  if (stuck && !forced) say('Deuxième échec d\'affilée : le catalogue passe à la tâche suivante.');
   if (detail) say(detail);
   if (outcome === 'commit') say('Commit créé sur main (non poussé). Pour l\'annuler : git revert HEAD');
   say(`Journal : ${path.relative(ROOT, logPath)}`);

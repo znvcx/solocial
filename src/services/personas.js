@@ -59,7 +59,10 @@ function insertPersonas(userId, list) {
   const ids = tx(() => list.map((p) => insertPersona(userId, p)));
   // Un nouveau membre change la répartition : on redistribue pour garder ~80 % près du curseur.
   if (ids.length) rerollEchoes(userId);
-  return ids.map((id) => q.one('SELECT * FROM personas WHERE id = ?', id));
+  if (!ids.length) return [];
+  const rows = q.all(`SELECT * FROM personas WHERE user_id = ? AND id IN (${ids.map(() => '?').join(',')})`, userId, ...ids);
+  const byId = new Map(rows.map((p) => [p.id, p]));
+  return ids.map((id) => byId.get(id));
 }
 
 function insertPersona(userId, p) {

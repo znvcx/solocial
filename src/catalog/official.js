@@ -19,6 +19,11 @@ export const OFFICIAL_PROFILE = {
  */
 export const CHANGELOG = [
   {
+    version: '0.4.8',
+    topics: ['solocial', 'nouveautés'],
+    content: `Création des membres IA plus rapide : leurs fiches sont maintenant relues en une seule requête après leur ajout.`,
+  },
+  {
     version: '0.4.4',
     topics: ['solocial', 'nouveautés'],
     content: `Mise à jour v0.4.4 : meilleure tolérance aux flux Atom aux dates atypiques et titres XHTML, plus un nettoyage général de la fiabilité du lecteur RSS.`,

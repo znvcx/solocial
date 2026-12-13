@@ -147,11 +147,11 @@ export function sweepAvatars() {
   const used = new Set(q.all('SELECT avatar_file FROM users WHERE avatar_file IS NOT NULL').map((r) => r.avatar_file));
   let removed = 0;
   for (const name of fs.readdirSync(AVATAR_DIR)) {
-    if (used.has(name)) continue;
+    if (!FILE_RE.test(name) || used.has(name)) continue;
     const full = path.join(AVATAR_DIR, name);
     try {
       const st = fs.lstatSync(full);
-      if (Date.now() - st.mtimeMs < ORPHAN_GRACE_MS) continue; // peut-être un envoi en cours
+      if (!st.isFile() || Date.now() - st.mtimeMs < ORPHAN_GRACE_MS) continue; // peut-être un envoi en cours
       fs.rmSync(full, { recursive: true, force: true });
       removed++;
     } catch {}

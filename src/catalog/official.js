@@ -89,6 +89,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'rss'],
     content: `Correction dans le lecteur RSS : les résumés IA d’articles s’appuient désormais sur le texte réel des liens, listes et citations extraits de la page (sans « [object Object] » à la place des liens).`,
   },
+  {
+    version: '0.4.7-avatar-sweep',
+    topics: ['solocial', 'nouveautés'],
+    content: `Le nettoyage des photos de profil ignore désormais les éléments qui ne sont pas des fichiers WebP d’avatar, afin de préserver les autres fichiers du répertoire.`,
+  },
 ];
 
 /**

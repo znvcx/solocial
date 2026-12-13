@@ -89,7 +89,7 @@ export async function render(view, query = '') {
           <div class="actions-row" style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Ajouter</button><span class="form-error" data-error role="alert"></span></div>
         </form>
         <div class="actions-row">
-          ${state.me.bubble?.isAdmin ? `<label class="btn btn-quiet btn-small file-btn">${icon.upload}Importer un fichier OPML<input type="file" accept=".opml,.xml,text/xml,application/xml" data-opml hidden></label>` : ''}
+          ${state.me.bubble?.isAdmin ? `<label class="btn btn-quiet btn-small file-btn">${icon.upload}Importer un fichier OPML<input type="file" accept=".opml,.xml,text/xml,application/xml" data-opml class="sr-only"></label>` : ''}
           <a class="btn btn-quiet btn-small" href="api/feeds/opml" download>${icon.download}Exporter en OPML</a>
         </div>
         <p class="note">L’import récupère d’un coup tes abonnements d’un autre lecteur RSS (Feedly, Inoreader, NetNewsWire…) ; l’export les emporte vers n’importe quel autre.</p>

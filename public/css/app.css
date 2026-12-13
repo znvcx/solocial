@@ -765,6 +765,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .disc-preview time { flex: none; color: var(--ardoise); font-size: var(--t-xs); }
 .disc-host.is-embedded .disc-list { max-height: 420px; overflow-y: auto; padding-right: 6px; }
 .file-btn { cursor: pointer; }
+.file-btn:focus-within { outline: 2px solid var(--focus-c); outline-offset: 2px; }
 .file-btn[aria-busy="true"] { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
 
 /* ---------- Moteurs IA ---------- */

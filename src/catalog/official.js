@@ -107,6 +107,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
 • ils ont une vie qui avance d’un post à l’autre, des complices et des accrochages entre eux
 • l’Atelier : lance un sujet, ils en débattent (brainstorming, procès ou répétition générale) et tu repars avec une synthèse`,
   },
+  {
+    version: '0.5.1-a11y-imports',
+    topics: ['solocial', 'nouveautés'],
+    content: `Accessibilité : la touche Tab permet désormais d’atteindre les commandes d’import de fichiers OPML dans Sources et de portraits JSON dans Membres. Un contour indique la commande sélectionnée.`,
+  },
 ];
 
 /**

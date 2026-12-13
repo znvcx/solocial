@@ -112,7 +112,7 @@ export async function render(view) {
           <button class="btn btn-quiet btn-small" type="button" data-preset="tech" aria-pressed="false">Rédac tech</button>
           <button class="btn btn-quiet btn-small" type="button" data-preset="philo" aria-pressed="false">Café philo</button>
           <button class="btn btn-quiet btn-small" type="button" data-preset="critique" aria-pressed="false">Esprit critique</button>
-          <label class="btn btn-quiet btn-small file-btn" title="Importer un portrait exporté au format JSON">${icon.upload}Importer un portrait<input type="file" accept=".json,application/json" data-import-persona hidden></label>
+          <label class="btn btn-quiet btn-small file-btn" title="Importer un portrait exporté au format JSON">${icon.upload}Importer un portrait<input type="file" accept=".json,application/json" data-import-persona class="sr-only"></label>
         </div>
         ${personaForm(null, traits)}
       </section>

@@ -23,7 +23,8 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+// Lettre de lecteur en majuscule : avec « c: », Vitest charge ses modules en double et toutes les suites échouent.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..').replace(/^[a-z]:/, (d) => d.toUpperCase());
 const DIR = path.join(ROOT, '.auto-improve');
 const STATE_FILE = path.join(DIR, 'state.json');
 const LOCK_FILE = path.join(DIR, 'run.lock');

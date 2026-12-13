@@ -54,6 +54,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'rss'],
     content: `Lecteur RSS plus robuste : certains flux contenant des balises vides avec attributs (comme guid ou content:encoded) pouvaient échouer ou perdre des articles à l’import ; ils sont désormais lus normalement.`,
   },
+  {
+    version: '0.4.7-openai',
+    topics: ['solocial', 'ia'],
+    content: `Moteurs IA : le modèle OpenAI proposé par défaut dans les réglages est désormais gpt-6-luna (tarif indicatif : 0,1 $ / M en entrée, 0,5 $ / M en sortie).`,
+  },
 ];
 
 /**

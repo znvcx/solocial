@@ -205,6 +205,8 @@ export function migrate(db) {
   add('users', 'memory', 'INTEGER NOT NULL DEFAULT 1');
   add('personas', 'life', 'TEXT');
   add('personas', 'life_at', 'TEXT');
+  // Dernière annonce officielle que la personne a vue : elle n'est plus épinglée.
+  add('users', 'seen_announcement', 'INTEGER');
 
   // Les personas d'avant reçoivent un caractère tiré au sort.
   const bare = db.prepare("SELECT id FROM personas WHERE archetype = ''").all();

@@ -112,6 +112,13 @@ test('compte officiel @solocial : création, changelog, protection et suivi', as
     assert.equal(posts.filter((p) => p.id === posts[0].id).length, 1);
   }
 
+  // Une fois vue, elle reprend sa place de post ordinaire, sous les plus récents.
+  const pinned = (await host('GET', '/posts')).json.posts[0];
+  assert.equal((await host('POST', `/posts/${pinned.id}/seen`, {})).status, 200);
+  const after = (await host('GET', '/posts')).json.posts;
+  assert.equal(after[0].author.handle !== 'solocial', true);
+  assert.ok(after.some((p) => p.id === pinned.id && !p.pinned));
+
   const createdP = await host('POST', '/personas', { name: 'Claire Test', interests: 'astro, vélo' });
   assert.equal(createdP.status, 201);
   const postsAfterP = (await host('GET', '/posts')).json.posts;

@@ -129,8 +129,8 @@ export function officialSweep() {
 }
 
 /**
- * L'annonce de la dernière version, épinglée en tête du fil.
- * null si la personne l'a écartée, ou ne suit pas @solocial (ou l'a mis en sourdine).
+ * L'annonce de la dernière version, en tête du fil tant que la personne ne l'a pas vue.
+ * null si elle l'a vue ou écartée, ou ne suit pas @solocial (ou l'a mis en sourdine).
  */
 export function pinnedAnnouncement(viewer) {
   const latest = CHANGELOG.at(-1);
@@ -143,7 +143,13 @@ export function pinnedAnnouncement(viewer) {
     latest.content,
     ...f.params
   );
-  return row ? { ...getPost(viewer.bubble, row.id, viewer), pinned: true, reason: { kind: 'official' } } : null;
+  const seen = q.one('SELECT seen_announcement AS id FROM users WHERE id = ?', viewer.id)?.id;
+  return row && row.id !== seen ? { ...getPost(viewer.bubble, row.id, viewer), pinned: true, reason: { kind: 'official' } } : null;
+}
+
+/** L'annonce a été affichée à l'écran : elle redevient un post comme les autres. */
+export function markAnnouncementSeen(userId, postId) {
+  q.run('UPDATE users SET seen_announcement = ? WHERE id = ?', postId, userId);
 }
 
 /** Message d'accueil de @solocial lorsqu'un proche rejoint la bulle (0 jeton). */

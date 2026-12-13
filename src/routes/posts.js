@@ -5,7 +5,7 @@ import { enqueue } from '../engine/jobs.js';
 import { onUserLike } from '../engine/mirror.js';
 import { getPost, listPosts, listComments, getComment, REACTION_EMOJIS } from '../services/posts.js';
 import { rankedFil } from '../services/ranking.js';
-import { pinnedAnnouncement } from '../services/official.js';
+import { pinnedAnnouncement, markAnnouncementSeen } from '../services/official.js';
 import { hasAI, bumpInterests } from '../services/settings.js';
 import { notify, notifyMentions } from '../services/notifications.js';
 import { idOf, uuidOf } from '../lib/ids.js';
@@ -53,6 +53,12 @@ router.get('/', (req, res) => {
   }
   const posts = listPosts(viewer, { before, limit: 20, fil: true, feedId, category, topic, saved });
   res.json({ posts: withPin(posts, !before) });
+});
+
+/** L'annonce épinglée a été vue. */
+router.post('/:id/seen', (req, res) => {
+  markAnnouncementSeen(req.user.id, bubblePost(req, req.params.id).id);
+  res.json({ ok: true });
 });
 
 router.get('/:id', (req, res) => {

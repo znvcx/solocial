@@ -94,6 +94,26 @@ export async function render(view, query = '', topicParam = null) {
     </div>`;
   }
 
+  // L'annonce épinglée compte comme vue dès qu'elle est à l'écran, onglet visible. Elle reste en place
+  // jusqu'au prochain affichage du fil : rien ne bouge sous les yeux.
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting || document.hidden) continue;
+        seen.unobserve(en.target);
+        api.post(`/posts/${en.target.dataset.postId}/seen`).catch(() => {});
+      }
+    },
+    { threshold: 0.5 }
+  );
+  // Un onglet ouvert en arrière-plan : on revérifie quand il passe devant.
+  const watchPin = () => {
+    const pin = $('[data-pinned]', list);
+    if (!pin || document.hidden) return;
+    seen.unobserve(pin);
+    seen.observe(pin);
+  };
+
   async function loadMore() {
     if (loading || done) return;
     loading = true;
@@ -131,6 +151,7 @@ export async function render(view, query = '', topicParam = null) {
       if (first && !posts.length && done) empty();
       list.insertAdjacentHTML('beforeend', posts.map((p) => postCard(p)).join(''));
       sentinel.hidden = done;
+      if (first) watchPin();
     } catch (err) {
       toastError(err);
     } finally {
@@ -289,9 +310,12 @@ export async function render(view, query = '', topicParam = null) {
     }
   });
 
+  document.addEventListener('visibilitychange', watchPin);
   await loadMore();
   return () => {
     io.disconnect();
+    seen.disconnect();
+    document.removeEventListener('visibilitychange', watchPin);
     off();
   };
 }

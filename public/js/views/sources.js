@@ -97,7 +97,7 @@ export async function render(view, query = '') {
       ${
         feeds.length
           ? Object.entries(groups)
-              .map(([cat, list]) => `<div class="feed-group"><h3>${esc(cat)}</h3>${list.map(row).join('')}</div>`)
+              .map(([cat, list]) => `<div class="feed-group"><h2>${esc(cat)}</h2>${list.map(row).join('')}</div>`)
               .join('')
           : '<div class="empty"><h2>Aucune source</h2><p>Sans source, ta bulle parle surtout de toi. Ajoute un flux pour qu’elle partage l’actualité qui t’intéresse.</p></div>'
       }

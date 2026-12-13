@@ -152,7 +152,16 @@ function bindEngineForm(form, provs, { onDone }) {
   };
   form.addEventListener('change', (e) => e.target.name === 'provider' && sync());
   sync();
-  form.querySelector('[data-cancel]').addEventListener('click', () => onDone(null));
+  const cancelBtn = form.querySelector('[data-cancel]');
+  cancelBtn.addEventListener('click', () => onDone(null));
+  // Échap referme le formulaire moteur lorsqu'il est annulable.
+  form.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !cancelBtn.hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      onDone(null);
+    }
+  });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const err = $('[data-error]', form);

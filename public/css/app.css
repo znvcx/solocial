@@ -693,7 +693,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .color-pick:focus-within { box-shadow: var(--focus); }
 
 .feed-group { padding: 6px 0 10px; border-bottom: 1px solid var(--filet); }
-.feed-group h3 { margin: 0; padding: 14px 20px 4px; font-size: var(--t-s); color: var(--ardoise); font-weight: 650; }
+.feed-group h2 { margin: 0; padding: 14px 20px 4px; font-size: var(--t-s); color: var(--ardoise); font-weight: 650; }
 .feed-row { display: flex; align-items: center; gap: 14px; padding: 10px 20px; transition: background-color 0.15s; }
 .feed-row:hover { background: color-mix(in srgb, var(--papier-2) 60%, var(--papier)); }
 .feed-row .icon-btn { opacity: 0.7; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }

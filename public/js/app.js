@@ -398,6 +398,17 @@ async function toggleLike(btn, path) {
   }
 }
 
+// Échap referme un menu de réactions ouvert sans déclencher le retour arrière de keyboard.js.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const openMenus = $$('[data-react-menu]:not([hidden])');
+  if (!openMenus.length) return;
+  e.preventDefault();
+  const activeMenu = openMenus.find((m) => m.contains(document.activeElement));
+  openMenus.forEach((m) => (m.hidden = true));
+  activeMenu?.parentElement?.querySelector('[data-action="react-menu"]')?.focus();
+});
+
 app.addEventListener('click', async (e) => {
   if (!e.target.closest('.react-picker-wrap')) $$('[data-react-menu]').forEach((m) => (m.hidden = true));
   const action = e.target.closest('[data-action]');

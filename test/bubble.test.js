@@ -256,6 +256,9 @@ test('bulle partagée : de l’invitation au départ', async () => {
   assert.equal(await friend.file(kidPhoto), 404);
   // L'hôte ne peut pas quitter sa propre bulle.
   assert.equal((await host('POST', '/bubble/leave')).status, 400);
+  // Une interaction chez l'hôte sur l'ancien post du fils ne le notifie plus dans sa nouvelle bulle.
+  assert.equal((await host('POST', `/posts/${post.data.post.id}/comments`, { content: 'Après ton départ.' })).status, 201);
+  assert.equal((await kid('GET', '/notifications')).data.notifications.length, 0);
 });
 
 test('relations : chacun règle la sienne avec un membre, et le ton employé la fait évoluer', async () => {

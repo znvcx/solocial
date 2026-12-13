@@ -40,6 +40,18 @@ const toNotification = (r) => ({
  */
 export function notify(userId, type, { personaId = null, actorId = null, postId = null, commentId = null, note = null } = {}) {
   if (!userId || (actorId && actorId === userId)) return;
+  // Cloisonnement : on ne notifie jamais une personne d'un événement hors de sa bulle (ex. ancien post après un départ).
+  const target = q.one('SELECT id, bubble_id FROM users WHERE id = ?', userId);
+  if (!target) return;
+  const bubbleId = target.bubble_id || target.id;
+  if (
+    (personaId && !q.one('SELECT 1 FROM personas WHERE id = ? AND user_id = ?', personaId, bubbleId)) ||
+    (actorId && !q.one('SELECT 1 FROM users WHERE id = ? AND COALESCE(bubble_id, id) = ?', actorId, bubbleId)) ||
+    (postId && !q.one('SELECT 1 FROM posts WHERE id = ? AND user_id = ?', postId, bubbleId)) ||
+    (commentId && !q.one('SELECT 1 FROM comments WHERE id = ? AND user_id = ?', commentId, bubbleId))
+  ) {
+    return;
+  }
   if (type === 'mention' && q.one('SELECT 1 FROM notifications WHERE user_id = ? AND type = ? AND post_id IS ? AND comment_id IS ?', userId, type, postId, commentId)) return;
   const r = q.run(
     'INSERT INTO notifications (user_id, type, persona_id, actor_id, post_id, comment_id, note) VALUES (?, ?, ?, ?, ?, ?, ?)',

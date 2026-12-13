@@ -200,7 +200,7 @@ export async function fetchFeed(feed, { initial = false } = {}) {
     q.run(
       'UPDATE feeds SET last_fetched_at = ?, last_error = NULL, title = COALESCE(title, ?), site_url = COALESCE(site_url, ?), etag = ?, last_modified = ? WHERE id = ?',
       now(),
-      textOf(parsed.title).trim() || null,
+      truncate(stripHtml(textOf(parsed.title)), 120) || null,
       textOf(parsed.link) || null,
       String(res.headers.etag || '').slice(0, 300) || null,
       String(res.headers['last-modified'] || '').slice(0, 100) || null,

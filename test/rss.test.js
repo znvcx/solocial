@@ -114,3 +114,35 @@ test('fetchFeed : tolère les balises guid/content:encoded vides avec attributs 
     srv.close();
   }
 });
+
+test('fetchFeed : tronque le titre du flux en base à 120 caractères', async () => {
+  const longTitle = 'Titre '.repeat(40);
+  const rss = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>${longTitle}</title>
+    <item>
+      <guid>guid-long-title</guid>
+      <title>Article</title>
+    </item>
+  </channel>
+</rss>`;
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8' });
+    res.end(rss);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const userId = q.run("INSERT INTO users (email, username, display_name, avatar_seed, password_hash) VALUES ('rss3@example.com', 'rssuser3', 'RSS3', 'seed', 'hash')").lastInsertRowid;
+    const url = `http://127.0.0.1:${srv.address().port}/rss.xml`;
+    const feedId = q.run('INSERT INTO feeds (user_id, url) VALUES (?, ?)', userId, url).lastInsertRowid;
+    const feed = q.one('SELECT * FROM feeds WHERE id = ?', feedId);
+    const res = await fetchFeed(feed);
+    assert.equal(res.error, undefined);
+    const updated = q.one('SELECT title FROM feeds WHERE id = ?', feedId);
+    assert.ok(updated.title.length <= 120, `titre trop long (${updated.title.length})`);
+    assert.ok(updated.title.endsWith('…'));
+  } finally {
+    srv.close();
+  }
+});

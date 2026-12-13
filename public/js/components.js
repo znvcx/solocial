@@ -176,8 +176,8 @@ export function composer() {
           <button class="link-btn" type="button" data-close-poll>Retirer</button>
         </div>
         <div class="composer-poll-opts" data-poll-opts>
-          <input class="input" type="text" maxlength="80" placeholder="Option 1" data-poll-opt>
-          <input class="input" type="text" maxlength="80" placeholder="Option 2" data-poll-opt>
+          <input class="input" type="text" maxlength="80" placeholder="Option 1" aria-label="Option 1" data-poll-opt>
+          <input class="input" type="text" maxlength="80" placeholder="Option 2" aria-label="Option 2" data-poll-opt>
         </div>
         <button class="btn btn-quiet btn-small" type="button" data-add-poll-opt>${icon.plus}Ajouter une option</button>
       </div>

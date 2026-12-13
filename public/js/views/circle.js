@@ -193,7 +193,7 @@ export async function render(view) {
         $('[data-reset-box]', root)?.remove();
         host.insertAdjacentHTML(
           'afterend',
-          `<div class="invite-created" data-reset-box><p>Lien de réinitialisation pour <b>${esc(h.name)}</b> (valable 24 h, usage unique) :</p><div class="invite-copy"><input class="input" readonly value="${esc(url)}" data-reset-url><button class="btn btn-primary btn-small" type="button" data-copy-reset>${icon.copy}Copier</button></div></div>`
+          `<div class="invite-created" data-reset-box><p>Lien de réinitialisation pour <b>${esc(h.name)}</b> (valable 24 h, usage unique) :</p><div class="invite-copy"><input class="input" readonly value="${esc(url)}" aria-label="Lien de réinitialisation" data-reset-url><button class="btn btn-primary btn-small" type="button" data-copy-reset>${icon.copy}Copier</button></div></div>`
         );
         $('[data-copy-reset]', root)?.addEventListener('click', async () => {
           const inp = $('[data-reset-url]', root);

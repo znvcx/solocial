@@ -188,8 +188,8 @@ export async function render(view, query = '', topicParam = null) {
   function resetPoll() {
     if (!pollBox) return;
     pollOpts.innerHTML = `
-      <input class="input" type="text" maxlength="80" placeholder="Option 1" data-poll-opt>
-      <input class="input" type="text" maxlength="80" placeholder="Option 2" data-poll-opt>`;
+      <input class="input" type="text" maxlength="80" placeholder="Option 1" aria-label="Option 1" data-poll-opt>
+      <input class="input" type="text" maxlength="80" placeholder="Option 2" aria-label="Option 2" data-poll-opt>`;
     if (addPollOpt) addPollOpt.hidden = false;
     pollBox.hidden = true;
     pollBtn?.setAttribute('aria-pressed', 'false');
@@ -209,6 +209,7 @@ export async function render(view, query = '', topicParam = null) {
     inp.type = 'text';
     inp.maxLength = 80;
     inp.placeholder = `Option ${count + 1}`;
+    inp.setAttribute('aria-label', `Option ${count + 1}`);
     inp.dataset.pollOpt = '';
     pollOpts.append(inp);
     inp.focus();

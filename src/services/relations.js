@@ -10,7 +10,13 @@ const DAY = 24 * 3600_000;
 /** Les membres IA de la bulle qu'un texte interpelle avec @pseudo. */
 export function mentionedPersonas(bubbleId, text) {
   const handles = [...new Set([...String(text || '').matchAll(/(^|[\s(])@([a-z0-9_]{2,30})/gi)].map((m) => m[2].toLowerCase()))];
-  return handles.map((h) => q.one('SELECT id FROM personas WHERE user_id = ? AND lower(handle) = ?', bubbleId, h)).filter(Boolean).map((p) => p.id);
+  if (!handles.length) return [];
+  const byHandle = new Map(
+    q
+      .all(`SELECT id, lower(handle) AS h FROM personas WHERE user_id = ? AND lower(handle) IN (${handles.map(() => '?').join(',')})`, bubbleId, ...handles)
+      .map((p) => [p.h, p.id])
+  );
+  return handles.map((h) => byHandle.get(h)).filter(Boolean);
 }
 const STEP = 25; // « plus doux / plus dur avec moi » : un cran
 
@@ -23,15 +29,17 @@ const moodNow = (row) => (row ? decayMood(row.mood, (Date.now() - parseTime(row.
  */
 export const hostileAllowed = (bubbleId) => (q.one('SELECT allow_hostile FROM users WHERE id = ?', bubbleId)?.allow_hostile ?? 1) !== 0;
 
-/** La relation d'un membre avec une personne : niveau d'écho appliqué, d'où il vient, humeur du moment. */
-export function relationOf(human, persona) {
-  const row = rowOf(human.id, persona.id);
+function computeRelation(human, persona, row, allowHostile) {
   const drift = human.relation_drift ?? 1;
   const mood = drift ? moodNow(row) : 0;
   const own = persona.echo_level ?? 50;
-  const allowHostile = hostileAllowed(persona.user_id);
   const { echo, source } = effectiveEcho({ own, manual: row?.echo ?? null, selfDefault: human.echo_self ?? null, mood, allowHostile });
   return { echo, source, own, mood, manual: row?.echo ?? null, allowHostile };
+}
+
+/** La relation d'un membre avec une personne : niveau d'écho appliqué, d'où il vient, humeur du moment. */
+export function relationOf(human, persona) {
+  return computeRelation(human, persona, rowOf(human.id, persona.id), hostileAllowed(persona.user_id));
 }
 
 /**
@@ -97,16 +105,25 @@ export function stepRelation(human, persona, dir) {
 /** Repartir de zéro : ni choix fixe, ni rancune, ni affection. */
 export const resetRelation = (humanId, personaId) => q.run('DELETE FROM persona_relations WHERE user_id = ? AND persona_id = ?', humanId, personaId);
 
+const toPublicRelation = (r) => ({ echo: r.echo, own: r.own, mood: Math.round(r.mood), manual: r.manual, source: r.source, hostileAllowed: r.allowHostile });
+
 /** Ce que la personne voit de sa relation avec un membre. */
 export function publicRelation(human, persona) {
-  const r = relationOf(human, persona);
-  return { echo: r.echo, own: r.own, mood: Math.round(r.mood), manual: r.manual, source: r.source, hostileAllowed: r.allowHostile };
+  return toPublicRelation(relationOf(human, persona));
 }
 
 /** Les relations qui sortent de l'ordinaire : un choix fixe, ou une humeur marquée. */
 export function notableRelations(human, bubbleId) {
+  const allowHostile = hostileAllowed(bubbleId);
   return q
-    .all('SELECT pe.* FROM persona_relations r JOIN personas pe ON pe.id = r.persona_id WHERE r.user_id = ? AND pe.user_id = ? ORDER BY pe.display_name', human.id, bubbleId)
-    .map((p) => ({ persona: p, relation: publicRelation(human, p) }))
+    .all(
+      'SELECT pe.*, r.echo AS r_echo, r.mood AS r_mood, r.mood_at AS r_mood_at FROM persona_relations r JOIN personas pe ON pe.id = r.persona_id WHERE r.user_id = ? AND pe.user_id = ? ORDER BY pe.display_name',
+      human.id,
+      bubbleId
+    )
+    .map(({ r_echo, r_mood, r_mood_at, ...persona }) => ({
+      persona,
+      relation: toPublicRelation(computeRelation(human, persona, { echo: r_echo, mood: r_mood, mood_at: r_mood_at }, allowHostile)),
+    }))
     .filter(({ relation: r }) => r.manual !== null || Math.abs(r.mood) >= 5);
 }

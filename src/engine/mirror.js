@@ -26,13 +26,15 @@ export async function onUserPost(userId, postId) {
   const ctx = getContext(userId);
   const post = q.one('SELECT * FROM posts WHERE id = ? AND user_id = ? AND persona_id IS NULL', postId, userId);
   if (!ctx || !post || post.no_ai) return false;
-  await ensureCast(ctx);
+  // Budget atteint : les réactions sans jetons (likes, émojis, votes) restent, les appels IA sont coupés.
+  const quiet = isBlocked(userId);
+  if (!quiet) await ensureCast(ctx);
   const authorId = post.author_id || userId;
 
   const art = post.article_id ? q.one('SELECT title FROM articles WHERE id = ?', post.article_id) : null;
   const topicInput = art ? `${post.content}\n${art.title}` : post.content;
   const quick = quickTopics(topicInput);
-  const useLLM = !(post.content.length < 40 && quick.some((t) => t.weight >= 1));
+  const useLLM = !quiet && !(post.content.length < 40 && quick.some((t) => t.weight >= 1));
   const topics = useLLM ? await brain.extractTopics(ctx, topicInput) : quick;
   const names = topics.map((t) => t.topic);
   q.run('UPDATE posts SET topics = ? WHERE id = ?', JSON.stringify(names), postId);
@@ -42,8 +44,6 @@ export async function onUserPost(userId, postId) {
   for (const id of mentionedIds) heard(authorId, id, toneScore(post.content));
 
   const echo = Math.max(0, ctx.user.echo_level); // le mode hostile (négatif) ne change pas le nombre de likes
-  // Budget atteint : les likes ne coûtent rien et restent, les textes attendront.
-  const quiet = isBlocked(userId);
   const r = quiet ? REACTIONS[0] : REACTIONS[verbosityOf(ctx.user).reactions];
 
   // Vague de likes : rapide au début, puis ça s'étire.
@@ -106,7 +106,7 @@ export async function onUserPost(userId, postId) {
     enqueue(userId, 'persona_like', { postId, personaId: spawned.id }, rand(20_000, 40_000));
     if (r.comments) enqueue(userId, 'persona_comment', { postId, personaId: spawned.id }, rand(45_000, 90_000));
   }
-  return ctx.ai.provider !== 'demo';
+  return !quiet && ctx.ai.provider !== 'demo';
 }
 
 export async function onUserComment(userId, commentId) {
@@ -115,7 +115,8 @@ export async function onUserComment(userId, commentId) {
   if (!ctx || !comment) return false;
   const post = q.one('SELECT * FROM posts WHERE id = ?', comment.post_id);
   if (!post || post.no_ai) return false;
-  const r = isBlocked(userId) ? REACTIONS[0] : REACTIONS[verbosityOf(ctx.user).reactions];
+  const quiet = isBlocked(userId);
+  const r = quiet ? REACTIONS[0] : REACTIONS[verbosityOf(ctx.user).reactions];
 
   // Qui répond ? Un persona @mentionné en priorité, sinon l'auteur du commentaire visé, sinon l'auteur du post, sinon le dernier persona du fil.
   const mentionedIds = mentionedPersonas(userId, comment.content);
@@ -147,7 +148,7 @@ export async function onUserComment(userId, commentId) {
   // Le dictionnaire local reconnaît déjà le sujet (poids 1) : inutile de payer un appel au modèle.
   const quick = quickTopics(comment.content);
   const recognized = quick.some((t) => t.weight >= 1);
-  const useLLM = comment.content.length >= 40 && !recognized;
+  const useLLM = !quiet && comment.content.length >= 40 && !recognized;
   const topics = useLLM ? await brain.extractTopics(ctx, comment.content) : quick;
   const names = topics.map((t) => t.topic);
   if (chance(r.chimeIn)) {

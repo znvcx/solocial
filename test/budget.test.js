@@ -11,6 +11,7 @@ const { q, db } = await import('../src/db/index.js');
 const { budgetState, checkBudget, isBlocked, readCap, sharedBudget } = await import('../src/services/budget.js');
 const { verbosityOf, mergeVerbosity, lifeShares, ambientCommentChance, DEFAULTS, SHARE } = await import('../src/services/tuning.js');
 const { actionsPerHour } = await import('../src/services/verbosity.js');
+const { onUserPost, onUserComment } = await import('../src/engine/mirror.js');
 
 after(() => {
   db.close();
@@ -126,4 +127,35 @@ test('actionsPerHour : sans posts ni commentaires spontanés, plus aucun appel I
   assert.equal(actionsPerHour(2, quiet).llmCalls, 0);
   assert.ok(actionsPerHour(2, quiet).likes > 0);
   assert.ok(actionsPerHour(2).llmCalls > actionsPerHour(2, { ...DEFAULTS, posts: 1 }).llmCalls);
+});
+
+test('onUserPost et onUserComment : budget bloqué garde les réactions à 0 jeton sans appeler le modèle', async () => {
+  const u = host();
+  q.run('UPDATE users SET budget_daily = 0, bubble_id = id WHERE id = ?', u.id);
+  assert.equal(isBlocked(u.id), true);
+  q.run(
+    "INSERT INTO personas (user_id, handle, display_name, avatar_seed, archetype) VALUES (?, 'alice', 'Alice', 'seed-a', 'curieux')",
+    u.id
+  );
+  const postId = q.run(
+    'INSERT INTO posts (user_id, author_id, content) VALUES (?, ?, ?)',
+    u.id,
+    u.id,
+    'Un message suffisamment long pour déclencher normalement l’extraction de sujets par le modèle IA.'
+  ).lastInsertRowid;
+  const commentId = q.run(
+    'INSERT INTO comments (user_id, post_id, author_id, content) VALUES (?, ?, ?, ?)',
+    u.id,
+    postId,
+    u.id,
+    'Un commentaire lui aussi assez long pour dépasser le seuil de quarante caractères sans appel modèle.'
+  ).lastInsertRowid;
+
+  assert.equal(await onUserPost(u.id, postId), false);
+  assert.equal(await onUserComment(u.id, commentId), false);
+
+  const likes = q.one("SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND type = 'persona_like'", u.id).n;
+  const comments = q.one("SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND type = 'persona_comment'", u.id).n;
+  assert.ok(likes >= 2);
+  assert.equal(comments, 0);
 });

@@ -79,6 +79,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'nouveautés'],
     content: `Navigation au clavier et accessibilité : la touche Échap ferme désormais le menu de réactions et le formulaire d’ajout ou d’édition d’un moteur IA sans quitter la page, et les catégories de la page Sources respectent la hiérarchie des titres.`,
   },
+  {
+    version: '0.4.7-budget-reactions',
+    topics: ['solocial', 'ia'],
+    content: `Budget IA atteint : lorsque votre plafond est dépassé, les réactions gratuites (likes, émojis et votes aux sondages) continuent désormais d’arriver sur vos nouveaux posts et commentaires sans tenter d’appel au modèle.`,
+  },
 ];
 
 /**

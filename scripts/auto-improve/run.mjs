@@ -420,7 +420,11 @@ ${patch.diff.slice(0, 14000)}`;
 async function reviewDiff(task, logPath) {
   const before = workingDiff();
   const author = { provider: PROVIDER, model: MODEL };
-  const prompt = `Tu relis un changement proposé par un autre modèle sur ${CONFIG.name}, avant son commit. Ne modifie aucun fichier.
+  // agy sans interface refuse toute commande et s'arrête alors sans réponse : pas de verdict.
+  const noShell = REVIEWER === 'agy'
+    ? "\nN'exécute AUCUNE commande (ni git, ni tests, ni shell) : elle serait refusée et ta relecture perdue. Les vérifications du projet ont déjà réussi. Utilise uniquement tes outils de lecture et de recherche. Ne rédige pas de plan et ne demande pas de confirmation."
+    : '';
+  const prompt = `Tu relis un changement proposé par un autre modèle sur ${CONFIG.name}, avant son commit. Ne modifie aucun fichier.${noShell}
 Objectif annoncé : ${task.title}
 Refuse seulement pour un problème réel et vérifié : bug, régression, faille, perte de données, ou changement sans rapport avec l'objectif.
 La toute première ligne de ta réponse est exactement « VERDICT: OK » ou « VERDICT: REJET », puis au plus cinq lignes d'explication.

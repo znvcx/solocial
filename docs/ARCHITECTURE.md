@@ -67,10 +67,11 @@ solocial/
 │   │   ├── handlers.js        # Un handler par type de job
 │   │   ├── mirror.js          # Effet miroir : réactions aux actions de l'utilisateur
 │   │   ├── life.js            # Vie autonome : battements périodiques
-│   │   └── scheduler.js       # Intervalles : jobs, flux, vie, nettoyage
+│   │   └── scheduler.js       # Intervalles : jobs, flux, vie, nettoyage, avatars, @solocial
 │   └── routes/                # auth, settings (dont l'export), feeds (dont OPML et filtres), articles, posts, social (notifications, membres, intérêts, recherche), bubble (proches, invitations), stream
 ├── public/
 │   ├── index.html
+│   ├── manifest.webmanifest, sw.js, favicon.svg, icons/
 │   ├── css/app.css
 │   └── js/
 │       ├── app.js             # Routeur, coquille, temps réel, actions globales
@@ -79,6 +80,7 @@ solocial/
 │       ├── api.js, state.js, ui.js, avatar.js, components.js
 │       ├── bubble.js, offline.js, relation.js, theme.js, theme-boot.js
 │       └── views/             # about, aiform, articles, auth, budget, circle, discover, feed, members, notifications, onboarding, post, profile, reader, search, settings, sources, usage
+├── scripts/backup.mjs         # Sauvegarde horodatée de la base SQLite (npm run backup)
 └── deploy/                    # solocial.service (systemd), nginx.conf
 ```
 
@@ -92,7 +94,7 @@ Ce qui est écrit par un humain porte en plus son `author_id` (posts, commentair
 users ─┬─ sessions           (users.active_at : dernier signe de présence réelle)
        ├─ ai_keys            (provider, model, label, api_key_enc, key_hint, base_url, is_default, status, last_error, price_in, price_out)
        ├─ ai_usage           (key_id, provider, model, day, calls, input_tokens, output_tokens) : coût estimé à la lecture
-       ├─ feeds ── articles  (status : pending → posted | skipped ; read_at, starred_at, filtered, full_text en cache)
+       ├─ feeds ── articles  (status : pending → posted | skipped ; read_at, starred_at, filtered, full_text et ai_summary en cache, media_url, media_type)
        │    └── filters       (term, mode mute | only, feed_id NULL = toutes les sources)
        ├─ personas           (handle, ton, archetype, worldview, agreeableness, echo_level, register, length_pref,
        │                      interests JSON, follows_user, followed, muted, official, ai_key_id → moteur qui lui prête sa voix)

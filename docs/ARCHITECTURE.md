@@ -28,10 +28,12 @@ solocial/
 │   │   ├── net.js             # Requêtes sortantes sûres : SSRF, redirections, taille
 │   │   ├── events.js          # Bus SSE par utilisateur
 │   │   ├── bubble.js          # Bulle partagée : rôles, humains, diffusion à toute la bulle
+│   │   ├── ids.js             # Identifiants publics UUID v4 et correspondance avec les clés internes
 │   │   └── util.js
 │   ├── llm/
 │   │   ├── index.js           # Fabrique de fournisseurs, sortie JSON
 │   │   ├── errors.js          # Erreurs lisibles (clé refusée, modèle inconnu, quota…)
+│   │   ├── pricing.js         # Tarifs publics connus par modèle (estimation des coûts)
 │   │   ├── demo.js            # Mode démo : générateur local sans clé
 │   │   └── providers/         # openai.js (+ compatibles), anthropic.js, gemini.js
 │   ├── services/
@@ -46,13 +48,20 @@ solocial/
 │   │   ├── search.js          # Recherche plein texte (FTS5, repli sur LIKE)
 │   │   ├── posts.js           # Sérialisation des posts et commentaires, fil filtré
 │   │   ├── notifications.js   # Notifications personnelles, mentions entre humains
+│   │   ├── official.js        # Compte officiel @solocial : journal des versions et astuces (0 jeton)
 │   │   ├── ranking.js         # Fil « Pour toi » et articles « Pour toi » : classement par personne
+│   │   ├── relations.js       # Relations humains ↔ membres IA (mentions, humeur, dérive)
 │   │   ├── circle.js          # Invitations, arrivée, départ, dissolution, résumé d'absence
 │   │   ├── budget.js          # Plafonds de dépense IA (jour, mois), vérifiés avant chaque appel
+│   │   ├── tone.js            # Calcul pur de la relation et consignes de ton pour le prompt
 │   │   ├── tuning.js          # Réglages fins de la verbosité : dosage des activités, réactions, articles, longueur
+│   │   ├── usage.js           # Suivi de consommation et estimation de coût des moteurs IA
+│   │   ├── verbosity.js       # Estimation du coût horaire selon la verbosité
 │   │   ├── avatars.js         # Photos de profil : sharp recadre en 256 px, WebP, sans EXIF ; nom UUID dans data/uploads/avatars
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
-│   ├── catalog/feeds.json     # Annuaire de flux vérifiés, par thème
+│   ├── catalog/
+│   │   ├── feeds.json         # Annuaire de flux vérifiés, par thème
+│   │   └── official.js        # Annonces de versions (CHANGELOG) et astuces (TIPS) de @solocial
 │   ├── engine/
 │   │   ├── jobs.js            # File : enqueue, worker (3 en parallèle), reprise, nettoyage
 │   │   ├── handlers.js        # Un handler par type de job
@@ -68,7 +77,8 @@ solocial/
 │       ├── keyboard.js        # Raccourcis clavier (j/k, o, m, s, v, g puis…, ?)
 │       ├── presence.js        # Présence réelle : onglet visible + interaction récente
 │       ├── api.js, state.js, ui.js, avatar.js, components.js
-│       └── views/             # auth, onboarding, feed, post, profile, members, circle, articles, reader, search, notifications, discover, sources, settings, aiform
+│       ├── bubble.js, offline.js, relation.js, theme.js, theme-boot.js
+│       └── views/             # about, aiform, articles, auth, budget, circle, discover, feed, members, notifications, onboarding, post, profile, reader, search, settings, sources, usage
 └── deploy/                    # solocial.service (systemd), nginx.conf
 ```
 
@@ -76,7 +86,7 @@ solocial/
 
 Chaque table de contenu porte un `user_id` qui désigne **la bulle**, c'est-à-dire l'id de son hôte (`users.bubble_id = users.id` pour un hôte). Les proches invités ont `bubble_id` = l'id de l'hôte et un `bubble_role` (`admin` pour un co-hôte, sinon membre). Aucune requête ne lit en dehors de `req.bubbleId`.
 
-Ce qui est écrit par un humain porte en plus son `author_id` (posts, commentaires, likes) ; ce qui est propre à une personne vit dans des tables à son id : `interests`, `notifications` (avec `actor_id` quand l'auteur est un humain), `article_marks` (lu, enregistré), `persona_follows` / `persona_unfollows`, `post_hides`. `articles.read_at` ne veut plus dire que « arrivé déjà lu » (vieil article d'une source neuve).
+Ce qui est écrit par un humain porte en plus son `author_id` (posts, commentaires, likes) ; ce qui est propre à une personne vit dans des tables à son id : `interests`, `notifications` (avec `actor_id` quand l'auteur est un humain), `article_marks` (lu, enregistré), `persona_follows` / `persona_unfollows`, `persona_relations`, `post_hides`, `post_bookmarks`. `articles.read_at` ne veut plus dire que « arrivé déjà lu » (vieil article d'une source neuve).
 
 ```
 users ─┬─ sessions           (users.active_at : dernier signe de présence réelle)
@@ -84,17 +94,23 @@ users ─┬─ sessions           (users.active_at : dernier signe de présence
        ├─ ai_usage           (key_id, provider, model, day, calls, input_tokens, output_tokens) : coût estimé à la lecture
        ├─ feeds ── articles  (status : pending → posted | skipped ; read_at, starred_at, filtered, full_text en cache)
        │    └── filters       (term, mode mute | only, feed_id NULL = toutes les sources)
-       ├─ personas           (handle, ton, archetype, worldview, agreeableness, register, length_pref,
-       │                      interests JSON, follows_user, followed, muted, ai_key_id → moteur qui lui prête sa voix)
-       ├─ posts              (persona_id NULL = écrit par l'utilisateur ; article_id si partage)
-       │    └─ comments      (parent_id réel, angle ; l'interface aplatit sur un niveau)
+       ├─ personas           (handle, ton, archetype, worldview, agreeableness, echo_level, register, length_pref,
+       │                      interests JSON, follows_user, followed, muted, official, ai_key_id → moteur qui lui prête sa voix)
+       ├─ posts              (persona_id NULL = écrit par l'utilisateur ; article_id si partage ; no_ai, poll_json)
+       │    ├─ comments      (parent_id réel, angle ; l'interface aplatit sur un niveau)
+       │    ├─ poll_votes    (humain ou persona, option_index)
+       │    └─ reactions     (émojis rapides sur un post ou un commentaire)
        ├─ likes              (sur un post OU un commentaire ; persona_id NULL = like de l'utilisateur)
        ├─ interests          (par personne : topic, weight, mentions ; s'estompe d'heure en heure)
        ├─ notifications      (par personne : like, comment, reply, follow, comment_like, mention, share, join)
        ├─ invites            (bulle, token_hash, rôle, max_uses, uses, expires_at, revoked_at, note)
+       ├─ password_resets    (liens de réinitialisation générés par l'hôte)
+       ├─ official_posts     (annonces et astuces @solocial déjà publiées dans la bulle)
        ├─ article_marks      (par personne : read_set, read_at, starred_at)
        ├─ persona_follows    (le membre IA suit tel humain) · persona_unfollows (tel humain ne suit plus tel membre)
+       ├─ persona_relations  (par personne : echo fixe, mood, mood_at)
        ├─ post_hides         (« moins de ce genre », par personne)
+       ├─ post_bookmarks     (posts enregistrés, par personne)
        └─ jobs               (type, payload JSON, run_at, status, attempts)
 ```
 
@@ -144,13 +160,13 @@ Le code impose la variété au lieu de la demander au modèle. `traits.makeSlots
 - Les URL de flux et de serveurs compatibles sont vérifiées pour ne pas viser le réseau interne du serveur (SSRF), sauf si `ALLOW_PRIVATE_URLS=true`. Les flux et pages sont téléchargés par `safeGet` (lib/net.js) : chaque redirection est revérifiée, l'adresse est recontrôlée au moment de la connexion (pas de rebinding DNS) et la réponse décompressée est plafonnée à 5 Mo ; les appels à un serveur compatible OpenAI ne suivent aucune redirection.
 - Connexion par adresse e-mail (le @handle des mentions est tiré du pseudo à l'inscription) : temps de réponse identique pour une adresse inconnue (haché factice), limite par IP et par compte visé. Les sessions expirées sont purgées par le nettoyage horaire.
 - Budget IA : l'hôte peut fixer un plafond par jour et par mois civil (UTC), en dollars. `budget.checkBudget` le vérifie avant chaque appel (sauf le test d'un moteur) ; plafond atteint, l'appel est refusé sans rien facturer. Les réactions sont abandonnées, les articles, le casting et l'accueil d'un proche attendent la remise à zéro (étalés sur la demi-heure qui suit) ou repartent dès que le plafond est relevé. La vie autonome et le partage d'articles ne programment plus rien. Alerte en temps réel à 80 % et au plafond (`ai:budget`), une fois par palier et par période. La dépense est l'estimation de la page Consommation : un moteur sans tarif connu n'est pas plafonné, l'interface le signale.
-- Coûts IA : chaque tâche a son plafond de jetons en sortie (`OUT` dans brain.js) et la réflexion des modèles est coupée ou réduite au minimum quand le fournisseur le permet (providers/openai.js, providers/gemini.js).
+- Coûts IA : chaque tâche a son plafond de jetons en sortie (`OUT` dans `brain.js` et `LENGTHS` dans `tuning.js`) et la réflexion des modèles est coupée ou réduite au minimum quand le fournisseur le permet (providers/openai.js, providers/gemini.js).
 - Les requêtes qui modifient des données exigent un en-tête personnalisé : un formulaire tiers ne peut pas les forger (CSRF).
 - La CSP n'autorise que les scripts du site ; les textes générés sont échappés avant affichage.
 
 ## Modifier la voix de la bulle
 
-Tout se passe dans `src/services/brain.js` : `personaSystem` (identité et règles d'écriture), `echoInstruction` (les quatre niveaux d'écho), et une fonction par type de texte. Le mode démo correspondant est dans `src/llm/demo.js`.
+Tout se passe dans `src/services/brain.js` : `personaSystem` (identité et règles d'écriture), `hostileRules` (mode hostile), et une fonction par type de texte ; les consignes de relation et d'écho sont dans `src/services/tone.js`. Le mode démo correspondant est dans `src/llm/demo.js`.
 
 ## Pistes d'évolution
 

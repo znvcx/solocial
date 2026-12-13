@@ -39,6 +39,11 @@ Au menu des dernières nouveautés (v0.4.5) :
 
 Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Membres.`,
   },
+  {
+    version: '0.4.7',
+    topics: ['solocial', 'nouveautés'],
+    content: `Petite amélioration de confort (v0.4.7) : les boutons d’action (envoi, suppression, rafraîchissement de flux, gestion de la bulle et des moteurs IA) se désactivent désormais pendant le chargement pour éviter les doubles clics.`,
+  },
 ];
 
 /**

@@ -128,6 +128,7 @@ export async function render(view, query = '') {
   root.addEventListener('click', async (e) => {
     const del = e.target.closest('[data-filter-del]');
     if (!del) return;
+    del.disabled = true;
     try {
       filterData = await api.del(`/feeds/filters/${del.closest('[data-filter-id]').dataset.filterId}`);
       ({ feeds } = await api.get('/feeds'));
@@ -135,6 +136,7 @@ export async function render(view, query = '') {
       draw();
       $('#filtres', root)?.scrollIntoView({ block: 'nearest' });
     } catch (err) {
+      del.disabled = false;
       toastError(err);
     }
   });
@@ -184,6 +186,8 @@ export async function render(view, query = '') {
     if (!b) return;
     const id = b.closest('[data-feed-id]').dataset.feedId;
     const feed = feeds.find((f) => f.id === id);
+    if (b.dataset.act === 'delete' && !confirm(`Retirer « ${feed.title} » ? Les posts déjà publiés restent dans ton fil.`)) return;
+    b.disabled = true;
     try {
       if (b.dataset.act === 'refresh') {
         b.classList.add('spin');
@@ -194,13 +198,13 @@ export async function render(view, query = '') {
         const { feed: updated } = await api.patch(`/feeds/${id}`, { active: !feed.active });
         Object.assign(feed, updated);
       } else if (b.dataset.act === 'delete') {
-        if (!confirm(`Retirer « ${feed.title} » ? Les posts déjà publiés restent dans ton fil.`)) return;
         await api.del(`/feeds/${id}`);
         feeds = feeds.filter((f) => f.id !== id);
         state.me.counts.feeds = feeds.length;
       }
       draw();
     } catch (ex) {
+      b.disabled = false;
       b.classList.remove('spin');
       toastError(ex);
     }

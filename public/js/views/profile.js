@@ -103,12 +103,14 @@ export async function render(view, handle) {
       el.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-drop]');
         if (!b) return;
+        b.disabled = true;
         try {
           const r = await api.del(`/interests/${encodeURIComponent(b.dataset.drop)}`);
           toast(`« ${esc(b.dataset.drop)} » retiré : ton fil l’évitera.`);
           el.outerHTML = interestsEditor(r.interests);
           bindEditor();
         } catch (err) {
+          b.disabled = false;
           toastError(err);
         }
       });
@@ -116,12 +118,15 @@ export async function render(view, handle) {
         e.preventDefault();
         const input = e.target.querySelector('input');
         if (!input.value.trim()) return;
+        const btn = e.target.querySelector('[type=submit]');
+        btn.disabled = true;
         try {
           const r = await api.post('/interests', { topics: [input.value] });
           el.outerHTML = interestsEditor(r.interests);
           bindEditor();
           $('#topic-add', view)?.focus();
         } catch (err) {
+          btn.disabled = false;
           toastError(err);
         }
       });
@@ -238,6 +243,7 @@ export async function render(view, handle) {
       }
       if (act.dataset.act === 'exclude') {
         if (!confirm(`Exclure ${p.name} de ta bulle ? Ses posts, commentaires et likes disparaissent avec lui ou elle. C’est définitif.`)) return;
+        act.disabled = true;
         const r = await api.del(`/personas/${p.id}`);
         state.me.counts.personas = Math.max(0, state.me.counts.personas - 1);
         toast(r.replaced ? `${esc(p.name)} a quitté ta bulle. Un nouveau membre arrivera pour garder la conversation vivante.` : `${esc(p.name)} a quitté ta bulle.`);
@@ -253,13 +259,18 @@ export async function render(view, handle) {
     if (!e.target.matches('[data-persona-form]')) return;
     e.preventDefault();
     const form = e.target;
+    const btn = form.querySelector('[type=submit]');
+    const errEl = $('[data-form-error]', form);
+    errEl.textContent = '';
+    btn.disabled = true;
     try {
       await api.patch(`/personas/${p.id}`, formValues(form));
       toast('Portrait mis à jour. Ses prochains messages en tiendront compte.');
       refreshPersonas();
       await render(view, handle);
     } catch (err) {
-      $('[data-form-error]', form).textContent = err.message;
+      btn.disabled = false;
+      errEl.textContent = err.message;
     }
   });
   return null;

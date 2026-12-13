@@ -274,10 +274,12 @@ function mountRelations(view) {
   list.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-reset]');
     if (!b) return;
+    b.disabled = true;
     try {
       await api.put(`/personas/${encodeURIComponent(b.dataset.reset)}/relation`, { reset: true });
       loadList();
     } catch (err) {
+      b.disabled = false;
       toastError(err);
     }
   });
@@ -535,12 +537,16 @@ export async function render(view) {
     await api.post('/auth/logout').catch(() => {});
     signedOut();
   });
-  $('[data-logout-others]', view).addEventListener('click', async () => {
+  $('[data-logout-others]', view).addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const { revoked } = await api.post('/settings/sessions/revoke-others');
       toast(revoked ? `${revoked} autre${revoked > 1 ? 's' : ''} session${revoked > 1 ? 's' : ''} fermée${revoked > 1 ? 's' : ''}.` : 'Aucune autre session ouverte.');
     } catch (err) {
       toastError(err);
+    } finally {
+      btn.disabled = false;
     }
   });
 

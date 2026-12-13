@@ -234,11 +234,13 @@ export async function mountEngines(root, { onChange, openAdd = false } = {}) {
     const act = b.dataset.act;
     if (act === 'add') return draw(true);
     if (act === 'rebalance') {
+      b.disabled = true;
       try {
         state.me = await api.post('/settings/ai/rebalance');
         toast('Membres répartis entre tes moteurs');
         draw();
       } catch (err) {
+        b.disabled = false;
         toastError(err);
       }
       return;
@@ -275,11 +277,13 @@ export async function mountEngines(root, { onChange, openAdd = false } = {}) {
           },
         });
       } else if (act === 'default') {
+        b.disabled = true;
         state.me = await api.patch(`/settings/ai/keys/${id}`, { isDefault: true });
         draw();
         onChange?.(state.me);
       } else if (act === 'delete') {
         if (!confirm(`Retirer « ${k.label} » ? Ses membres seront répartis entre tes autres moteurs.`)) return;
+        b.disabled = true;
         state.me = await api.del(`/settings/ai/keys/${id}`);
         draw();
         onChange?.(state.me);

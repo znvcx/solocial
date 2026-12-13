@@ -413,12 +413,14 @@ app.addEventListener('click', async (e) => {
       case 'delete-post': {
         e.stopPropagation();
         if (!confirm('Supprimer ce post et ses commentaires ?')) return;
+        action.disabled = true;
         try {
           await api.del(`/posts/${postEl.dataset.postId}`);
           if (location.hash.startsWith('#/post/')) return go('#/');
           $$(`[data-post-id="${postEl.dataset.postId}"]`).forEach((el) => el.remove());
           toast('Post supprimé');
         } catch (err) {
+          action.disabled = false;
           toastError(err);
         }
         return;

@@ -161,23 +161,28 @@ export async function render(view) {
     }
     const revoke = e.target.closest('[data-revoke]');
     if (revoke) {
+      revoke.disabled = true;
       try {
         b = await api.del(`/bubble/invites/${revoke.closest('[data-invite-id]').dataset.inviteId}`);
         draw();
         toast('Invitation annulée : le lien ne fonctionne plus.');
       } catch (err) {
+        revoke.disabled = false;
         toastError(err);
       }
       return;
     }
-    if (e.target.closest('[data-leave]')) {
+    const leave = e.target.closest('[data-leave]');
+    if (leave) {
       if (!confirm(`Quitter ${b.name} ? Tu ne verras plus ses discussions.`)) return;
+      leave.disabled = true;
       try {
         state.me = await api.post('/bubble/leave');
         toast('Tu as quitté la bulle. Choisis ton moteur IA pour faire vivre la tienne.', { timeout: 7000 });
         $('.shell')?.remove();
         go('#/bienvenue/1');
       } catch (err) {
+        leave.disabled = false;
         toastError(err);
       }
       return;
@@ -185,6 +190,8 @@ export async function render(view) {
     const act = e.target.closest('[data-human-id] [data-act]');
     if (!act) return;
     const h = b.humans.find((x) => x.id === act.closest('[data-human-id]').dataset.humanId);
+    if (act.dataset.act === 'remove' && !confirm(`Retirer ${h.name} de la bulle ? Son compte reste, avec une bulle à lui ou à elle ; ce qu’il ou elle a écrit ici reste.`)) return;
+    act.disabled = true;
     try {
       if (act.dataset.act === 'reset-link') {
         const { token } = await api.post(`/bubble/members/${h.id}/reset-link`);
@@ -211,7 +218,6 @@ export async function render(view) {
         b = await api.patch(`/bubble/members/${h.id}`, { role: h.role === 'admin' ? 'member' : 'admin' });
         toast(h.role === 'admin' ? `${esc(h.name)} redevient membre.` : `${esc(h.name)} est co-hôte : sources, filtres, membres IA et invitations.`);
       } else if (act.dataset.act === 'remove') {
-        if (!confirm(`Retirer ${h.name} de la bulle ? Son compte reste, avec une bulle à lui ou à elle ; ce qu’il ou elle a écrit ici reste.`)) return;
         b = await api.del(`/bubble/members/${h.id}`);
         toast(`${esc(h.name)} ne fait plus partie de la bulle.`);
       }
@@ -219,6 +225,8 @@ export async function render(view) {
       draw();
     } catch (err) {
       toastError(err);
+    } finally {
+      act.disabled = false;
     }
   });
   return null;
@@ -250,14 +258,19 @@ export function openSendDialog(postId) {
   $('[data-cancel]', dlg).addEventListener('click', close);
   $('[data-send]', dlg).addEventListener('submit', async (e) => {
     e.preventDefault();
+    const errEl = $('[data-error]', dlg);
+    const btn = e.target.querySelector('[type=submit]');
     const to = $$('input[name=to]:checked', dlg).map((i) => i.value);
-    if (!to.length) return ($('[data-error]', dlg).textContent = 'Coche au moins une personne.');
+    if (!to.length) return (errEl.textContent = 'Coche au moins une personne.');
+    errEl.textContent = '';
+    btn.disabled = true;
     try {
       const { sent } = await api.post(`/posts/${postId}/send`, { to, note: $('input[name=note]', dlg).value });
       close();
       toast(sent > 1 ? `Envoyé à ${sent} proches.` : 'Envoyé.');
     } catch (err) {
-      $('[data-error]', dlg).textContent = err.message;
+      btn.disabled = false;
+      errEl.textContent = err.message;
     }
   });
 }

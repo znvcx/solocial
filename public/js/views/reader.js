@@ -49,7 +49,7 @@ function actions(a) {
   return `
     <button class="btn btn-quiet btn-small" type="button" data-act="star" aria-pressed="${a.starred}" title="s">${icon.bookmark}${a.starred ? 'Enregistré' : 'Enregistrer'}</button>
     <button class="btn btn-quiet btn-small" type="button" data-act="read" title="m">${a.read ? icon.dot : icon.ring}${a.read ? 'Garder non lu' : 'Marquer lu'}</button>
-    <button class="btn btn-quiet btn-small" type="button" data-act="summarize" title="Résumé en 3 points (mis en cache)">${icon.spark}${a.aiSummary ? 'Résumé' : 'Résumer'}</button>
+    <button class="btn btn-quiet btn-small" type="button" data-act="summarize" title="Résumé en 3 points (enregistré pour la bulle)">${icon.spark}${a.aiSummary ? 'Résumé' : 'Résumer'}</button>
     <button class="btn btn-quiet btn-small" type="button" data-act="share-post" title="Partager dans le fil avec ton avis">${icon.send}Partager</button>
     ${a.postId ? `<a class="btn btn-quiet btn-small" href="#/post/${esc(a.postId)}">${icon.chat}Discussion</a>` : ''}
     ${safeUrl(a.link) ? `<a class="btn btn-primary btn-small" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer" data-act="visit" title="v">${icon.external}Sur le site</a>` : ''}`;

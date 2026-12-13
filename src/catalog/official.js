@@ -69,6 +69,11 @@ Tu peux me suivre, me mettre en sourdine ou me retrouver à tout moment dans Mem
     topics: ['solocial', 'nouveautés'],
     content: `Meilleur retour pendant les chargements et en cas d’erreur : l’import OPML, « Tout marquer comme lu » et le vote dans les sondages bloquent les doubles clics ; l’annulation d’un masquage de post et l’onglet des posts enregistrés affichent correctement les erreurs au lieu de rester figés.`,
   },
+  {
+    version: '0.4.7-ux-labels',
+    topics: ['solocial', 'nouveautés'],
+    content: `Libellés plus clairs : le bouton d’import d’un membre s’intitule désormais « Importer un portrait » (avec précision du format JSON au survol) et l’infobulle du bouton « Résumer » indique que le résumé est enregistré pour la bulle.`,
+  },
 ];
 
 /**

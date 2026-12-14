@@ -60,7 +60,10 @@
   /* Ombre teintée par l'encre du thème, jamais un gris neutre. */
   --ombre-feuille: 0 1px 0 color-mix(in srgb, var(--encre) 4%, transparent), 0 30px 60px -36px color-mix(in srgb, var(--encre) 30%, transparent), 0 8px 20px -14px color-mix(in srgb, var(--encre) 14%, transparent);
   --ombre-bulle: 0 1px 1px color-mix(in srgb, var(--encre) 5%, transparent), 0 18px 40px -26px color-mix(in srgb, var(--encre) 40%, transparent);
-  --lumiere: 0.9;
+  --lueur-1: color-mix(in oklab, var(--lien) 26%, var(--brume));
+  --lueur-2: color-mix(in oklab, var(--accent) 18%, var(--brume));
+  --lueur-haut: color-mix(in srgb, var(--papier) 45%, var(--brume));
+  --grain: 0.16;
 }
 
 [data-scheme='dark'] {
@@ -71,16 +74,19 @@
   --verre: color-mix(in srgb, var(--papier) 50%, transparent);
   --verre-fort: color-mix(in srgb, var(--papier) 78%, transparent);
   --verre-bord: color-mix(in srgb, var(--encre) 10%, transparent);
-  --bulle: color-mix(in srgb, var(--papier) 76%, transparent);
-  --bulle-bord: color-mix(in srgb, var(--encre) 9%, transparent);
+  --bulle: color-mix(in srgb, var(--papier) 86%, transparent);
+  --bulle-bord: color-mix(in srgb, var(--encre) 11%, transparent);
   --ombre-bulle: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 22px 44px -26px rgba(0, 0, 0, 0.75);
-  --lumiere: 0.66;
+  --lueur-1: color-mix(in oklab, var(--lien) 34%, var(--brume));
+  --lueur-2: color-mix(in oklab, var(--accent) 22%, var(--brume));
+  --lueur-haut: color-mix(in srgb, var(--papier) 80%, var(--brume));
+  --grain: 0.4;
   color-scheme: dark;
 }
 
 /* ---------- Bulle : brume lavande, encre indigo, framboise (thème d'origine) ---------- */
 :root, [data-theme='bulle'] {
-  --brume: #d9cffa; --papier: #ffffff; --papier-2: #f3f1fc; --encre: #1d1a44;
+  --brume: #e1dbf5; --papier: #ffffff; --papier-2: #f3f1fc; --encre: #1d1a44;
   --ardoise: #62668a; --ardoise-2: #8a8eab; --filet: #dfe1ec;
   --accent: #da2b64; --sur-accent: #ffffff; --lien: #5b55e0; --focus-c: #6f6ae8;
   --i1: #ff8fb1; --i2: #ffc46b; --i3: #7fe0c8; --i4: #8fa8ff; --i5: #c99bff; --i6: #ffa98f; --i7: #9fd8ff;
@@ -96,13 +102,14 @@
     --brume: #150c34; --papier: #221b4b; --papier-2: #2c2458; --encre: #eceafd;
     --ardoise: #a6a6cc; --ardoise-2: #7f7fa8; --filet: #2f2d58;
     --accent: #ff5a8a; --sur-accent: #1a0c18; --lien: #a7a3ff; --focus-c: #9a96ff;
-    --menthe: #5fd0b0; --ambre: #f0b75a; --lumiere: 0.66; color-scheme: dark;
+    --menthe: #5fd0b0; --ambre: #f0b75a; color-scheme: dark;
+    --lueur-1: color-mix(in oklab, var(--lien) 34%, var(--brume)); --lueur-2: color-mix(in oklab, var(--accent) 22%, var(--brume)); --lueur-haut: color-mix(in srgb, var(--papier) 80%, var(--brume)); --grain: 0.4;
   }
 }
 
 /* ---------- Lagune : eau turquoise, encre pétrole, corail ---------- */
 [data-theme='lagune'] {
-  --brume: #b9e6e0; --papier: #fbfffe; --papier-2: #eef8f6; --encre: #0e3433;
+  --brume: #cfe9e5; --papier: #fbfffe; --papier-2: #eef8f6; --encre: #0e3433;
   --ardoise: #48706d; --ardoise-2: #7f9f9c; --filet: #cbe4e1;
   --accent: #d1431f; --sur-accent: #ffffff; --lien: #087e8b; --focus-c: #0a9396;
   --i1: #ffb703; --i2: #fb8500; --i3: #2ec4b6; --i4: #0a9396; --i5: #94d2bd; --i6: #ff8c69; --i7: #6ad5e0;
@@ -115,7 +122,7 @@
 
 /* ---------- Prune : mauve, encre aubergine, violet électrique ---------- */
 [data-theme='prune'] {
-  --brume: #e3cdef; --papier: #fffcff; --papier-2: #f8f1fa; --encre: #2b1236;
+  --brume: #eadcf1; --papier: #fffcff; --papier-2: #f8f1fa; --encre: #2b1236;
   --ardoise: #6d5577; --ardoise-2: #9b87a4; --filet: #e4d5ea;
   --accent: #7b2ff7; --sur-accent: #ffffff; --lien: #c2185b; --focus-c: #7b2ff7;
   --i1: #ffd166; --i2: #ef476f; --i3: #b5179e; --i4: #7209b7; --i5: #4cc9f0; --i6: #f78c6b; --i7: #c77dff;
@@ -128,7 +135,7 @@
 
 /* ---------- Agrume : soleil, encre brune, orange sanguine ---------- */
 [data-theme='agrume'] {
-  --brume: #fddca0; --papier: #fffdf6; --papier-2: #fff6e0; --encre: #2d1e0a;
+  --brume: #f8e6c2; --papier: #fffdf6; --papier-2: #fff6e0; --encre: #2d1e0a;
   --ardoise: #77613d; --ardoise-2: #a8946d; --filet: #f0dfb6;
   --accent: #cc431d; --sur-accent: #ffffff; --lien: #17785a; --focus-c: #17785a;
   --i1: #f9c80e; --i2: #f86624; --i3: #ea3546; --i4: #43bccd; --i5: #662e9b; --i6: #9bc53d; --i7: #ff9f1c;
@@ -141,7 +148,7 @@
 
 /* ---------- Forêt : sous-bois, encre sapin, rouge baie ---------- */
 [data-theme='foret'] {
-  --brume: #cde0c4; --papier: #fbfdf9; --papier-2: #f0f5ed; --encre: #15281c;
+  --brume: #dae6d3; --papier: #fbfdf9; --papier-2: #f0f5ed; --encre: #15281c;
   --ardoise: #4f6655; --ardoise-2: #84988a; --filet: #d0ddcc;
   --accent: #c9364a; --sur-accent: #ffffff; --lien: #2d6a4f; --focus-c: #2d6a4f;
   --i1: #edae49; --i2: #d1495b; --i3: #66a182; --i4: #00798c; --i5: #a3c4bc; --i6: #e8875c; --i7: #8cb369;
@@ -154,7 +161,7 @@
 
 /* ---------- Klein : noir et blanc, bleu Klein ---------- */
 [data-theme='klein'] {
-  --brume: #dfe3ee; --papier: #ffffff; --papier-2: #f5f5f5; --encre: #141414;
+  --brume: #e6e8ee; --papier: #ffffff; --papier-2: #f5f5f5; --encre: #141414;
   --ardoise: #5c5c5c; --ardoise-2: #8e8e8e; --filet: #dedede;
   --accent: #002fa7; --sur-accent: #ffffff; --lien: #002fa7; --focus-c: #002fa7;
   --i1: #002fa7; --i2: #3d63dd; --i3: #8aa4ff; --i4: #ffcf3f; --i5: #ff6a3d; --i6: #5ec8ff; --i7: #b9c6ff;
@@ -178,7 +185,8 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-/* Le ciel : de grandes lueurs aux couleurs du thème, fixes derrière tout, qui dérivent très lentement. */
+/* Le ciel : la couleur du thème, nuancée par deux lueurs de la même famille (la teinte des liens, celle de l'action),
+   qui dérivent très lentement. Un grain très fin casse l'aspect lisse des dégradés. */
 body::before, body::after {
   content: '';
   position: fixed;
@@ -186,26 +194,22 @@ body::before, body::after {
   pointer-events: none;
 }
 body::before {
-  inset: -10vmax;
-  opacity: var(--lumiere);
+  inset: -12vmax;
   background:
-    radial-gradient(38vmax 32vmax at 18% 12%, var(--i1), transparent 68%),
-    radial-gradient(34vmax 30vmax at 88% 18%, var(--i4), transparent 68%),
-    radial-gradient(40vmax 34vmax at 72% 92%, var(--i3), transparent 68%),
-    radial-gradient(30vmax 28vmax at 10% 88%, var(--i5), transparent 68%),
-    radial-gradient(24vmax 20vmax at 50% 50%, var(--i2), transparent 70%);
-  filter: saturate(1.35);
-  animation: ciel 60s ease-in-out infinite alternate;
+    radial-gradient(46vmax 38vmax at 16% 10%, var(--lueur-1), transparent 70%),
+    radial-gradient(44vmax 36vmax at 86% 92%, var(--lueur-2), transparent 70%),
+    radial-gradient(60vmax 30vmax at 60% 0%, var(--lueur-haut), transparent 72%);
+  animation: ciel 70s ease-in-out infinite alternate;
 }
-/* Un léger voile qui garde le centre lisible, plus dense en sombre. */
 body::after {
   inset: 0;
-  background: radial-gradient(50% 50% at 50% 40%, color-mix(in srgb, var(--brume) 12%, transparent), transparent 75%);
+  opacity: var(--grain);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: soft-light;
 }
-[data-scheme='dark'] body::after { background: radial-gradient(50% 55% at 50% 45%, color-mix(in srgb, var(--brume) 40%, transparent), transparent 85%); }
 @keyframes ciel {
-  from { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
-  to { transform: translate3d(-3vmax, 2vmax, 0) rotate(8deg) scale(1.08); }
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-2vmax, 1.5vmax, 0) scale(1.06); }
 }
 @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
 body { isolation: isolate; }
@@ -1316,6 +1320,18 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 
 }
 .stage[data-mode='bulles'] .empty { margin: 0 0 18px; border-radius: var(--r-xl); background: var(--verre); box-shadow: inset 0 0 0 1px var(--bulle-bord); }
 .stage[data-mode='bulles'] .loader { color: var(--sur-fond-2); }
+
+/* ---------- Sombre : un peu de relief et des graisses allégées (le clair sur sombre paraît plus gras) ---------- */
+[data-scheme='dark'] .post-body, [data-scheme='dark'] .composer-main, [data-scheme='dark'] .comment-bubble,
+[data-scheme='dark'] .aside > section:first-child, [data-scheme='dark'] .stage[data-mode='feuille'] {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.045), transparent 120px);
+}
+[data-scheme='dark'] .post.is-mine .post-body { background: linear-gradient(125deg, color-mix(in srgb, var(--i1) 12%, var(--papier)), var(--papier) 42%, var(--papier) 62%, color-mix(in srgb, var(--i4) 12%, var(--papier))); }
+[data-scheme='dark'] .nav a[aria-current='page'] { background: color-mix(in srgb, var(--accent) 16%, var(--papier)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
+[data-scheme='dark'] .stage-head h1, [data-scheme='dark'] .stage-head .stage-title, [data-scheme='dark'] .wordmark { font-weight: 760; }
+[data-scheme='dark'] .aside h2, [data-scheme='dark'] .section > h2 { font-weight: 720; }
+[data-scheme='dark'] .post-head .name, [data-scheme='dark'] .art-title, [data-scheme='dark'] .article strong { font-weight: 660; }
+[data-scheme='dark'] .post-text, [data-scheme='dark'] .comment-text { font-weight: 380; }
 /* Profil : la carte porte déjà le nom en grand, l'en-tête ne garde que le retour. */
 .stage[data-mode='bulles'] .stage-head:has(+ .profile) { padding-bottom: 18px; min-height: 0; }
 .stage[data-mode='bulles'] .stage-head:has(+ .profile) > div { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -121,7 +121,7 @@ function ensureShell() {
           <a class="nav-wide" href="#/decouvrir" data-nav="decouvrir" title="Découvrir">${icon.compass}<span class="label">Découvrir</span></a>
           <a class="nav-wide" href="#/atelier" data-nav="atelier" title="Atelier">${icon.bulb}<span class="label">Atelier</span></a>
           <a href="#/proches" data-nav="proches" title="Proches">${icon.people}<span class="label">Proches</span></a>
-          <a href="#/sources" data-nav="sources" title="Sources">${icon.rss}<span class="label">Sources</span></a>
+          <a class="nav-wide" href="#/sources" data-nav="sources" title="Sources">${icon.rss}<span class="label">Sources</span></a>
           <a href="#/moi" data-nav="moi" title="Profil">${icon.user}<span class="label">Profil</span></a>
           <a href="#/reglages" data-nav="reglages" title="Réglages">${icon.cog}<span class="label">Réglages</span></a>
         </div>

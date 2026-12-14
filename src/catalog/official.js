@@ -159,6 +159,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a peaufiné plusieurs petits détails du quotidien : des échanges plus sereins, des synthèses d’Atelier qui arrivent plus souvent à bon port, et une navigation un peu plus douce du côté des profils, des membres et des invitations.`,
   },
+  {
+    version: '0.5.4-navigation-sources',
+    topics: ['solocial', 'nouveautés'],
+    content: `Le menu s’allège sur mobile. Depuis Articles, retrouve tes sources ou pars en découvrir de nouvelles.`,
+  },
 ];
 
 /**

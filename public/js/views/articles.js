@@ -69,6 +69,10 @@ export async function render(view, query = '') {
           )
           .join('')}
       </select>
+      <div class="actions-row">
+        <a class="btn btn-quiet btn-small" href="#/sources">${icon.rss}Sources</a>
+        <a class="btn btn-quiet btn-small" href="#/decouvrir">${icon.compass}Découvrir des sources</a>
+      </div>
     </div>
     <div class="ai-summary" data-digest-box hidden>
       <div class="ai-summary-head">${icon.spark}<strong>Synthèse des non lus</strong><span class="spacer"></span><button class="icon-btn" type="button" data-digest-close aria-label="Fermer">${icon.close}</button></div>

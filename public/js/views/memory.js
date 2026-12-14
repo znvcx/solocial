@@ -70,7 +70,9 @@ export function bindMemory(root, p) {
       }
       if (!item) return;
       const memory = p.memories.find((m) => m.id === item.dataset.memory);
+      if (!memory) return;
       if (e.target.closest('[data-memory-drop]')) {
+        if (!confirm(`Effacer ce souvenir : « ${memory.fact} » ?`)) return;
         await api.del(`/memories/${memory.id}`);
         p.memories = p.memories.filter((m) => m !== memory);
         redraw();

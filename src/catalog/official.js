@@ -149,6 +149,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Un peu plus de douceur autour des souvenirs : on a veillé à ce qu’un geste un peu trop rapide ne les fasse pas disparaître par mégarde.`,
   },
+  {
+    version: '0.5.3-lumiere',
+    topics: ['solocial', 'nouveautés'],
+    content: `Ta bulle fait peau neuve ! Plus d’air entre les posts, de grandes images pour les articles partagés et une lumière douce aux couleurs de ton thème. Bonne lecture.`,
+  },
 ];
 
 /**

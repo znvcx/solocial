@@ -74,7 +74,7 @@ export async function render(view, handle) {
         ${interests.length ? `<div class="chips" aria-label="Tes centres d’intérêt">${interests.slice(0, 10).map((i) => `<a class="chip" href="${topicHref(i.topic)}" title="Les posts sur ce sujet">${esc(i.topic)}</a>`).join('')}</div>` : ''}
       </section>
       ${interestsEditor(allInterests)}
-      <nav class="tabs" role="tablist" data-profile-tabs>
+      <nav class="tabs fil-tabs" role="tablist" data-profile-tabs>
         <button type="button" role="tab" aria-selected="true" data-tab="mine">Mes posts (${posts.length})</button>
         <button type="button" role="tab" aria-selected="false" data-tab="saved">${icon.bookmark}Posts enregistrés</button>
       </nav>

@@ -51,6 +51,9 @@ solocial/
 │   │   ├── official.js        # Compte officiel @solocial : journal des versions et astuces (0 jeton)
 │   │   ├── ranking.js         # Fil « Pour toi » et articles « Pour toi » : classement par personne
 │   │   ├── relations.js       # Relations humains ↔ membres IA (mentions, humeur, dérive)
+│   │   ├── memory.js          # Mémoire des membres : faits par personne et par membre
+│   │   ├── links.js           # Liens entre membres IA : affinité calculée sans appel au modèle
+│   │   ├── brainstorm.js      # L'atelier : formats, rôles, tours de parole
 │   │   ├── circle.js          # Invitations, arrivée, départ, dissolution, résumé d'absence
 │   │   ├── budget.js          # Plafonds de dépense IA (jour, mois), vérifiés avant chaque appel
 │   │   ├── tone.js            # Calcul pur de la relation et consignes de ton pour le prompt
@@ -67,8 +70,9 @@ solocial/
 │   │   ├── handlers.js        # Un handler par type de job
 │   │   ├── mirror.js          # Effet miroir : réactions aux actions de l'utilisateur
 │   │   ├── life.js            # Vie autonome : battements périodiques
+│   │   ├── brainstorm.js      # L'atelier : un job par prise de parole
 │   │   └── scheduler.js       # Intervalles : jobs, flux, vie, nettoyage, avatars, @solocial
-│   └── routes/                # auth, settings (dont l'export), feeds (dont OPML et filtres), articles, posts, social (notifications, membres, intérêts, recherche), bubble (proches, invitations), stream
+│   └── routes/                # auth, settings (dont l'export), feeds (dont OPML et filtres), articles, posts, social (notifications, membres, intérêts, recherche), bubble (proches, invitations), brainstorms (ateliers), stream
 ├── public/
 │   ├── index.html
 │   ├── manifest.webmanifest, sw.js, favicon.svg, icons/
@@ -79,7 +83,7 @@ solocial/
 │       ├── presence.js        # Présence réelle : onglet visible + interaction récente
 │       ├── api.js, state.js, ui.js, avatar.js, components.js
 │       ├── bubble.js, offline.js, relation.js, theme.js, theme-boot.js
-│       └── views/             # about, aiform, articles, auth, budget, circle, discover, feed, members, notifications, onboarding, post, profile, reader, search, settings, sources, usage
+│       └── views/             # about, aiform, articles, auth, brainstorm, budget, circle, discover, feed, members, memory, notifications, onboarding, post, profile, reader, search, settings, sources, usage
 ├── scripts/backup.mjs         # Sauvegarde horodatée de la base SQLite (npm run backup)
 └── deploy/                    # solocial.service (systemd), nginx.conf
 ```
@@ -96,7 +100,7 @@ users ─┬─ sessions           (users.active_at : dernier signe de présence
        ├─ ai_usage           (key_id, provider, model, day, calls, input_tokens, output_tokens) : coût estimé à la lecture
        ├─ feeds ── articles  (status : pending → posted | skipped ; read_at, starred_at, filtered, full_text et ai_summary en cache, media_url, media_type)
        │    └── filters       (term, mode mute | only, feed_id NULL = toutes les sources)
-       ├─ personas           (handle, ton, archetype, worldview, agreeableness, echo_level, register, length_pref,
+       ├─ personas           (handle, tone, style, stance, archetype, worldview, agreeableness, echo_level, register, length_pref,
        │                      interests JSON, follows_user, followed, muted, official, ai_key_id → moteur qui lui prête sa voix)
        ├─ posts              (persona_id NULL = écrit par l'utilisateur ; article_id si partage ; no_ai, poll_json)
        │    ├─ comments      (parent_id réel, angle ; l'interface aplatit sur un niveau)

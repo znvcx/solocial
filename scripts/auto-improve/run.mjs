@@ -44,6 +44,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TASKS = JSON.parse(fs.readFileSync(path.join(HERE, 'tasks.json'), 'utf8'));
 // Réglages propres au projet : nom, fichier de contexte, fichiers protégés, vérifications, règles en plus.
 const CONFIG = JSON.parse(fs.readFileSync(path.join(HERE, 'config.json'), 'utf8'));
+// Option « changelog » : le projet fournit scripts/changelog.mjs et chaque commit alimente sa page de nouveautés.
+const CHANGELOG = CONFIG.changelog ? await import('../changelog.mjs') : null;
 
 const DEFAULT_MODELS = { claude: 'sonnet', agy: 'gemini-4-hydrogen-medium', codex: 'gpt-6.2-sol:medium' };
 const PROVIDER_NAMES = { claude: 'Claude', agy: 'Antigravity', codex: 'Codex' };
@@ -51,7 +53,6 @@ const EFFORT = 'medium';
 const CLAUDE_TIMEOUT_MS = 45 * 60 * 1000;
 const MAX_CHANGED_LINES = CONFIG.maxChangedLines ?? 400;
 const MAX_FILES = CONFIG.maxFiles ?? 25;
-const MAX_TOKENS_PER_RUN = Number(CONFIG.maxTokensPerRun) || 0;
 const BRANCH = process.env.AIM_BRANCH || CONFIG.branch || 'main';
 
 // Fichiers qu'une exécution automatique ne doit jamais modifier : retour arrière si c'est le cas.
@@ -171,7 +172,7 @@ Règles :
 8. S'il n'y a rien d'utile à faire sur cet axe, ne modifie rien : c'est un résultat acceptable.
 9. Quand tu as fini, écris ${path.relative(ROOT, SUMMARY_FILE).replaceAll('\\', '/')} en français :
    - première ligne : le message de commit, au format « type(scope): message » (type parmi fix, feat, refactor, perf, test, docs, chore ; moins de 72 caractères). Si tu n'as rien modifié, écris « aucun changement ».
-   - ensuite, au plus huit lignes : le problème, la correction, comment le vérifier.
+   - ensuite, au plus huit lignes : le problème, la correction, comment le vérifier.${CHANGELOG ? '\n   - dernière ligne : « Changelog : » suivi d\'une phrase non technique, assez vague, disant ce qui s\'améliore pour la personne qui utilise l\'application (au tutoiement, sans nom de fichier ni détail de faille). Ne modifie pas toi-même public/changelog.json.' : ''}
 ${rule10}${knownRule}${task.sensitive ? `\n11. Zone SENSIBLE (sécurité, paiement ou chiffrement) : ne modifie que ce que tu peux prouver faux ou dangereux, par le plus petit changement possible. Au moindre doute, ${task.issue ? 'explique' : 'consigne'} au lieu de modifier.` : ''}`;
 }
 
@@ -246,11 +247,7 @@ function handleCodexEvent(evt, write) {
   }
 }
 
-function runClaude(prompt, logPath, { readOnly = false, onText } = {}) {
-  if (MAX_TOKENS_PER_RUN > 0 && tokensUsed >= MAX_TOKENS_PER_RUN) {
-    say(`Plafond de jetons atteint (${tokensUsed} / ${MAX_TOKENS_PER_RUN}) : appel refusé.`);
-    return Promise.resolve(1);
-  }
+function runClaude(prompt, logPath, { readOnly = false, appendLog = readOnly, onText } = {}) {
   return new Promise((resolve) => {
     const cmd = resolveProviderBin();
     let cliArgs;
@@ -272,7 +269,7 @@ function runClaude(prompt, logPath, { readOnly = false, onText } = {}) {
         (readOnly ? ['Read', 'Grep', 'Glob'] : ['Read', 'Edit', 'Write', 'Grep', 'Glob', ...CONFIG.allowedBash.map((c) => `Bash(${c})`)]).join(','),
       ];
     }
-    const out = fs.createWriteStream(logPath, { flags: readOnly ? 'a' : 'w' });
+    const out = fs.createWriteStream(logPath, { flags: appendLog ? 'a' : 'w' });
     const child = spawn(cmd, cliArgs, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const timer = setTimeout(() => {
       say(`⏱ Délai dépassé : arrêt de ${PROVIDER_NAMES[PROVIDER]}.`);
@@ -411,7 +408,7 @@ function savePatch(task, reason, output = '') {
       fs.rmSync(path.join(PATCH_DIR, f.replace(/json$/, 'patch')), { force: true });
     }
     say(`Correctif refusé conservé : .auto-improve/patches/${id}.patch`);
-    return true;
+    return id;
   } catch (err) {
     say(`[avertissement] Correctif non conservé : ${err.message}`);
     return false;
@@ -439,9 +436,6 @@ ${patch.diff.slice(0, 14000)}`;
 
 // Contre-expertise : un autre modèle relit le diff, en lecture seule, avant le commit.
 async function reviewDiff(task, logPath) {
-  if (MAX_TOKENS_PER_RUN > 0 && tokensUsed >= MAX_TOKENS_PER_RUN) {
-    return { ok: false, reason: 'Plafond de jetons atteint', output: '' };
-  }
   const before = workingDiff();
   const author = { provider: PROVIDER, model: MODEL };
   // agy sans interface refuse toute commande et s'arrête alors sans réponse : pas de verdict.
@@ -452,6 +446,7 @@ async function reviewDiff(task, logPath) {
 Objectif annoncé : ${task.title}
 Refuse seulement pour un problème réel et vérifié : bug, régression, faille, perte de données, ou changement sans rapport avec l'objectif.
 La toute première ligne de ta réponse est exactement « VERDICT: OK » ou « VERDICT: REJET », puis au plus cinq lignes d'explication.
+En cas de rejet, propose une correction concrète du problème vérifié.
 
 ${before.slice(0, 20000)}${before.length > 20000 ? '\n[diff tronqué : lis les fichiers concernés pour le reste]' : ''}`;
   let answer = '';
@@ -463,7 +458,8 @@ ${before.slice(0, 20000)}${before.length > 20000 ? '\n[diff tronqué : lis les f
     if (workingDiff() !== before) return { ok: false, reason: 'Le relecteur a modifié des fichiers', output: answer };
     const verdict = answer.match(/VERDICT\s*:\s*(OK|REJET)/i)?.[1]?.toUpperCase();
     if (code !== 0 || !verdict) return { ok: false, reason: 'Contre-expertise sans verdict', output: answer };
-    return { ok: verdict === 'OK', reason: 'Refusé par la contre-expertise', output: answer };
+    if (verdict === 'OK') return { ok: true };
+    return { ok: false, reason: 'Refusé par la contre-expertise', output: answer, diff: before };
   } finally {
     PROVIDER = author.provider;
     MODEL = author.model;
@@ -689,15 +685,14 @@ async function main() {
   let detail = '';
   let interrupted = false;
 
-  try {
+  const attempt = async (previous, canRetry) => {
     fs.rmSync(SUMMARY_FILE, { force: true });
-    const code = await runClaude(buildPrompt(task, issueMode ? [] : knownFindings()) + (patch ? retryContext(patch) : ''), logPath);
+    const prompt = buildPrompt(task, issueMode ? [] : knownFindings()) + (previous ? retryContext(previous) : '');
+    const code = await runClaude(prompt, logPath, { appendLog: !canRetry });
     say('');
 
     if (code !== 0) {
-      detail = MAX_TOKENS_PER_RUN > 0 && tokensUsed >= MAX_TOKENS_PER_RUN
-        ? `Plafond de jetons atteint (${tokensUsed} / ${MAX_TOKENS_PER_RUN}).`
-        : `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) s'est terminé avec le code ${code}.`;
+      detail = `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) s'est terminé avec le code ${code}.`;
       interrupted = true;
       savePatch(task, detail);
       rollback(startHead);
@@ -755,16 +750,20 @@ ${failOutput}`);
             const review = REVIEWER ? await reviewDiff(task, logPath) : { ok: true };
             if (!review.ok) {
               detail = `${review.reason} : retour arrière.`;
-              savePatch(task, detail, review.output);
+              const id = savePatch(task, detail, review.output);
               rollback(startHead);
+              if (canRetry && review.diff) return { id, reason: detail, output: review.output, diff: review.diff };
             } else {
             const lines0 = summary.split('\n');
             let subject = lines0[0]?.replace(/^[«"\s]+|[»"\s]+$/g, '') ?? '';
             if (!/^[a-z]+(\([^)]+\))?: .{3,}/.test(subject)) subject = `chore(auto): ${task.title.toLowerCase()}`;
-            const body = lines0.slice(1).join('\n').trim();
+            const isNote = (l) => CHANGELOG && /^\s*changelog\s*:/i.test(l);
+            const note = lines0.find(isNote)?.replace(/^[^:]*:/, '').trim();
+            const body = lines0.slice(1).filter((l) => !isNote(l)).join('\n').trim();
             const email = { claude: 'noreply@anthropic.com', agy: 'noreply@antigravity.google', codex: 'noreply@openai.com' }[PROVIDER];
             const coAuthor = `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) <${email}>`;
             const message = `${subject}\n\n${body ? `${body}\n\n` : ''}${task.issue ? `Fixes #${task.issue}\n\n` : ''}Tâche automatique : ${task.id}\n\nCo-Authored-By: ${coAuthor}`;
+            CHANGELOG?.update((releases) => CHANGELOG.addEntry(releases, note || 'Petites améliorations en coulisses.'));
             git('add', '-A');
             git('commit', '-m', message);
             outcome = 'commit';
@@ -773,6 +772,15 @@ ${failOutput}`);
           }
         }
       }
+    }
+  };
+
+  let rejected;
+  try {
+    rejected = await attempt(patch, true);
+    if (rejected) {
+      say('Nouvelle tentative avec les propositions de la contre-expertise …');
+      await attempt(rejected, false);
     }
   } catch (err) {
     detail = err instanceof Error ? err.message : String(err);
@@ -794,6 +802,7 @@ ${failOutput}`);
   }
 
   // En cas d'échec, on n'avance pas next pour ne pas sauter d'axe lors d'un incident passager.
+  if (rejected?.id && outcome === 'commit') removePatch(rejected.id);
   if (patch && outcome === 'commit') removePatch(patch.id);
   // Deux échecs d'affilée : la tâche ne passera pas, et la rejouer ne ferait que consommer et recréer des constats.
   const last = state.history.at(-1);

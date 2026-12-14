@@ -1405,7 +1405,19 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 
   .filter-form { grid-template-columns: 1fr 1fr; }
   .filter-form .field:first-child { grid-column: 1 / -1; }
   .member { flex-wrap: wrap; }
+  .member-info { flex: 1 1 calc(100% - 58px); }
+  /* Sources : le nom passe en entier, les boutons se rangent sur une ligne dessous. */
+  .feed-row { flex-wrap: wrap; row-gap: 2px; }
+  .feed-row .feed-info { flex: 1 1 calc(100% - 50px); }
+  .feed-row .feed-info + * { margin-left: 46px; }
+  .feed-row .icon-btn { opacity: 1; }
   .member-acts { margin-left: 58px; }
+  /* En-tête : le titre garde sa ligne ; les boutons passent dessous s'il le faut, sans se couper. */
+  .stage-head { flex-wrap: wrap; row-gap: 12px; }
+  .stage-head > div { min-width: 0; flex: 1 1 auto; }
+  .stage-head .btn { white-space: nowrap; }
+  .stage-head .spacer { display: none; }
+  .stage-head .back + div { flex-basis: calc(100% - 58px); }
   .kbd-help dl div { grid-template-columns: 1fr; gap: 0; }
   .comment.reply { padding-left: 38px; }
   .grid-2 { grid-template-columns: 1fr; }

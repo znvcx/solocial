@@ -25,7 +25,7 @@ function humanRow(h, b) {
     </div>
     <div class="member-acts">
       ${canRole ? `<button class="btn btn-small btn-quiet" type="button" data-act="role" title="Un co-hôte gère les sources, les filtres, les membres IA et invite à son tour. Les clés API restent à toi.">${h.role === 'admin' ? 'Retirer co-hôte' : 'Faire co-hôte'}</button>` : ''}
-      ${canRole ? `<button class="btn btn-small btn-quiet" type="button" data-act="reset-link" title="Générer un lien de réinitialisation de mot de passe (valable 24 h)">Mot de passe</button>` : ''}
+      ${canRole ? `<button class="btn btn-small btn-quiet" type="button" data-act="reset-link" title="Générer un lien de réinitialisation de mot de passe (valable 24 h)">Réinitialiser le mot de passe</button>` : ''}
       ${canRemove ? `<button class="icon-btn" type="button" data-act="remove" aria-label="Retirer ${esc(h.name)} de la bulle" title="Retirer de la bulle">${icon.close}</button>` : ''}
     </div>
   </div>`;

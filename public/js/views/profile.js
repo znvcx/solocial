@@ -190,6 +190,8 @@ export async function render(view, handle) {
     if (e.key === 'Escape' && !edit.hidden && edit.contains(e.target)) {
       e.stopPropagation();
       edit.hidden = true;
+      // Le champ qui avait le focus est masqué : on rend le focus au bouton « Modifier ».
+      $('[data-act="edit"]', root)?.focus();
     }
   });
   // Sa relation avec toi : réglée pour toi seul, le bloc se redessine sur place.

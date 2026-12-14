@@ -133,6 +133,8 @@ export async function render(view) {
     if (e.key === 'Escape' && sec && !sec.hidden && sec.contains(e.target)) {
       e.stopPropagation();
       sec.hidden = true;
+      // Le champ qui avait le focus est masqué : on rend le focus au bouton qui ouvre le formulaire.
+      $('[data-add]', root)?.focus();
     }
   });
   root.addEventListener('click', async (e) => {

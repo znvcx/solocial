@@ -152,7 +152,7 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
   {
     version: '0.5.3-lumiere',
     topics: ['solocial', 'nouveautés'],
-    content: `Ta bulle fait peau neuve ! Plus d’air entre les posts, de grandes images pour les articles partagés et une lumière douce aux couleurs de ton thème. Bonne lecture.`,
+    content: `Ta bulle fait peau neuve ! Des couleurs franches aux teintes de ton thème, des conversations dans de vraies bulles et de grandes images pour les articles partagés. Bonne lecture.`,
   },
 ];
 

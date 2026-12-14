@@ -93,6 +93,9 @@ async function route() {
   const params = hash.match(re).slice(1);
   $$('.nav a').forEach((a) => (a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const view$ = $('#view');
+  // Les pages de conversation (fil, post, profil) posent leurs bulles directement sur le fond ;
+  // les autres pages gardent une feuille de verre.
+  view$.dataset.mode = [feedView, topicView, postView, profileView].includes(view) ? 'bulles' : 'feuille';
   view$.innerHTML = '';
   window.scrollTo(0, 0);
   try {

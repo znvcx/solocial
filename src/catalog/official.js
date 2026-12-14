@@ -154,6 +154,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Ta bulle fait peau neuve ! Des couleurs franches aux teintes de ton thème, des conversations dans de vraies bulles, de grandes images pour les articles partagés, et tes sujets favoris qui gravitent désormais autour de toi. Bonne lecture.`,
   },
+  {
+    version: '0.5.4-atelier-ux',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a peaufiné plusieurs petits détails du quotidien : des échanges plus sereins, des synthèses d’Atelier qui arrivent plus souvent à bon port, et une navigation un peu plus douce du côté des profils, des membres et des invitations.`,
+  },
 ];
 
 /**

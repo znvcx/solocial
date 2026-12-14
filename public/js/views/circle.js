@@ -131,6 +131,7 @@ export async function render(view) {
         });
         b = r;
         draw();
+        $('[data-invite-form] [type=submit]', root)?.classList.replace('btn-primary', 'btn-quiet');
         const link = inviteLink(r.token);
         $('[data-new-link]', root).innerHTML = `<div class="new-link" role="status">
           <p><b>Voici le lien.</b> Il ne sera plus affiché ensuite : envoie-le maintenant (SMS, messagerie, e-mail).</p>

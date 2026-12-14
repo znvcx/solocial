@@ -10,7 +10,7 @@
   { "id": "secu-ssrf", "area": "sécurité", "title": "Requêtes sortantes et SSRF", "scope": "fix", "sensitive": true,
     "focus": "Relis src/lib/net.js, src/services/rss.js, src/services/discover.js et src/services/reader.js : aucune URL utilisateur appelée sans passer par le garde-fou SSRF, redirections vérifiées, taille et timeout bornés." },
   { "id": "secu-chiffrement", "area": "sécurité", "title": "Chiffrement des clés API et secrets", "scope": "report", "sensitive": true,
-    "focus": "Audite src/lib/crypto.js, src/services/settings.js et src/llm/ : les clés API chiffrées en AES-256-GCM ne doivent jamais repartir vers le navigateur ni apparaître dans les logs ou exports." },
+    "focus": "Audite src/lib/crypto.js, src/services/settings.js, src/routes/settings.js et src/llm/ : les clés API chiffrées en AES-256-GCM ne doivent jamais repartir vers le navigateur ni apparaître dans les logs ou exports." },
 
   { "id": "bugs-moteur", "area": "bugs", "title": "Moteur autonome, file de jobs et SSE", "scope": "fix",
     "focus": "Relis src/engine/ (jobs.js, handlers.js, mirror.js, life.js, scheduler.js) et src/lib/events.js : concurrence, reprise après redémarrage, erreurs non gérées dans les workers, fuites de connexions SSE." },
@@ -24,6 +24,10 @@
     "focus": "Relis src/services/ (ranking.js, posts.js, relations.js, notifications.js, tone.js, tuning.js, official.js) et src/routes/ (posts.js, social.js) : classement « Pour toi » et pagination at/offset, sondages, réactions, signets, mentions @pseudo, humeur/dérive et annonces @solocial." },
   { "id": "bugs-spa-etat", "area": "bugs", "title": "Routeur SPA, client SSE, présence et état local", "scope": "fix",
     "focus": "Relis public/js/ (app.js, api.js, state.js, presence.js, offline.js, bubble.js) : reconnexion SSE et nettoyage des écouteurs, état périmé après déconnexion ou changement de bulle, gestion d'erreurs HTTP non JSON et minuteurs de présence." },
+  { "id": "bugs-atelier-memoire", "area": "bugs", "title": "Atelier de brainstorming, mémoire et liens des membres", "scope": "fix",
+    "focus": "Relis src/engine/brainstorm.js, src/services/brainstorm.js, src/routes/brainstorms.js, src/services/memory.js, src/services/links.js, public/js/views/brainstorm.js et public/js/views/memory.js : tours de parole et fin de session, rôles absents ou en double, bornes des faits mémorisés, isolation par req.bubbleId et req.user.id, et échappement des contenus générés." },
+  { "id": "bugs-routes-http", "area": "bugs", "title": "Routes des flux, articles, réglages et SSE", "scope": "fix",
+    "focus": "Relis src/routes/feeds.js, src/routes/articles.js, src/routes/settings.js et src/routes/stream.js : validation des entrées (types, bornes, identifiants), codes HTTP et messages d'erreur renvoyés, pagination, et fermeture propre des flux SSE côté serveur. Ne modifie pas la gestion des clés API, couverte par secu-chiffrement." },
 
   { "id": "qualite-erreurs", "area": "qualité", "title": "Gestion des erreurs et code mort", "scope": "fix",
     "focus": "Cherche les catch vides, erreurs avalées sans log, promesses non attendues et fonctions/imports inutilisés dans src/ et public/js/." },

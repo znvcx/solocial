@@ -33,7 +33,7 @@ async function renderHuman(view, handle) {
     ${stageHead(esc(h.name), { back: true, sub: `${h.posts} post${h.posts > 1 ? 's' : ''}` })}
     <section class="profile">
       <div class="profile-top">${avatar(h, 96, { halo: true })}</div>
-      <h2>${esc(h.name)} <span class="tag-proche">${ROLE[h.role] || 'Proche'}</span></h2>
+      <p class="profile-name">${esc(h.name)} <span class="tag-proche">${ROLE[h.role] || 'Proche'}</span></p>
       <div class="handle">@${esc(h.handle)}</div>
       ${h.bio ? `<p class="bio">${esc(h.bio)}</p>` : ''}
       <div class="profile-stats">
@@ -62,7 +62,7 @@ export async function render(view, handle) {
       ${stageHead(esc(me.name), { sub: `${posts.length} post${posts.length > 1 ? 's' : ''}` })}
       <section class="profile">
         <div class="profile-top">${avatar(me, 96, { halo: true })}</div>
-        <h2>${esc(me.name)}</h2>
+        <p class="profile-name">${esc(me.name)}</p>
         <div class="handle">@${esc(me.handle)}</div>
         ${me.bio ? `<p class="bio">${esc(me.bio)}</p>` : '<p class="bio note"><a href="#/reglages">Ajoute une bio</a> : les membres la lisent pour mieux te connaître.</p>'}
         <div class="profile-stats">
@@ -144,7 +144,7 @@ export async function render(view, handle) {
     ${stageHead(esc(p.name), { back: true, sub: `${p.posts} post${p.posts > 1 ? 's' : ''}` })}
     <section class="profile">
       <div class="profile-top">${avatar(p, 96)}</div>
-      <h2>${esc(p.name)}${p.official ? ' <span class="tag-official" title="Compte officiel de Solocial">officiel</span>' : ''}</h2>
+      <p class="profile-name">${esc(p.name)}${p.official ? ' <span class="tag-official" title="Compte officiel de Solocial">officiel</span>' : ''}</p>
       <div class="handle">@${esc(p.handle)}</div>
       <p class="bio">${esc(p.bio)}</p>
       <div class="profile-stats">

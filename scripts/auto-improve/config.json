@@ -15,6 +15,7 @@
     "^src/db/schema\\.sql$",
     "^src/db/migrate\\.js$"
   ],
+  "maxTokensPerRun": 3000000,
   "checks": [
     { "label": "npm test", "command": "npm test" },
     { "label": "syntaxe JS front", "command": "node -e \"const fs=require('fs'),cp=require('child_process');for(const f of ['public/sw.js',...fs.globSync('public/js/**/*.js')])cp.execFileSync(process.execPath,['--check',f],{stdio:'inherit'})\"" }

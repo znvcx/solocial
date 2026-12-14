@@ -146,6 +146,7 @@ export async function render(view) {
     }
     if (e.target.closest('[data-form-cancel]')) {
       $('[data-create]', root).hidden = true;
+      $('[data-add]', root)?.focus();
       return;
     }
     const presetBtn = e.target.closest('[data-preset]');

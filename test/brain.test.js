@@ -10,7 +10,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-brain-'))
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 process.env.ALLOW_PRIVATE_URLS = 'true';
 
-const { writeArticlePost, writeSpontaneousPost, writeComment, writeReply, writeWelcome, extractTopics, generatePersonas, summarizeArticle, digestArticles } = await import('../src/services/brain.js');
+const { writeArticlePost, writeSpontaneousPost, writeComment, writeReply, writeWelcome, extractTopics, generatePersonas, summarizeArticle, digestArticles, brainstormSynthesis } = await import('../src/services/brain.js');
 const { LLMError } = await import('../src/llm/index.js');
 const { q, db } = await import('../src/db/index.js');
 
@@ -222,6 +222,34 @@ test('cleanText rejette out.text non-chaîne avec LLMError badOutput', async () 
       (err) => err instanceof LLMError && err.badOutput === true
     );
   }
+});
+
+test('cleanText retire les URL générées par le modèle', async () => {
+  nextResponse = { text: 'Regarde https://evil.test/phish et http://exemple.org ici.' };
+  const res = await writeComment(ctx, persona, { authorName: 'Léo', isUserPost: true, content: 'Salut', thread: [] }, 'nuance');
+  assert.equal(res.text, 'Regarde et ici.');
+
+  nextResponse = { text: 'https://evil.test/only-link' };
+  await assert.rejects(
+    () => writeComment(ctx, persona, { authorName: 'Léo', isUserPost: true, content: 'Salut', thread: [] }, 'nuance'),
+    (err) => err instanceof LLMError && err.badOutput === true
+  );
+});
+
+test('brainstormSynthesis dimensionne maxTokens et borne la longueur des éléments', async () => {
+  captured.length = 0;
+  nextResponse = {
+    verdict: 'Verdict clair.',
+    sections: [{ title: 'Axe 1', items: ['a'.repeat(500)] }],
+  };
+  const out = await brainstormSynthesis(ctx, {
+    topic: 'Sujet',
+    format: { sections: ['Axe 1', 'Axe 2', 'Axe 3', 'Axe 4'] },
+    transcript: [{ name: 'Alice', role: 'Critique', content: 'Avis' }],
+  });
+  assert.equal(captured[0].max_tokens, 350 + 4 * 300);
+  assert.match(captured[0].messages[1].content, /25 mots max/);
+  assert.ok(out.sections[0].items[0].length <= 320);
 });
 
 test('cleanTopics ignore les éléments non-chaînes', async () => {

@@ -44,8 +44,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TASKS = JSON.parse(fs.readFileSync(path.join(HERE, 'tasks.json'), 'utf8'));
 // Réglages propres au projet : nom, fichier de contexte, fichiers protégés, vérifications, règles en plus.
 const CONFIG = JSON.parse(fs.readFileSync(path.join(HERE, 'config.json'), 'utf8'));
-// Option « changelog » : le projet fournit scripts/changelog.mjs et chaque commit alimente sa page de nouveautés.
-const CHANGELOG = CONFIG.changelog ? await import('../changelog.mjs') : null;
 
 const DEFAULT_MODELS = { claude: 'sonnet', agy: 'gemini-4-hydrogen-medium', codex: 'gpt-6.2-sol:medium' };
 const PROVIDER_NAMES = { claude: 'Claude', agy: 'Antigravity', codex: 'Codex' };
@@ -53,6 +51,7 @@ const EFFORT = 'medium';
 const CLAUDE_TIMEOUT_MS = 45 * 60 * 1000;
 const MAX_CHANGED_LINES = CONFIG.maxChangedLines ?? 400;
 const MAX_FILES = CONFIG.maxFiles ?? 25;
+const MAX_TOKENS_PER_RUN = Number(CONFIG.maxTokensPerRun) || 0;
 const BRANCH = process.env.AIM_BRANCH || CONFIG.branch || 'main';
 
 // Fichiers qu'une exécution automatique ne doit jamais modifier : retour arrière si c'est le cas.
@@ -172,7 +171,7 @@ Règles :
 8. S'il n'y a rien d'utile à faire sur cet axe, ne modifie rien : c'est un résultat acceptable.
 9. Quand tu as fini, écris ${path.relative(ROOT, SUMMARY_FILE).replaceAll('\\', '/')} en français :
    - première ligne : le message de commit, au format « type(scope): message » (type parmi fix, feat, refactor, perf, test, docs, chore ; moins de 72 caractères). Si tu n'as rien modifié, écris « aucun changement ».
-   - ensuite, au plus huit lignes : le problème, la correction, comment le vérifier.${CHANGELOG ? '\n   - dernière ligne : « Changelog : » suivi d\'une phrase non technique, assez vague, disant ce qui s\'améliore pour la personne qui utilise l\'application (au tutoiement, sans nom de fichier ni détail de faille). Ne modifie pas toi-même public/changelog.json.' : ''}
+   - ensuite, au plus huit lignes : le problème, la correction, comment le vérifier.
 ${rule10}${knownRule}${task.sensitive ? `\n11. Zone SENSIBLE (sécurité, paiement ou chiffrement) : ne modifie que ce que tu peux prouver faux ou dangereux, par le plus petit changement possible. Au moindre doute, ${task.issue ? 'explique' : 'consigne'} au lieu de modifier.` : ''}`;
 }
 
@@ -248,6 +247,10 @@ function handleCodexEvent(evt, write) {
 }
 
 function runClaude(prompt, logPath, { readOnly = false, onText } = {}) {
+  if (MAX_TOKENS_PER_RUN > 0 && tokensUsed >= MAX_TOKENS_PER_RUN) {
+    say(`Plafond de jetons atteint (${tokensUsed} / ${MAX_TOKENS_PER_RUN}) : appel refusé.`);
+    return Promise.resolve(1);
+  }
   return new Promise((resolve) => {
     const cmd = resolveProviderBin();
     let cliArgs;
@@ -436,6 +439,9 @@ ${patch.diff.slice(0, 14000)}`;
 
 // Contre-expertise : un autre modèle relit le diff, en lecture seule, avant le commit.
 async function reviewDiff(task, logPath) {
+  if (MAX_TOKENS_PER_RUN > 0 && tokensUsed >= MAX_TOKENS_PER_RUN) {
+    return { ok: false, reason: 'Plafond de jetons atteint', output: '' };
+  }
   const before = workingDiff();
   const author = { provider: PROVIDER, model: MODEL };
   // agy sans interface refuse toute commande et s'arrête alors sans réponse : pas de verdict.
@@ -689,7 +695,9 @@ async function main() {
     say('');
 
     if (code !== 0) {
-      detail = `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) s'est terminé avec le code ${code}.`;
+      detail = MAX_TOKENS_PER_RUN > 0 && tokensUsed >= MAX_TOKENS_PER_RUN
+        ? `Plafond de jetons atteint (${tokensUsed} / ${MAX_TOKENS_PER_RUN}).`
+        : `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) s'est terminé avec le code ${code}.`;
       interrupted = true;
       savePatch(task, detail);
       rollback(startHead);
@@ -753,13 +761,10 @@ ${failOutput}`);
             const lines0 = summary.split('\n');
             let subject = lines0[0]?.replace(/^[«"\s]+|[»"\s]+$/g, '') ?? '';
             if (!/^[a-z]+(\([^)]+\))?: .{3,}/.test(subject)) subject = `chore(auto): ${task.title.toLowerCase()}`;
-            const isNote = (l) => CHANGELOG && /^\s*changelog\s*:/i.test(l);
-            const note = lines0.find(isNote)?.replace(/^[^:]*:/, '').trim();
-            const body = lines0.slice(1).filter((l) => !isNote(l)).join('\n').trim();
+            const body = lines0.slice(1).join('\n').trim();
             const email = { claude: 'noreply@anthropic.com', agy: 'noreply@antigravity.google', codex: 'noreply@openai.com' }[PROVIDER];
             const coAuthor = `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) <${email}>`;
             const message = `${subject}\n\n${body ? `${body}\n\n` : ''}${task.issue ? `Fixes #${task.issue}\n\n` : ''}Tâche automatique : ${task.id}\n\nCo-Authored-By: ${coAuthor}`;
-            CHANGELOG?.update((releases) => CHANGELOG.addEntry(releases, note || 'Petites améliorations en coulisses.'));
             git('add', '-A');
             git('commit', '-m', message);
             outcome = 'commit';

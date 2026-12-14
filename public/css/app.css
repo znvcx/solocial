@@ -740,7 +740,7 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 /* ---------- Profil ---------- */
 .profile { padding: 28px var(--px) 20px; border-bottom: 1px solid var(--filet); }
 .profile-top { display: flex; align-items: flex-end; gap: 18px; }
-.profile h2 { margin: 16px 0 0; font-size: var(--t-3xl); font-weight: 800; font-stretch: 90%; letter-spacing: -0.035em; line-height: 1.02; }
+.profile .profile-name { margin: 16px 0 0; font-size: var(--t-3xl); font-weight: 800; font-stretch: 90%; letter-spacing: -0.035em; line-height: 1.02; }
 .profile .handle { color: var(--ardoise); }
 .profile .bio { margin: 10px 0 0; font-size: var(--t-l); max-width: 52ch; }
 .profile-stats { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; color: var(--ardoise); font-size: var(--t-s); }
@@ -1461,12 +1461,12 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 
 
 /* Une vraie personne : sa marque ne se confond jamais avec un membre IA. */
 .tag-proche { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; margin-left: 2px; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--menthe); background: color-mix(in srgb, var(--menthe) 13%, transparent); vertical-align: 2px; }
-.profile h2 .tag-proche { vertical-align: 5px; margin-left: 6px; }
+.profile .profile-name .tag-proche { vertical-align: 5px; margin-left: 6px; }
 .comment.is-proche .comment-bubble { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--menthe) 30%, transparent); }
 
 /* Compte officiel de l'application (@solocial). */
 .tag-official { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; margin-left: 4px; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--lien); background: color-mix(in srgb, var(--lien) 13%, transparent); vertical-align: 2px; }
-.profile h2 .tag-official { vertical-align: 5px; margin-left: 6px; }
+.profile .profile-name .tag-official { vertical-align: 5px; margin-left: 6px; }
 .member.is-official { border-color: color-mix(in srgb, var(--lien) 28%, var(--ligne)); background: color-mix(in srgb, var(--lien) 4%, var(--papier)); margin-bottom: 10px; }
 
 /* Pourquoi ce post est là. */

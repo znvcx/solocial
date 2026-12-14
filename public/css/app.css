@@ -457,22 +457,47 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 }
 
 /* ---------- Bulle d'intérêts ---------- */
-.bubble-cloud { display: grid; gap: 10px; }
-.bubble-map { display: block; width: 100%; max-width: min(260px, 32vh); margin-inline: auto; aspect-ratio: 1; overflow: visible; }
-.bubble-map .membrane { fill: color-mix(in srgb, var(--papier) 70%, transparent); stroke: url(#membrane); stroke-width: 1.5; }
-.bub { transition: transform 0.7s cubic-bezier(0.3, 0.9, 0.3, 1.08); }
-.bub circle { fill: color-mix(in srgb, var(--c) 30%, var(--papier)); stroke: color-mix(in srgb, var(--c) 80%, var(--encre) 8%); stroke-width: 1;
-  transition: r 0.7s cubic-bezier(0.3, 0.9, 0.3, 1.08); }
-.bub text { fill: var(--encre); font-family: var(--font); font-weight: 650; text-anchor: middle; letter-spacing: -0.01em; pointer-events: none; }
-.bub text .pct { fill: var(--ardoise); font-weight: 500; font-size: 0.78em; font-variant-numeric: tabular-nums; }
-.bub:hover circle { fill: color-mix(in srgb, var(--c) 48%, var(--papier)); }
-.bub.enter { animation: bub-in 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.3) backwards; }
-.bub.grew circle { animation: bub-grew 0.9s ease-out; }
-@keyframes bub-in { from { opacity: 0; } }
-@keyframes bub-grew { 30% { stroke-width: 4; fill: color-mix(in srgb, var(--c) 60%, var(--papier)); } }
+.bubble-cloud { display: grid; gap: 12px; }
+/* Toi au centre, tes sujets en orbite : plus un sujet compte, plus il est proche et marqué. */
+.orbit-map { position: relative; width: 100%; aspect-ratio: 280 / 290; max-height: 46vh; margin-inline: auto; container-type: inline-size; }
+.orbit-rings { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.orbit-rings ellipse { fill: none; stroke: color-mix(in srgb, var(--encre) 14%, transparent); stroke-width: 1; stroke-dasharray: 2 5; stroke-linecap: round; }
+.orbit-rings ellipse:first-child { fill: color-mix(in srgb, var(--accent) 5%, transparent); stroke-dasharray: none; stroke: color-mix(in srgb, var(--encre) 10%, transparent); }
+.orbit-me { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.orbit-me .halo { box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--i4) 70%, transparent); }
+.orbit-me .avatar { width: calc(48 / 280 * 100cqw) !important; height: calc(48 / 280 * 100cqw) !important; }
+.bub {
+  position: absolute;
+  left: calc(var(--x) * 1%);
+  top: calc(var(--y) * 1%);
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.28em 0.75em 0.32em 0.6em;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: calc(var(--fs) / 280 * 100cqw);
+  font-weight: calc(520 + var(--force) * 230);
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  color: var(--encre);
+  background: color-mix(in srgb, var(--c) calc(10% + var(--force) * 22%), var(--papier));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) calc(25% + var(--force) * 35%), transparent), 0 6px 14px -10px color-mix(in srgb, var(--encre) 50%, transparent);
+  transition: left 0.8s var(--ressort), top 0.8s var(--ressort), font-size 0.6s, background-color 0.2s, transform 0.2s var(--ressort);
+}
+.bub { opacity: calc(0.7 + var(--force) * 0.3); }
+.bub.top { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 75%, transparent), 0 10px 22px -10px color-mix(in srgb, var(--c) 80%, transparent); }
+.bub::before { content: ''; width: 0.5em; height: 0.5em; border-radius: 50%; background: color-mix(in srgb, var(--c) 85%, var(--encre)); flex: none; }
+.bub:hover, .bub:focus-visible { transform: translate(-50%, -50%) scale(1.08); z-index: 2; background: color-mix(in srgb, var(--c) 40%, var(--papier)); }
+.bub:focus-visible { box-shadow: var(--focus); }
+.bub.enter { animation: bub-in 0.7s var(--ressort) backwards; animation-delay: calc(var(--i, 0) * 60ms); }
+.bub.grew { animation: bub-grew 1s ease-out; }
+@keyframes bub-in { from { opacity: 0; left: 50%; top: 50%; } }
+@keyframes bub-grew { 30% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 45%, transparent); } }
 .bubble-rest { color: var(--ardoise); font-size: var(--t-xs); line-height: 1.45; }
 .bubble-rest:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .bub, .bub circle { transition: none; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .bub { transition: none; animation: none !important; } }
 .aside-hint { color: var(--sur-fond-2); font-size: var(--t-s); line-height: 1.45; }
 .aside-link { text-decoration: underline; text-underline-offset: 2px; }
 .aside-link:hover { color: var(--encre); }
@@ -1235,9 +1260,6 @@ a.chip { transition: background-color 0.15s, color 0.15s; }
 a.chip:hover { background: var(--filet); color: var(--encre); }
 .post-topics { margin-top: 12px; }
 .post-head .edited { color: var(--ardoise); font-size: var(--t-xs); }
-.bub { cursor: pointer; }
-.bub:focus-visible { outline: none; }
-.bub:focus-visible circle { stroke: var(--focus-c); stroke-width: 3; }
 .bubble-rest a { text-decoration: underline; text-underline-offset: 2px; }
 .bubble-rest a:hover { color: var(--encre); }
 

@@ -228,7 +228,7 @@ function renderCloud(interests = [], grew = null) {
     hint.textContent = 'Publie ton premier post : les sujets qui te passionnent apparaîtront ici, et les membres s’y accorderont.';
     return;
   }
-  hint.textContent = 'Elle grandit avec ce que tu publies et ce que tu aimes.';
+  hint.textContent = 'Plus un sujet est proche de toi, plus il compte dans ton fil. Ils bougent avec ce que tu publies et ce que tu aimes.';
   drawBubble(el, interests, grew);
 }
 

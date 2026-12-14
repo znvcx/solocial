@@ -1,11 +1,24 @@
-// La bulle d'intérêts : des cercles serrés dans une membrane, leur aire suit le poids de chaque sujet.
-// Les positions sont calculées ici (empilement glouton, sans bibliothèque) et animées en CSS
-// quand les poids changent : chaque sujet garde sa couleur, quel que soit son rang.
+// La bulle d'intérêts : toi au centre, tes sujets en orbite autour de toi.
+// Plus un sujet pèse dans ton fil, plus il est proche de toi et plus son étiquette est marquée.
+// Les positions sont calculées ici (placement glouton sans chevauchement, sans bibliothèque) et animées
+// en CSS quand les poids changent : chaque sujet garde sa couleur et son nœud, quel que soit son rang.
 import { esc } from './ui.js';
+import { avatar } from './avatar.js';
+import { state } from './state.js';
 
-const SIZE = 300;
-const PAD = 3; // espace entre deux cercles
-const MAX_SHOWN = 9;
+// Repère du dessin : les tailles sont exprimées dans ce repère, puis mises à l'échelle du conteneur (cqw).
+const W = 280;
+const H = 290;
+const CX = W / 2;
+const CY = H / 2;
+const ME = 30; // rayon réservé à ton avatar
+const R_MIN = 60; // orbite du sujet le plus fort
+const R_MAX = 124; // orbite des sujets les plus faibles
+const MAX_SHOWN = 8;
+const RINGS = [60, 92, 124];
+// Orbites étirées en hauteur : les étiquettes sont larges et basses, elles s'empilent mieux verticalement.
+const RX = 0.84;
+const RY = 1;
 // Teintes du film irisé, réservé à « toi » : la bulle te représente. Elles suivent le thème choisi.
 const HUES = ['var(--i1)', 'var(--i2)', 'var(--i3)', 'var(--i4)', 'var(--i5)', 'var(--i6)', 'var(--i7)'];
 
@@ -15,156 +28,110 @@ const hueOf = (topic) => {
   return HUES[h % HUES.length];
 };
 
-/** Empilement : le plus gros au centre, chaque suivant tangent à deux voisins, au plus près du centre. */
-function pack(radii) {
+const short = (t) => (t.length > 18 ? `${t.slice(0, 17).trimEnd()}…` : t);
+
+/** Taille approchée d'une étiquette (police à chasse variable : ~0,56 em par caractère). */
+function pillSize(label, fs) {
+  return { w: label.length * fs * 0.56 + fs * 1.9 + 8, h: fs * 1.3 + 10 };
+}
+
+/** Place chaque étiquette sur son orbite, au plus près de l'angle voulu, sans chevaucher les autres ni l'avatar. */
+function layout(items) {
   const placed = [];
-  const fits = (x, y, r) => placed.every((c) => Math.hypot(c.x - x, c.y - y) >= c.r + r + PAD - 0.01);
-  for (const r of radii) {
-    if (!placed.length) {
-      placed.push({ x: 0, y: 0, r });
-      continue;
-    }
-    const cands = [];
-    for (const a of placed) {
-      for (let k = 0; k < 12; k++) {
-        const t = (k / 12) * Math.PI * 2;
-        cands.push([a.x + Math.cos(t) * (a.r + r + PAD), a.y + Math.sin(t) * (a.r + r + PAD)]);
+  const GAP = 4;
+  const free = (x, y, w, h) => {
+    if (x - w / 2 < 2 || x + w / 2 > W - 2 || y - h / 2 < 2 || y + h / 2 > H - 2) return false;
+    // L'avatar : on écarte l'étiquette du disque central.
+    const nx = Math.max(x - w / 2, Math.min(CX, x + w / 2));
+    const ny = Math.max(y - h / 2, Math.min(CY, y + h / 2));
+    if (Math.hypot(nx - CX, ny - CY) < ME + 6) return false;
+    return placed.every((p) => Math.abs(p.x - x) * 2 >= p.w + w + GAP * 2 || Math.abs(p.y - y) * 2 >= p.h + h + GAP * 2);
+  };
+  // Places réparties régulièrement autour de toi ; les sujets y sont distribués par l'angle d'or,
+  // pour que deux sujets voisins en poids ne se retrouvent pas du même côté.
+  const n = items.length;
+  const taken = new Set();
+  items.forEach((it, i) => {
+    let slot = Math.round(i * 0.618034 * n) % n;
+    while (taken.has(slot)) slot = (slot + 1) % n;
+    taken.add(slot);
+    const base = -Math.PI / 2 + (slot / n) * Math.PI * 2 + (n % 2 ? 0 : Math.PI / n / 2);
+    const { w, h } = pillSize(it.label, it.fs);
+    let spot = null;
+    for (const dr of [0, 10, -8, 20, 30, 42]) {
+      const r = Math.max(R_MIN - 6, it.orbit + dr);
+      for (let k = 0; k <= 30 && !spot; k++) {
+        const da = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.2;
+        const a = base + da;
+        const x = CX + Math.cos(a) * r * RX;
+        const y = CY + Math.sin(a) * r * RY;
+        if (free(x, y, w, h)) spot = { x, y };
       }
-      for (const b of placed) {
-        if (b === a) continue;
-        // Cercle tangent à a et b : intersection des cercles de rayons ra+r et rb+r.
-        const ra = a.r + r + PAD;
-        const rb = b.r + r + PAD;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const d = Math.hypot(dx, dy);
-        if (d > ra + rb || d < Math.abs(ra - rb) || !d) continue;
-        const l = (ra * ra - rb * rb + d * d) / (2 * d);
-        const h = Math.sqrt(Math.max(0, ra * ra - l * l));
-        const mx = a.x + (dx * l) / d;
-        const my = a.y + (dy * l) / d;
-        cands.push([mx + (h * dy) / d, my - (h * dx) / d], [mx - (h * dy) / d, my + (h * dx) / d]);
-      }
+      if (spot) break;
     }
-    let best = null;
-    for (const [x, y] of cands) {
-      if (!fits(x, y, r)) continue;
-      const score = Math.hypot(x, y) + r * 0.2;
-      if (!best || score < best.score) best = { x, y, score };
-    }
-    if (!best) best = { x: Math.max(...placed.map((c) => c.x + c.r)) + r + PAD, y: 0 };
-    placed.push({ x: best.x, y: best.y, r });
-  }
-  // Centre et rayon de l'enveloppe (approchés par le centre de la boîte englobante).
-  const minX = Math.min(...placed.map((c) => c.x - c.r));
-  const maxX = Math.max(...placed.map((c) => c.x + c.r));
-  const minY = Math.min(...placed.map((c) => c.y - c.r));
-  const maxY = Math.max(...placed.map((c) => c.y + c.r));
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-  const R = Math.max(...placed.map((c) => Math.hypot(c.x - cx, c.y - cy) + c.r));
-  return { circles: placed.map((c) => ({ ...c, x: c.x - cx, y: c.y - cy })), R };
+    if (spot) placed.push({ ...it, ...spot, w, h });
+    else it.hidden = true;
+  });
+  return placed;
 }
 
-/** Libellé sur une ou deux lignes, réduit pour tenir dans le cercle (ou absent s'il est trop petit). */
-function fitLabel(text, r) {
-  const words = text.split(/\s+/);
-  let lines = [text];
-  if (words.length > 1 && text.length > 9) {
-    // Coupe la plus équilibrée en deux lignes.
-    let bestCut = 1;
-    let bestDiff = Infinity;
-    for (let i = 1; i < words.length; i++) {
-      const diff = Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length);
-      if (diff < bestDiff) [bestCut, bestDiff] = [i, diff];
-    }
-    lines = [words.slice(0, bestCut).join(' '), words.slice(bestCut).join(' ')];
-  }
-  const longest = Math.max(...lines.map((l) => l.length));
-  const room = r * 1.7;
-  let fs = Math.min(15, Math.max(10, r * 0.3));
-  fs = Math.min(fs, room / (longest * 0.56));
-  if (fs < 9) {
-    fs = 9;
-    const max = Math.max(3, Math.floor(room / (fs * 0.56)) - 1);
-    lines = [lines.join(' ').slice(0, max).trimEnd() + '…'];
-  }
-  return { lines, fs };
-}
-
-function circleMarkup(c, share, grew) {
-  const { lines, fs } = fitLabel(c.topic, c.r);
-  const showShare = c.r * 2 > (lines.length + 1.4) * fs * 1.15 && c.r > 30;
-  const rows = lines.length + (showShare ? 1 : 0);
-  const lh = fs * 1.12;
-  const y0 = -((rows - 1) * lh) / 2 + fs * 0.36;
-  const tspans = lines.map((l, i) => `<tspan x="0" y="${(y0 + i * lh).toFixed(1)}">${esc(l)}</tspan>`).join('');
-  const pct = showShare ? `<tspan class="pct" x="0" y="${(y0 + lines.length * lh).toFixed(1)}">${share} %</tspan>` : '';
-  return `<g class="bub${grew ? ' grew' : ''}" data-topic="${esc(c.topic)}" tabindex="0" role="link" aria-label="${esc(c.topic)} : voir les posts sur ce sujet" style="--c:${hueOf(c.topic)};transform:translate(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px)">
-      <title>${esc(c.topic)} : ${share} % de ta bulle. Clique pour voir les posts sur ce sujet.</title>
-      <circle style="r:${c.r.toFixed(1)}px" r="${c.r.toFixed(1)}"></circle>
-      <text style="font-size:${fs.toFixed(1)}px">${tspans}${pct}</text>
-    </g>`;
+function pillMarkup(p, share, grew) {
+  return `<a class="bub${grew ? ' grew' : ''}${p.rank === 0 ? ' top' : ''}" href="#/sujet/${encodeURIComponent(p.topic)}" data-topic="${esc(p.topic)}"
+      title="${esc(p.topic)} : ${share} % de ta bulle. Voir les posts sur ce sujet."
+      style="--c:${hueOf(p.topic)};--x:${((p.x / W) * 100).toFixed(2)};--y:${((p.y / H) * 100).toFixed(2)};--fs:${p.fs.toFixed(2)};--force:${p.force.toFixed(2)}">${esc(p.label)}</a>`;
 }
 
 /** Dessine (ou met à jour) la bulle dans el. grew : sujets qui viennent de grossir. */
 export function drawBubble(el, interests, grew = null) {
   const shown = interests.slice(0, MAX_SHOWN);
-  const rest = interests.slice(MAX_SHOWN);
   const total = shown.reduce((s, i) => s + i.weight, 0) || 1;
-  const max = Math.max(...shown.map((i) => i.weight));
-  // Aire proportionnelle au poids, avec un plancher pour que les petits sujets restent lisibles.
+  const max = Math.max(...shown.map((i) => i.weight)) || 1;
   const items = shown
-    .map((i) => ({ topic: i.topic, weight: i.weight, r: Math.max(0.56, Math.sqrt(i.weight / max)) }))
-    .sort((a, b) => b.r - a.r || a.topic.localeCompare(b.topic));
-  const { circles, R } = pack(items.map((i) => i.r * 40));
-  const inner = SIZE / 2 - 10;
-  // Plancher d'échelle : avec un ou deux sujets, la bulle reste petite au centre de la membrane
-  // au lieu de la remplir ; elle grandit à mesure que les sujets s'ajoutent.
-  const k = inner / Math.max(R, 100);
-  const placed = circles.map((c, idx) => ({ ...items[idx], x: c.x * k, y: c.y * k, r: c.r * k }));
+    .map((i) => {
+      const force = Math.sqrt(Math.max(0, i.weight) / max); // 1 pour le sujet le plus fort
+      return { topic: i.topic, weight: i.weight, force, label: short(i.topic), fs: 11 + force * 5, orbit: R_MIN + (1 - force) * (R_MAX - R_MIN) };
+    })
+    .sort((a, b) => b.weight - a.weight || a.topic.localeCompare(b.topic))
+    .map((it, rank) => ({ ...it, rank }));
+  const placed = layout(items);
+  const rest = [...interests.slice(MAX_SHOWN), ...items.filter((i) => i.hidden)];
 
-  let svg = el.querySelector('svg.bubble-map');
-  if (!svg) {
-    el.innerHTML = `<svg class="bubble-map" viewBox="${-SIZE / 2} ${-SIZE / 2} ${SIZE} ${SIZE}" role="group">
-        <defs><linearGradient id="membrane" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" style="stop-color:var(--i1)"/><stop offset="0.3" style="stop-color:var(--i2)"/><stop offset="0.55" style="stop-color:var(--i3)"/>
-          <stop offset="0.8" style="stop-color:var(--i4)"/><stop offset="1" style="stop-color:var(--i5)"/></linearGradient></defs>
-        <circle class="membrane" r="${SIZE / 2 - 2}"></circle>
-        <g class="bubs"></g>
-      </svg>
+  if (!el.querySelector('.orbit-map')) {
+    const me = state.me?.user;
+    el.innerHTML = `<div class="orbit-map" role="group">
+        <svg class="orbit-rings" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+          ${RINGS.map((r) => `<ellipse cx="${CX}" cy="${CY}" rx="${(r * RX).toFixed(1)}" ry="${(r * RY).toFixed(1)}"></ellipse>`).join('')}
+        </svg>
+        <span class="orbit-me" aria-hidden="true">${me ? avatar(me, 48, { halo: true }) : ''}</span>
+        <div class="orbit-topics"></div>
+      </div>
       <p class="bubble-rest"></p>`;
-    svg = el.querySelector('svg.bubble-map');
   }
-  svg.setAttribute('aria-label', `Ta bulle : ${placed.map((p) => `${p.topic} ${Math.round((p.weight / total) * 100)} %`).join(', ')}`);
+  const map = el.querySelector('.orbit-map');
+  map.setAttribute('aria-label', `Ta bulle, du sujet le plus présent au moins présent : ${placed.map((p) => `${p.topic} ${Math.round((p.weight / total) * 100)} %`).join(', ')}`);
 
-  const layer = svg.querySelector('.bubs');
-  const existing = new Map([...layer.children].map((g) => [g.dataset.topic, g]));
+  const layer = el.querySelector('.orbit-topics');
+  const existing = new Map([...layer.children].map((a) => [a.dataset.topic, a]));
   for (const p of placed) {
     const share = Math.round((p.weight / total) * 100);
-    const fresh = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    fresh.innerHTML = circleMarkup(p, share, grew?.includes(p.topic));
-    const node = fresh.firstElementChild;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = pillMarkup(p, share, grew?.includes(p.topic));
+    const node = tmp.firstElementChild;
     const old = existing.get(p.topic);
     if (old) {
-      // Même nœud : la position et le rayon glissent vers leurs nouvelles valeurs.
-      old.setAttribute('style', node.getAttribute('style'));
-      old.setAttribute('class', node.getAttribute('class'));
-      const oc = old.querySelector('circle');
-      const nc = node.querySelector('circle');
-      oc.setAttribute('style', nc.getAttribute('style'));
-      oc.setAttribute('r', nc.getAttribute('r'));
-      old.querySelector('text').replaceWith(node.querySelector('text'));
-      old.querySelector('title').replaceWith(node.querySelector('title'));
+      // Même nœud : l'étiquette glisse vers sa nouvelle orbite.
+      for (const attr of ['style', 'class', 'title']) old.setAttribute(attr, node.getAttribute(attr));
+      old.textContent = node.textContent;
       existing.delete(p.topic);
     } else {
       node.classList.add('enter');
+      node.style.setProperty('--i', layer.children.length);
       layer.append(node);
-      setTimeout(() => node.classList.remove('enter'), 700);
+      setTimeout(() => node.classList.remove('enter'), 900);
     }
   }
-  for (const g of existing.values()) g.remove();
-  if (grew) setTimeout(() => layer.querySelectorAll('.bub.grew').forEach((g) => g.classList.remove('grew')), 900);
+  for (const a of existing.values()) a.remove();
+  if (grew) setTimeout(() => layer.querySelectorAll('.bub.grew').forEach((a) => a.classList.remove('grew')), 1000);
 
   el.querySelector('.bubble-rest').innerHTML = rest.length
     ? `Et aussi : ${rest.map((i) => `<a href="#/sujet/${encodeURIComponent(i.topic)}">${esc(i.topic)}</a>`).join(', ')}.`

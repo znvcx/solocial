@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Amélioration automatique de Solocial : une tâche par exécution, puis un commit sur main.
+// Amélioration automatique de Solocial : une tâche par exécution, puis un commit sur la branche de travail.
 //
 // Usage :
 //   node scripts/auto-improve/run.mjs             exécute la tâche suivante du catalogue
@@ -14,7 +14,9 @@
 //   … --review <moteur> [--review-model <m>]       contre-expertise du diff avant le commit
 // AIM_RUNNER_V2 : correctifs conservés, nouvelle tentative et contre-expertise.
 //
-// Garde-fous : arbre git propre exigé, branche main, aucune modification des fichiers protégés,
+// AIM_BRANCH : branche de travail (variable d'environnement posée par le serveur, sinon « branch » de config.json, sinon main).
+//
+// Garde-fous : arbre git propre exigé, branche de travail, aucune modification des fichiers protégés,
 // taille limitée, lint + tests verts sinon retour arrière complet. Aucun push.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -51,6 +53,7 @@ const EFFORT = 'medium';
 const CLAUDE_TIMEOUT_MS = 45 * 60 * 1000;
 const MAX_CHANGED_LINES = CONFIG.maxChangedLines ?? 400;
 const MAX_FILES = CONFIG.maxFiles ?? 25;
+const BRANCH = process.env.AIM_BRANCH || CONFIG.branch || 'main';
 
 // Fichiers qu'une exécution automatique ne doit jamais modifier : retour arrière si c'est le cas.
 const PROTECTED = [...CONFIG.protected, '^[.]auto-improve/', '^scripts/auto-improve/'].map((re) => new RegExp(re));
@@ -523,6 +526,10 @@ ${legacy.trim()}
   say(`constats.md importé et supprimé.`);
 }
 
+function titleKey(title) {
+  return String(title).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 function publishFindings(task) {
   const blocks = readPendingFindings();
   if (blocks.length === 0) return;
@@ -531,17 +538,18 @@ function publishFindings(task) {
   for (const [name, [color, description]] of Object.entries(ISSUE_LABELS)) {
     ghOrThrow(['label', 'create', name, '--color', color, '--description', description, '--force']);
   }
+  // Titres comparés sans casse, accents, ponctuation ni espaces : une légère reformulation ne crée pas de doublon.
   const known = new Set(
-    JSON.parse(ghOrThrow(['issue', 'list', '--state', 'all', '--limit', '1000', '--json', 'title'])).map((i) => i.title),
+    JSON.parse(ghOrThrow(['issue', 'list', '--state', 'all', '--limit', '1000', '--json', 'title'])).map((i) => titleKey(i.title)),
   );
 
   const failed = [];
   for (const b of blocks) {
-    if (known.has(b.title)) {
+    if (known.has(titleKey(b.title))) {
       say(`Issue déjà existante : ${b.title}`);
       continue;
     }
-    known.add(b.title);
+    known.add(titleKey(b.title));
     fs.writeFileSync(ISSUE_BODY_FILE, `${b.body}\n\n---\nConsigné automatiquement par scripts/auto-improve/run.mjs (tâche ${task.id}).\n`);
     const r = gh(['issue', 'create', '--title', b.title, '--body-file', ISSUE_BODY_FILE, '--label', Object.keys(ISSUE_LABELS).join(',')]);
     if (r.status === 0) {
@@ -637,7 +645,7 @@ async function main() {
   if (flag('dry')) return say('(simulation : rien n\'est lancé)');
 
   // Contrôles préalables.
-  if (git('rev-parse', '--abbrev-ref', 'HEAD').trim() !== 'main') throw new Error('Tu n\'es pas sur la branche main : arrêt.');
+  if (git('rev-parse', '--abbrev-ref', 'HEAD').trim() !== BRANCH) throw new Error(`Tu n'es pas sur la branche ${BRANCH} : arrêt.`);
   if (git('status', '--porcelain').trim()) {
     throw new Error('Des modifications non commitées existent : commite-les ou mets-les de côté, puis relance.');
   }
@@ -766,8 +774,8 @@ ${failOutput}`);
     try {
       savePatch(task, detail);
       rollback(startHead);
-    } catch {
-      // l'état git est signalé ci-dessous
+    } catch (rollbackErr) {
+      say(`[avertissement] Retour arrière incomplet, le dépôt peut garder des modifications : ${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)}`);
     }
   } finally {
     fs.rmSync(LOCK_FILE, { force: true });
@@ -785,15 +793,26 @@ ${failOutput}`);
   // Deux échecs d'affilée : la tâche ne passera pas, et la rejouer ne ferait que consommer et recréer des constats.
   const last = state.history.at(-1);
   const stuck = outcome === 'échec' && !interrupted && last?.id === task.id && last.outcome === 'échec' && !last.interrupted;
+  // Une tâche coupée trois fois de suite (sans exécution complète entre-temps) ne bloque pas le catalogue, comme les issues (triedIssues).
+  let cutsInRow = 0;
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    if (state.history[i].id !== task.id) continue;
+    if (!state.history[i].interrupted) break;
+    cutsInRow += 1;
+  }
+  const abandoned = interrupted && cutsInRow + 1 >= 3;
   state.history.push({ id: task.id, date: new Date().toISOString(), outcome, detail, tokens: tokensUsed, interrupted });
-  state.history = state.history.slice(-300);
-  if (!forced && (outcome !== 'échec' || stuck)) state.next = (index + 1) % TASKS.length;
+  // 300 entrées au plus, mais les issues tentées restent : triedIssues s'en sert pour ne pas les reprendre.
+  const keepFrom = state.history.length - 300;
+  state.history = state.history.filter((h, i) => i >= keepFrom || String(h.id).startsWith('issue-'));
+  if (!forced && (outcome !== 'échec' || stuck || abandoned)) state.next = (index + 1) % TASKS.length;
   saveState(state);
 
   say(`\n=== Résultat : ${outcome} ===`);
   if (stuck && !forced) say('Deuxième échec d\'affilée : le catalogue passe à la tâche suivante.');
+  if (abandoned && !forced) say('Troisième coupure d\'affilée : le catalogue passe à la tâche suivante.');
   if (detail) say(detail);
-  if (outcome === 'commit') say('Commit créé sur main (non poussé). Pour l\'annuler : git revert HEAD');
+  if (outcome === 'commit') say(`Commit créé sur ${BRANCH} (non poussé). Pour l'annuler : git revert HEAD`);
   say(`Journal : ${path.relative(ROOT, logPath)}`);
   if (outcome === 'échec') process.exitCode = 1;
 }

@@ -33,12 +33,15 @@ export async function completeJSON(ai, { system, prompt, maxTokens = 900, onUsag
     const reason = err.name === 'TimeoutError' || err.cause?.name === 'TimeoutError' ? 'délai dépassé' : err.message;
     throw new LLMError(`Impossible de joindre ${ai.provider} : ${redactSecret(reason, ai.apiKey)}`, { provider: ai.provider });
   }
-  try {
-    return parseJSON(text);
-  } catch (err) {
-    if (truncated) err.message = `La réponse de ${ai.model} a été coupée avant la fin (plafond de jetons atteint, souvent par la réflexion du modèle).`;
-    throw err;
+  if (truncated) {
+    // Réponse coupée : seul un JSON entier (balises Markdown de bord retirées) est accepté.
+    // Le balayage tolérant de parseJSON pourrait sinon prendre un objet imbriqué pour la réponse complète.
+    const raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    const whole = tryParseObject(raw);
+    if (whole) return whole;
+    throw new LLMError(`La réponse de ${ai.model} a été coupée avant la fin (plafond de jetons atteint, souvent par la réflexion du modèle).`, { badOutput: true });
   }
+  return parseJSON(text);
 }
 
 function tryParseObject(raw) {

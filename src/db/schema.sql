@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
   last_seen_at    TEXT,
   active_at       TEXT,
   last_life_at    TEXT,
-  appearance      TEXT,                         -- JSON { theme, mode, accent } : couleurs choisies dans les réglages
+  appearance      TEXT,                         -- JSON { theme, mode, accent, colors } : couleurs choisies dans les réglages
   bubble_id       INTEGER,                      -- bulle de l'utilisateur : son propre id s'il en est l'hôte
   bubble_role     TEXT NOT NULL DEFAULT 'member', -- dans la bulle d'un autre : 'admin' (co-hôte) ou 'member'
   bubble_name     TEXT,                         -- nom de la bulle, choisi par son hôte

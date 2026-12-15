@@ -1,6 +1,8 @@
-// Apparence : thème de couleurs, mode clair/sombre et couleur d'action.
+// Apparence : thème de couleurs, mode clair/sombre, couleur d'action et couleurs du thème ajustées à la main.
 // Le choix est enregistré sur le compte (il suit l'utilisateur d'un appareil à l'autre)
 // et recopié dans localStorage pour que theme-boot.js l'applique dès le chargement.
+
+import { isHex, onColor, mix, contrastReport } from './contrast.js';
 
 export const THEMES = [
   { id: 'bulle', name: 'Bulle', hint: 'Lavande et framboise' },
@@ -9,6 +11,11 @@ export const THEMES = [
   { id: 'agrume', name: 'Agrume', hint: 'Soleil et orange' },
   { id: 'foret', name: 'Forêt', hint: 'Sous-bois et baie' },
   { id: 'klein', name: 'Klein', hint: 'Noir, blanc, bleu' },
+  { id: 'ocean', name: 'Océan', hint: 'Bleu profond et orange' },
+  { id: 'sakura', name: 'Sakura', hint: 'Rose poudré et prune' },
+  { id: 'ardoise', name: 'Ardoise', hint: 'Gris bleuté et sarcelle' },
+  { id: 'cafe', name: 'Café', hint: 'Crème et terre cuite' },
+  { id: 'contraste', name: 'Contraste', hint: 'Noir et blanc francs' },
 ];
 
 export const MODES = [
@@ -28,8 +35,17 @@ export const ACCENTS = [
   ['#c026d3', 'Fuchsia'],
 ];
 
+/** Couleurs du thème modifiables : variable CSS, libellé. Réglées séparément pour le clair et le sombre. */
+export const COLORS = [
+  ['brume', 'Fond'],
+  ['papier', 'Cartes'],
+  ['encre', 'Texte'],
+  ['lien', 'Liens'],
+];
+const SURFACE = ['brume', 'papier', 'encre'];
+
 const KEY = 'solocial:appearance';
-export const DEFAULT = { theme: 'bulle', mode: 'auto', accent: null };
+export const DEFAULT = { theme: 'bulle', mode: 'auto', accent: null, colors: {} };
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 let current = { ...DEFAULT, ...readLocal() };
 
@@ -41,31 +57,46 @@ function readLocal() {
   }
 }
 
-/** Texte lisible sur une couleur : noir ou blanc, selon le meilleur contraste. */
-function onColor(hex) {
-  const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
-  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return (1.05 / (L + 0.05) >= (L + 0.05) / 0.05) ? '#ffffff' : '#141414';
-}
-
 export const schemeOf = (mode) => (mode === 'dark' || (mode !== 'light' && darkQuery.matches) ? 'dark' : 'light');
 export const appearance = () => ({ ...current });
 
+/** Couleurs modifiées à la main pour un mode : uniquement des #rrggbb connus. */
+export function customColors(a, scheme) {
+  const src = a.colors?.[scheme] || {};
+  return Object.fromEntries(COLORS.filter(([k]) => isHex(src[k])).map(([k]) => [k, src[k].toLowerCase()]));
+}
+
+/** Palette effective (thème, réglages manuels compris) pour calculer les contrastes. */
+export function currentPalette() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n) => cs.getPropertyValue(`--${n}`).trim().toLowerCase();
+  const p = { brume: v('brume'), papier: v('papier'), encre: v('encre'), ardoise: v('ardoise'), lien: v('lien'), accent: v('accent'), surAccent: v('sur-accent') };
+  // Avec des couleurs de surface modifiées, le CSS dérive l'ardoise : on refait le même calcul.
+  if (document.documentElement.hasAttribute('data-custom-surface') && isHex(p.encre) && isHex(p.papier)) p.ardoise = mix(p.encre, p.papier, 0.68);
+  return p;
+}
+
+export const paletteReport = () => contrastReport(currentPalette());
+
 export function applyAppearance(a = current) {
-  current = { ...DEFAULT, ...a };
+  current = { ...DEFAULT, ...a, colors: a.colors || {} };
   const root = document.documentElement;
   const scheme = schemeOf(current.mode);
   root.dataset.theme = THEMES.some((t) => t.id === current.theme) ? current.theme : 'bulle';
   root.dataset.scheme = scheme;
-  const onAccent = current.accent ? onColor(current.accent) : null;
-  if (current.accent) {
+  const onAccent = isHex(current.accent) ? onColor(current.accent) : null;
+  if (onAccent) {
     root.style.setProperty('--accent', current.accent);
     root.style.setProperty('--sur-accent', onAccent);
   } else {
     root.style.removeProperty('--accent');
     root.style.removeProperty('--sur-accent');
   }
+  const custom = customColors(current, scheme);
+  COLORS.forEach(([k]) => (custom[k] ? root.style.setProperty(`--${k}`, custom[k]) : root.style.removeProperty(`--${k}`)));
+  if (custom.lien) root.style.setProperty('--focus-c', custom.lien);
+  else root.style.removeProperty('--focus-c');
+  root.toggleAttribute('data-custom-surface', SURFACE.some((k) => custom[k]));
   // Barre du navigateur mobile : la couleur du fond du thème.
   const brume = getComputedStyle(root).getPropertyValue('--brume').trim();
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', brume));

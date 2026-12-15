@@ -13,4 +13,14 @@
     root.style.setProperty('--accent', a.accent);
     root.style.setProperty('--sur-accent', a.onAccent);
   }
+  var hex = /^#[0-9a-f]{6}$/i;
+  var c = (a.colors && a.colors[dark ? 'dark' : 'light']) || {};
+  var surface = false;
+  ['brume', 'papier', 'encre', 'lien'].forEach(function (k) {
+    if (!hex.test(c[k])) return;
+    root.style.setProperty('--' + k, c[k]);
+    if (k === 'lien') root.style.setProperty('--focus-c', c[k]);
+    else surface = true;
+  });
+  if (surface) root.setAttribute('data-custom-surface', '');
 })();

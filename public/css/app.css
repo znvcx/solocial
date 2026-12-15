@@ -88,7 +88,7 @@
 :root, [data-theme='bulle'] {
   --brume: #e1dbf5; --papier: #ffffff; --papier-2: #f3f1fc; --encre: #1d1a44;
   --ardoise: #62668a; --ardoise-2: #8a8eab; --filet: #dfe1ec;
-  --accent: #da2b64; --sur-accent: #ffffff; --lien: #5b55e0; --focus-c: #6f6ae8;
+  --accent: #da2b64; --sur-accent: #ffffff; --lien: #4d47d4; --focus-c: #6f6ae8;
   --i1: #ff8fb1; --i2: #ffc46b; --i3: #7fe0c8; --i4: #8fa8ff; --i5: #c99bff; --i6: #ffa98f; --i7: #9fd8ff;
 }
 [data-theme='bulle'][data-scheme='dark'] {
@@ -96,6 +96,14 @@
   --ardoise: #a6a6cc; --ardoise-2: #7f7fa8; --filet: #2f2d58;
   --accent: #ff5a8a; --sur-accent: #1a0c18; --lien: #a7a3ff; --focus-c: #9a96ff;
 }
+/* Fond, cartes ou texte réglés à la main : les teintes voisines suivent (posées en ligne sur <html> par theme.js). */
+html[data-custom-surface][data-theme][data-scheme] {
+  --papier-2: color-mix(in srgb, var(--encre) 6%, var(--papier));
+  --ardoise: color-mix(in srgb, var(--encre) 68%, var(--papier));
+  --ardoise-2: color-mix(in srgb, var(--encre) 45%, var(--papier));
+  --filet: color-mix(in srgb, var(--encre) 14%, var(--papier));
+}
+
 /* Sans JavaScript, le sombre suit le système. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-scheme]) {
@@ -111,7 +119,7 @@
 [data-theme='lagune'] {
   --brume: #cfe9e5; --papier: #fbfffe; --papier-2: #eef8f6; --encre: #0e3433;
   --ardoise: #48706d; --ardoise-2: #7f9f9c; --filet: #cbe4e1;
-  --accent: #d1431f; --sur-accent: #ffffff; --lien: #087e8b; --focus-c: #0a9396;
+  --accent: #d1431f; --sur-accent: #ffffff; --lien: #066a76; --focus-c: #0a9396;
   --i1: #ffb703; --i2: #fb8500; --i3: #2ec4b6; --i4: #0a9396; --i5: #94d2bd; --i6: #ff8c69; --i7: #6ad5e0;
 }
 [data-theme='lagune'][data-scheme='dark'] {
@@ -124,7 +132,7 @@
 [data-theme='prune'] {
   --brume: #eadcf1; --papier: #fffcff; --papier-2: #f8f1fa; --encre: #2b1236;
   --ardoise: #6d5577; --ardoise-2: #9b87a4; --filet: #e4d5ea;
-  --accent: #7b2ff7; --sur-accent: #ffffff; --lien: #c2185b; --focus-c: #7b2ff7;
+  --accent: #7b2ff7; --sur-accent: #ffffff; --lien: #ae1255; --focus-c: #7b2ff7;
   --i1: #ffd166; --i2: #ef476f; --i3: #b5179e; --i4: #7209b7; --i5: #4cc9f0; --i6: #f78c6b; --i7: #c77dff;
 }
 [data-theme='prune'][data-scheme='dark'] {
@@ -137,7 +145,7 @@
 [data-theme='agrume'] {
   --brume: #f8e6c2; --papier: #fffdf6; --papier-2: #fff6e0; --encre: #2d1e0a;
   --ardoise: #77613d; --ardoise-2: #a8946d; --filet: #f0dfb6;
-  --accent: #cc431d; --sur-accent: #ffffff; --lien: #17785a; --focus-c: #17785a;
+  --accent: #cc431d; --sur-accent: #ffffff; --lien: #126549; --focus-c: #17785a;
   --i1: #f9c80e; --i2: #f86624; --i3: #ea3546; --i4: #43bccd; --i5: #662e9b; --i6: #9bc53d; --i7: #ff9f1c;
 }
 [data-theme='agrume'][data-scheme='dark'] {
@@ -170,6 +178,71 @@
   --brume: #08080f; --papier: #18181e; --papier-2: #1f1f23; --encre: #f0f0f0;
   --ardoise: #a8a8b0; --ardoise-2: #7a7a82; --filet: #2c2c31;
   --accent: #6e8bff; --sur-accent: #000a2e; --lien: #8ea5ff; --focus-c: #8ea5ff;
+}
+
+/* ---------- Océan : bleu profond, encre marine, orange vif ---------- */
+[data-theme='ocean'] {
+  --brume: #d3e4f4; --papier: #fbfdff; --papier-2: #eef5fc; --encre: #0f2740;
+  --ardoise: #435d77; --ardoise-2: #7d96ae; --filet: #cbdcec;
+  --accent: #c2410c; --sur-accent: #ffffff; --lien: #1864ab; --focus-c: #1c7ed6;
+  --i1: #74c0fc; --i2: #4dabf7; --i3: #22b8cf; --i4: #3b5bdb; --i5: #ffa94d; --i6: #ff8787; --i7: #a5d8ff;
+}
+[data-theme='ocean'][data-scheme='dark'] {
+  --brume: #04121f; --papier: #0d2339; --papier-2: #112b45; --encre: #e3f0fc;
+  --ardoise: #98b6d2; --ardoise-2: #6c8aa6; --filet: #1c3b58;
+  --accent: #ffa94d; --sur-accent: #2a1500; --lien: #74c0fc; --focus-c: #74c0fc;
+}
+
+/* ---------- Sakura : rose poudré, encre prune, fuchsia profond ---------- */
+[data-theme='sakura'] {
+  --brume: #f6dbe4; --papier: #fffafc; --papier-2: #fdeff4; --encre: #3b1624;
+  --ardoise: #7a4d60; --ardoise-2: #aa7f92; --filet: #f0d3dd;
+  --accent: #b8164f; --sur-accent: #ffffff; --lien: #6741d9; --focus-c: #7048e8;
+  --i1: #ffa8c5; --i2: #ffd6e0; --i3: #b197fc; --i4: #f783ac; --i5: #8ce99a; --i6: #ffc078; --i7: #e599f7;
+}
+[data-theme='sakura'][data-scheme='dark'] {
+  --brume: #1c0a12; --papier: #2e1520; --papier-2: #381a28; --encre: #fde8ef;
+  --ardoise: #d3a5b7; --ardoise-2: #a07186; --filet: #4a2536;
+  --accent: #ff8fb1; --sur-accent: #2a0a14; --lien: #b9a4ff; --focus-c: #b9a4ff;
+}
+
+/* ---------- Ardoise : gris bleuté sobre, encre nuit, sarcelle ---------- */
+[data-theme='ardoise'] {
+  --brume: #dde2e8; --papier: #fbfcfd; --papier-2: #eff2f5; --encre: #1c2430;
+  --ardoise: #505b69; --ardoise-2: #818c99; --filet: #d1d8e0;
+  --accent: #0b6e80; --sur-accent: #ffffff; --lien: #3050c4; --focus-c: #3b5bdb;
+  --i1: #91a7ff; --i2: #66d9e8; --i3: #ced4da; --i4: #748ffc; --i5: #63e6be; --i6: #ffa8a8; --i7: #b2bec3;
+}
+[data-theme='ardoise'][data-scheme='dark'] {
+  --brume: #0d1117; --papier: #161b22; --papier-2: #1c2230; --encre: #e6edf3;
+  --ardoise: #9aa7b5; --ardoise-2: #707d8c; --filet: #272e38;
+  --accent: #3bc9db; --sur-accent: #00252c; --lien: #91a7ff; --focus-c: #91a7ff;
+}
+
+/* ---------- Café : crème, encre expresso, terre cuite ---------- */
+[data-theme='cafe'] {
+  --brume: #e8dac9; --papier: #fffcf8; --papier-2: #f6ede2; --encre: #2e1d12;
+  --ardoise: #6e5644; --ardoise-2: #a08873; --filet: #e0cfbb;
+  --accent: #a8390a; --sur-accent: #ffffff; --lien: #55612a; --focus-c: #55612a;
+  --i1: #e9b872; --i2: #d9825b; --i3: #a5b86a; --i4: #8b5e3c; --i5: #f4d7a1; --i6: #c97b63; --i7: #d4b483;
+}
+[data-theme='cafe'][data-scheme='dark'] {
+  --brume: #140c07; --papier: #25180f; --papier-2: #2d1d13; --encre: #f5e9dc;
+  --ardoise: #c9ac92; --ardoise-2: #977b64; --filet: #3d2a1c;
+  --accent: #f4a259; --sur-accent: #2a1405; --lien: #b9c97a; --focus-c: #b9c97a;
+}
+
+/* ---------- Contraste : noir et blanc francs, pour lire sans effort ---------- */
+[data-theme='contraste'] {
+  --brume: #f2f2f2; --papier: #ffffff; --papier-2: #ececec; --encre: #000000;
+  --ardoise: #3d3d3d; --ardoise-2: #595959; --filet: #8c8c8c;
+  --accent: #0030c8; --sur-accent: #ffffff; --lien: #0030c8; --focus-c: #0030c8;
+  --i1: #0030c8; --i2: #000000; --i3: #6b6b6b; --i4: #ffd60a; --i5: #d6336c; --i6: #1098ad; --i7: #adb5bd;
+}
+[data-theme='contraste'][data-scheme='dark'] {
+  --brume: #000000; --papier: #0a0a0a; --papier-2: #1a1a1a; --encre: #ffffff;
+  --ardoise: #d4d4d4; --ardoise-2: #ababab; --filet: #6b6b6b;
+  --accent: #ffd60a; --sur-accent: #000000; --lien: #82b4ff; --focus-c: #82b4ff;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -864,6 +937,17 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .theme-preview .tp-row { display: flex; align-items: center; justify-content: space-between; margin-top: 3px; }
 .theme-preview .tp-link { width: 34%; height: 5px; border-radius: 3px; background: var(--lien); }
 .theme-preview .tp-btn { width: 32px; height: 12px; border-radius: 6px; background: var(--accent); }
+.color-grid { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.color-field { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-s); font-weight: 600; cursor: pointer; }
+.color-field input { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
+.color-field input::-webkit-color-swatch-wrapper { padding: 0; }
+.color-field input::-webkit-color-swatch { border: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2); }
+.color-field input::-moz-color-swatch { border: 0; border-radius: 50%; }
+.color-field.on input { box-shadow: 0 0 0 2px var(--papier), 0 0 0 4px var(--encre); }
+.color-field:focus-within input { box-shadow: var(--focus); }
+.legibility { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.legibility:empty { display: none; }
+.legibility li { padding: 8px 12px; border-radius: var(--r-s); background: var(--papier-2); box-shadow: inset 3px 0 0 var(--ambre); font-size: var(--t-s); color: var(--encre); }
 .accent-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .accent-row button { width: 30px; height: 30px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14); flex: none; }
 .accent-row button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--papier), 0 0 0 4px var(--encre); }

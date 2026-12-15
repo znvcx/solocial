@@ -7,7 +7,7 @@ import { mountUsage } from './usage.js';
 import { mountBudget } from './budget.js';
 import { signedOut } from '../app.js';
 import { avatar, avatarInner } from '../avatar.js';
-import { THEMES, MODES, ACCENTS, appearance, applyAppearance, schemeOf } from '../theme.js';
+import { THEMES, MODES, ACCENTS, COLORS, appearance, applyAppearance, schemeOf, customColors, currentPalette, paletteReport } from '../theme.js';
 import { SELF_CHOICES, relationLevel, relationWhy } from '../relation.js';
 
 // Le curseur fixe le centre : ~80 % des membres sont proches de ce niveau, les autres sont étalés sur le reste.
@@ -125,7 +125,36 @@ function appearanceSection() {
         </div>
         <small class="note">Boutons, j’aime, badges et alertes. Le reste du thème ne change pas.</small>
       </div>
+      <div class="field" data-colors>
+        <span id="colors-label">Couleurs du thème</span>
+        <div class="color-grid" role="group" aria-labelledby="colors-label">
+          ${COLORS.map(([k, l]) => `<label class="color-field"><input type="color" data-color="${k}" aria-label="${l}"><span>${l}</span></label>`).join('')}
+          <button type="button" class="btn btn-quiet" data-colors-reset>Rétablir</button>
+        </div>
+        <small class="note" data-colors-note></small>
+        <ul class="legibility" data-legibility aria-live="polite"></ul>
+      </div>
     </section>`;
+}
+
+/** Le thème actif, en #rrggbb, pour les sélecteurs de couleur (réglage manuel ou valeur du thème). */
+function syncColors(root) {
+  const a = appearance();
+  const scheme = schemeOf(a.mode);
+  const custom = customColors(a, scheme);
+  const pal = currentPalette();
+  $$('[data-color]', root).forEach((input) => {
+    const k = input.dataset.color;
+    if (/^#[0-9a-f]{6}$/.test(pal[k])) input.value = pal[k];
+    input.closest('.color-field').classList.toggle('on', !!custom[k]);
+  });
+  $('[data-colors-reset]', root).hidden = !Object.keys(custom).length;
+  $('[data-colors-note]', root).textContent = `Réglages du mode ${scheme === 'dark' ? 'sombre' : 'clair'} : l’autre mode garde les siens.`;
+  // Lisibilité : on prévient quand une combinaison passe sous les seuils de contraste WCAG.
+  const bad = paletteReport().filter((r) => !r.ok);
+  $('[data-legibility]', root).innerHTML = bad
+    .map((r) => `<li><strong>${r.label}</strong> : contraste ${r.ratio.toFixed(1).replace('.', ',')} pour 1, il en faut au moins ${String(r.min).replace('.', ',')}. Le texte risque d’être difficile à lire.</li>`)
+    .join('');
 }
 
 function mountAppearance(root) {
@@ -148,8 +177,27 @@ function mountAppearance(root) {
     $$('[data-mode] button', root).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === a.mode)));
     $$('[data-accent]', root).forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.accent || null) === a.accent)));
     $('.color-pick', root).classList.toggle('on', !!a.accent && !ACCENTS.some(([c]) => c === a.accent));
+    syncColors(root);
     save();
   };
+  const setColor = (key, value) => {
+    const a = appearance();
+    const scheme = schemeOf(a.mode);
+    const mine = { ...(a.colors?.[scheme] || {}) };
+    if (value) mine[key] = value;
+    else delete mine[key];
+    const colors = { ...a.colors, [scheme]: mine };
+    if (!Object.keys(mine).length) delete colors[scheme];
+    update({ colors });
+  };
+  syncColors(root);
+  $$('[data-color]', root).forEach((input) => input.addEventListener('input', () => setColor(input.dataset.color, input.value.toLowerCase())));
+  $('[data-colors-reset]', root).addEventListener('click', () => {
+    const a = appearance();
+    const colors = { ...a.colors };
+    delete colors[schemeOf(a.mode)];
+    update({ colors });
+  });
   root.addEventListener('change', (e) => {
     if (e.target.name === 'theme') update({ theme: e.target.value });
   });

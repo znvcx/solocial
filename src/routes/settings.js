@@ -82,17 +82,30 @@ router.delete('/avatar', (req, res) => {
 
 // ---------------------------------------------------------------- apparence
 
-const THEMES = ['bulle', 'lagune', 'prune', 'agrume', 'foret', 'klein'];
+const THEMES = ['bulle', 'lagune', 'prune', 'agrume', 'foret', 'klein', 'ocean', 'sakura', 'ardoise', 'cafe', 'contraste'];
 const MODES = ['auto', 'light', 'dark'];
+const COLOR_KEYS = ['brume', 'papier', 'encre', 'lien'];
 
 router.put('/appearance', (req, res) => {
   const theme = String(req.body.theme || 'bulle');
   const mode = String(req.body.mode || 'auto');
   const accent = req.body.accent ? String(req.body.accent).toLowerCase() : null;
+  // Couleurs du thème réglées à la main, séparément pour le clair et le sombre.
+  const colors = {};
+  for (const scheme of ['light', 'dark']) {
+    const src = req.body.colors?.[scheme];
+    if (!src || typeof src !== 'object') continue;
+    for (const key of COLOR_KEYS) {
+      if (src[key] == null || src[key] === '') continue;
+      const value = String(src[key]).toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(value)) throw new HttpError(400, 'Les couleurs doivent être au format #rrggbb.');
+      (colors[scheme] ||= {})[key] = value;
+    }
+  }
   if (!THEMES.includes(theme)) throw new HttpError(400, 'Thème inconnu.');
   if (!MODES.includes(mode)) throw new HttpError(400, 'Mode inconnu : auto, clair ou sombre.');
   if (accent !== null && !/^#[0-9a-f]{6}$/.test(accent)) throw new HttpError(400, 'La couleur doit être au format #rrggbb.');
-  q.run('UPDATE users SET appearance = ? WHERE id = ?', JSON.stringify({ theme, mode, accent }), req.user.id);
+  q.run('UPDATE users SET appearance = ? WHERE id = ?', JSON.stringify({ theme, mode, accent, colors }), req.user.id);
   res.json(mePayload(req.user.id));
 });
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Amélioration automatique de Solocial : une tâche par exécution, puis un commit sur la branche de travail.
+// Amélioration automatique de Solocial : un sous-agent par exécution, puis un commit sur la branche de travail.
 //
 // Usage :
-//   node scripts/auto-improve/run.mjs             exécute la tâche suivante du catalogue
+//   node scripts/auto-improve/run.mjs             exécute le sous-agent suivant du catalogue
 //   node scripts/auto-improve/run.mjs --list      affiche le catalogue et l'état
-//   node scripts/auto-improve/run.mjs --task <id> exécute une tâche précise
-//   node scripts/auto-improve/run.mjs --dry       affiche la tâche prévue sans rien lancer
-//   node scripts/auto-improve/run.mjs --reset     repart de la première tâche
+//   node scripts/auto-improve/run.mjs --task <id> exécute un sous-agent précis
+//   node scripts/auto-improve/run.mjs --dry       affiche le sous-agent prévu sans rien lancer
+//   node scripts/auto-improve/run.mjs --reset     repart du premier sous-agent
 //   node scripts/auto-improve/run.mjs --issues    corrige la plus ancienne issue auto-improve ouverte (commit local avec Fixes #N)
 //   node scripts/auto-improve/run.mjs --issue <n> corrige l'issue n, même si elle a déjà été tentée
 //   node scripts/auto-improve/run.mjs --import-constats  publie constats.md en issues GitHub
@@ -123,7 +123,7 @@ function saveState(state) {
 }
 
 function printList(state) {
-  say(`Catalogue : ${TASKS.length} tâches. Prochaine : ${TASKS[state.next % TASKS.length].id}\n`);
+  say(`Catalogue : ${TASKS.length} sous-agents. Prochain : ${TASKS[state.next % TASKS.length].id}\n`);
   TASKS.forEach((t, i) => {
     const last = [...state.history].reverse().find((h) => h.id === t.id);
     const mark = i === state.next % TASKS.length ? '→' : ' ';
@@ -146,7 +146,7 @@ function knownFindings() {
 function buildPrompt(task, known = []) {
   const scope =
     task.scope === 'report'
-      ? `Cette tâche est un AUDIT : ne modifie aucun fichier du projet. Consigne uniquement tes constats dans ${PENDING_REL} (règle 10).`
+      ? `Ce sous-agent est un AUDIT : ne modifie aucun fichier du projet. Consigne uniquement tes constats dans ${PENDING_REL} (règle 10).`
       : 'Corrige UN problème réel et vérifié (ou quelques corrections minuscules et liées), avec le minimum de changements.';
   const rule10 = task.issue
     ? "10. Ce mode corrige une issue GitHub existante : n'écris aucun constat dans un fichier. Si tu ne peux pas la corriger en sûreté, explique pourquoi dans le résumé (règle 9)."
@@ -154,12 +154,17 @@ function buildPrompt(task, known = []) {
   const knownRule = known.length && !task.issue
     ? `\nProblèmes déjà signalés : n'en consigne aucun à nouveau, même reformulé, précisé ou regroupé avec un autre.\n${known.map((t) => `- ${t}`).join('\n')}`
     : '';
+  const metaRule = task.id === 'meta-auto-improve'
+    ? `\nMéthode d'audit du catalogue :
+- Liste les fichiers suivis (git ls-files) et les commits récents (git log -n 20 --stat) pour repérer les nouveaux modules, routes, scripts ou dossiers.
+- Vérifie chaque tâche de scripts/auto-improve/tasks.json et les champs checks/projectRule/contextFile de scripts/auto-improve/config.json : tout angle mort structurel (fichier non mentionné, test absent, règle obsolète) doit faire l'objet d'un constat précis.`
+    : '';
   return `Tu améliores de façon ciblée le projet ${CONFIG.name} (${CONFIG.stack}). Lis ${CONFIG.contextFile} en premier : il décrit l'architecture, les commandes et les règles de travail.
 
-Tâche du jour : [${task.area}] ${task.title}
+Sous-agent du jour : [${task.area}] ${task.title}
 ${task.focus}
 
-L'axe indique où chercher, pas une obligation de trouver quelque chose. ${scope}
+L'axe indique où chercher, pas une obligation de trouver quelque chose. ${scope}${metaRule}
 
 Règles :
 1. Chaque constat doit être vérifié dans le code (fichier:ligne). N'invente rien, ne devine pas : si tu n'es pas sûr, ne modifie pas.
@@ -368,10 +373,15 @@ function runCheck(check, files) {
 }
 
 function changedFiles() {
-  return git('status', '--porcelain', '-z', '--untracked-files=all')
-    .split('\0')
-    .filter(Boolean)
-    .map((line) => line.slice(3).replaceAll('\\', '/'));
+  const tokens = git('status', '--porcelain', '-z', '--untracked-files=all').split('\0').filter(Boolean);
+  const files = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i];
+    files.push(entry.slice(3).replaceAll('\\', '/'));
+    // Renommage/copie : l'ancien chemin suit dans un token sans préfixe de statut.
+    if (/[RC]/.test(entry.slice(0, 2)) && i + 1 < tokens.length) files.push(tokens[++i].replaceAll('\\', '/'));
+  }
+  return files;
 }
 
 function rollback(startHead) {
@@ -616,7 +626,7 @@ async function main() {
   if (flag('import-constats')) return importFindings();
   if (flag('reset')) {
     saveState({ ...state, next: 0 });
-    return say('Catalogue remis à la première tâche.');
+    return say('Catalogue remis au premier sous-agent.');
   }
 
   const patch = option('retry') !== undefined ? loadPatch(option('retry')) : null;
@@ -638,12 +648,15 @@ async function main() {
   } else {
     if (forced) {
       index = TASKS.findIndex((t) => t.id === forced);
-      if (index < 0) throw new Error(`Tâche inconnue : ${forced}. Voir --list.`);
+      if (index < 0) throw new Error(`Sous-agent inconnu : ${forced}. Voir --list.`);
     }
     task = TASKS[index];
-    say(`\n=== ${CONFIG.name} : tâche ${index + 1}/${TASKS.length} ===`);
+    say(`\n=== ${CONFIG.name} : sous-agent ${index + 1}/${TASKS.length} ===`);
   }
-  say(`[${task.area}] ${task.title}${task.sensitive ? '  (zone sensible : relis le commit)' : ''}\n`);
+  say(`[${task.area}] ${task.title}${task.sensitive ? '  (zone sensible : relis le commit)' : ''}`);
+  const objective = String(task.focus || '').replace(/\s+/g, ' ').trim();
+  if (objective) say(`Objectif : ${objective.length > 220 ? `${objective.slice(0, 217)}…` : objective}`);
+  say('');
   if (flag('dry')) return say('(simulation : rien n\'est lancé)');
 
   // Contrôles préalables.
@@ -703,7 +716,7 @@ async function main() {
         detail = 'Aucun changement proposé.';
       } else if (task.scope === 'report') {
         outcome = 'échec';
-        detail = 'Audit : des fichiers ont été modifiés alors que la tâche est en lecture seule.';
+        detail = 'Audit : des fichiers ont été modifiés alors que le sous-agent est en lecture seule.';
         savePatch(task, detail);
         rollback(startHead);
       } else {
@@ -762,7 +775,7 @@ ${failOutput}`);
             const body = lines0.slice(1).filter((l) => !isNote(l)).join('\n').trim();
             const email = { claude: 'noreply@anthropic.com', agy: 'noreply@antigravity.google', codex: 'noreply@openai.com' }[PROVIDER];
             const coAuthor = `${PROVIDER_NAMES[PROVIDER]} (${MODEL}) <${email}>`;
-            const message = `${subject}\n\n${body ? `${body}\n\n` : ''}${task.issue ? `Fixes #${task.issue}\n\n` : ''}Tâche automatique : ${task.id}\n\nCo-Authored-By: ${coAuthor}`;
+            const message = `${subject}\n\n${body ? `${body}\n\n` : ''}${task.issue ? `Fixes #${task.issue}\n\n` : ''}Sous-agent automatique : ${task.id}\n\nCo-Authored-By: ${coAuthor}`;
             CHANGELOG?.update((releases) => CHANGELOG.addEntry(releases, note || 'Petites améliorations en coulisses.'));
             git('add', '-A');
             git('commit', '-m', message);
@@ -775,6 +788,7 @@ ${failOutput}`);
     }
   };
 
+  const pendingBefore = readPendingFindings().length;
   let rejected;
   try {
     rejected = await attempt(patch, true);
@@ -794,20 +808,35 @@ ${failOutput}`);
     fs.rmSync(LOCK_FILE, { force: true });
   }
 
+  const pendingAfter = readPendingFindings().length;
+  const addedFindings = Math.max(0, pendingAfter - pendingBefore);
+  let publishError = null;
   try {
     publishFindings(task);
   } catch (err) {
+    publishError = err;
     say(`Constats non publiés : ${err instanceof Error ? err.message : String(err)}`);
     say(`Ils restent dans ${PENDING_REL} et seront repris au prochain passage.`);
+  }
+
+  if (task.scope === 'report' && outcome === 'rien à faire' && (addedFindings > 0 || pendingAfter > 0)) {
+    outcome = 'constats';
+    const remaining = readPendingFindings().length;
+    const count = addedFindings || pendingAfter;
+    if (publishError || remaining > 0) {
+      detail = `${count} constat(s) consigné(s) dans ${PENDING_REL} (publication en attente).`;
+    } else {
+      detail = `${count} constat(s) consigné(s) et publié(s) en issues GitHub.`;
+    }
   }
 
   // En cas d'échec, on n'avance pas next pour ne pas sauter d'axe lors d'un incident passager.
   if (rejected?.id && outcome === 'commit') removePatch(rejected.id);
   if (patch && outcome === 'commit') removePatch(patch.id);
-  // Deux échecs d'affilée : la tâche ne passera pas, et la rejouer ne ferait que consommer et recréer des constats.
+  // Deux échecs d'affilée : le sous-agent ne passera pas, et le rejouer ne ferait que consommer et recréer des constats.
   const last = state.history.at(-1);
   const stuck = outcome === 'échec' && !interrupted && last?.id === task.id && last.outcome === 'échec' && !last.interrupted;
-  // Une tâche coupée trois fois de suite (sans exécution complète entre-temps) ne bloque pas le catalogue, comme les issues (triedIssues).
+  // Un sous-agent coupé trois fois de suite (sans exécution complète entre-temps) ne bloque pas le catalogue, comme les issues (triedIssues).
   let cutsInRow = 0;
   for (let i = state.history.length - 1; i >= 0; i--) {
     if (state.history[i].id !== task.id) continue;
@@ -823,8 +852,8 @@ ${failOutput}`);
   saveState(state);
 
   say(`\n=== Résultat : ${outcome} ===`);
-  if (stuck && !forced) say('Deuxième échec d\'affilée : le catalogue passe à la tâche suivante.');
-  if (abandoned && !forced) say('Troisième coupure d\'affilée : le catalogue passe à la tâche suivante.');
+  if (stuck && !forced) say('Deuxième échec d\'affilée : le catalogue passe au sous-agent suivant.');
+  if (abandoned && !forced) say('Troisième coupure d\'affilée : le catalogue passe au sous-agent suivant.');
   if (detail) say(detail);
   if (outcome === 'commit') say(`Commit créé sur ${BRANCH} (non poussé). Pour l'annuler : git revert HEAD`);
   say(`Journal : ${path.relative(ROOT, logPath)}`);

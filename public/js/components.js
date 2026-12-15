@@ -29,7 +29,8 @@ export const topicHref = (topic) => `#/sujet/${encodeURIComponent(topic)}`;
 
 /** Pastille d'une source : son icône, ou son initiale sur une teinte propre au site. */
 export function feedFav(name, site, img = null) {
-  if (img) return `<span class="feed-fav" aria-hidden="true"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+  const src = safeUrl(img);
+  if (src) return `<span class="feed-fav" aria-hidden="true"><img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
   const [bg, fg] = pairOf(site || name);
   const letter = esc(String(name || site || '?').trim().charAt(0).toUpperCase());
   return `<span class="feed-fav is-letter" aria-hidden="true" style="--fav-bg:${bg};--fav-fg:${fg}">${letter}</span>`;

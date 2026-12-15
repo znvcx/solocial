@@ -1,15 +1,17 @@
 import { httpError } from '../errors.js';
 
+const THINKING_MARGIN = 1024;
+
 /**
  * La réflexion compte dans max_tokens : avec nos plafonds serrés, elle peut consommer toute la réponse.
- * On la coupe là où l'API le permet ; ailleurs, effort minimal et marge pour réfléchir.
+ * On la coupe là où l'API le permet ; ailleurs, effort minimal et marge bornée pour réfléchir.
  * Les modèles non listés ne réfléchissent pas sans qu'on le demande.
  */
 function thinkingFor(model, maxTokens) {
   if (/^claude-(haiku-5|sonnet-5(?!-5))/.test(model)) return { max_tokens: maxTokens, thinking: { type: 'disabled' } };
   // Sonnet 5.5 refuse « disabled » : « between_tools » est son équivalent.
   if (/^claude-sonnet-5-5/.test(model)) return { max_tokens: maxTokens, thinking: { type: 'between_tools' } };
-  if (/^claude-(opus-5|fable|mythos)/.test(model)) return { max_tokens: maxTokens + 4096, output_config: { effort: 'low' } };
+  if (/^claude-(opus-5|fable|mythos)/.test(model)) return { max_tokens: maxTokens + THINKING_MARGIN, output_config: { effort: 'low' } };
   return { max_tokens: maxTokens };
 }
 

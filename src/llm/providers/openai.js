@@ -1,6 +1,8 @@
 import { httpError } from '../errors.js';
 import { safeRequest } from '../../lib/net.js';
 
+const THINKING_MARGIN = 1024;
+
 /** OpenAI officiel, ou tout serveur compatible (Mistral, OpenRouter, Ollama, LM Studio…). */
 export async function complete({ apiKey, model, baseUrl, provider }, { system, prompt, maxTokens }) {
   const official = provider === 'openai';
@@ -16,11 +18,12 @@ export async function complete({ apiKey, model, baseUrl, provider }, { system, p
   // Les modèles récents d'OpenAI attendent max_completion_tokens et n'acceptent pas toujours temperature.
   if (official) {
     // Réflexion au plus bas (ses jetons sont facturés comme de la sortie) : certains GPT-6 acceptent « none »,
-    // la famille GPT-5 d'origine « minimal ». Les autres gardent leur réglage par défaut.
+    // la famille GPT-5 d'origine « minimal ». Les modèles historiques (gpt-3.5*, gpt-4*) ne réfléchissent pas.
+    const noThink = /^gpt-(3\.5|4)/.test(model);
     const effort = /^gpt-6(\.1-terra|-luna)/.test(model) ? 'none' : /^gpt-5(-mini|-nano)?(-\d{4}-\d{2}-\d{2})?$/.test(model) ? 'minimal' : null;
     if (effort) body.reasoning_effort = effort;
-    // Le plafond inclut la réflexion : on laisse de la marge aux modèles qui réfléchissent encore.
-    body.max_completion_tokens = effort === 'none' ? maxTokens : Math.max(maxTokens, 2000);
+    // Le plafond inclut la réflexion : on n'ajoute de marge que là où elle reste active.
+    body.max_completion_tokens = noThink || effort === 'none' ? maxTokens : maxTokens + THINKING_MARGIN;
   } else {
     body.max_tokens = maxTokens;
     body.temperature = 0.95;

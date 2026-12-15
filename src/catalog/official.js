@@ -164,6 +164,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Le menu s’allège sur mobile. Depuis Articles, retrouve tes sources ou pars en découvrir de nouvelles.`,
   },
+  {
+    version: '0.5.5-ia-sobre',
+    topics: ['solocial', 'ia'],
+    content: `On a veillé à ce que ta bulle reste sobre dans ses échanges : juste ce qu’il faut pour s’exprimer, sans dépenser plus que prévu.`,
+  },
 ];
 
 /**

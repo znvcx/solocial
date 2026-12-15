@@ -47,7 +47,7 @@ test('rateLimit : autorise jusqu’au seuil, bloque au-delà, et réinitialise a
   assert.doesNotThrow(() => rateLimit(key, 2, 40));
 });
 
-test('loadUser et purgeSessions : session expirée ignorée puis purgée', () => {
+test('loadUser et purgeSessions : expiration de session et mise à jour de la présence', () => {
   const uid = q.run("INSERT INTO users (email, username, display_name, password_hash, avatar_seed) VALUES ('s@t.t', 'sec', 'S', 'x', 's')").lastInsertRowid;
   q.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256('expired-tok'), uid, now(-1000));
   q.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256('valid-tok'), uid, now(60_000));
@@ -59,6 +59,11 @@ test('loadUser et purgeSessions : session expirée ignorée puis purgée', () =>
   const reqValid = { method: 'GET', headers: { cookie: 'solocial_sid=valid-tok' } };
   loadUser(reqValid, {}, () => {});
   assert.equal(reqValid.user?.id, uid);
+
+  loadUser({ method: 'HEAD', headers: reqValid.headers }, {}, () => {});
+  assert.equal(q.one('SELECT present_at FROM users WHERE id = ?', uid).present_at, null);
+  loadUser({ method: 'POST', headers: reqValid.headers }, {}, () => {});
+  assert.ok(q.one('SELECT present_at FROM users WHERE id = ?', uid).present_at);
 
   assert.equal(purgeSessions().changes, 1);
   assert.equal(q.one('SELECT COUNT(*) AS n FROM sessions').n, 1);

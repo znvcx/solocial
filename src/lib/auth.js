@@ -5,6 +5,7 @@ import { HttpError } from './util.js';
 
 const COOKIE = 'solocial_sid';
 const TTL_MS = 30 * 24 * 3600 * 1000;
+const MUTATING_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 function readCookie(req, name) {
   const header = req.headers.cookie || '';
@@ -77,7 +78,7 @@ export function loadUser(req, _res, next) {
       }
       // Une action (POST, PATCH…) prouve la présence ; une simple lecture non :
       // un onglet oublié qui recharge son fil ne doit pas tenir la bulle éveillée.
-      if (req.method !== 'GET' && Date.now() - parseTime(row.present_at) > 15_000) markActive(row.id);
+      if (MUTATING_METHODS.includes(req.method) && Date.now() - parseTime(row.present_at) > 15_000) markActive(row.id);
     }
   }
   next();
@@ -88,9 +89,9 @@ export function requireAuth(req, _res, next) {
   next();
 }
 
-/** Protection CSRF : les requêtes qui modifient doivent être du JSON (pas de formulaire cross-site possible). */
+/** Protection CSRF : un formulaire tiers ne peut pas ajouter l’en-tête exigé sur les requêtes mutantes. */
 export function requireJson(req, _res, next) {
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.headers['x-solocial'] !== '1') {
+  if (MUTATING_METHODS.includes(req.method) && req.headers['x-solocial'] !== '1') {
     throw new HttpError(403, 'Requête refusée.');
   }
   next();

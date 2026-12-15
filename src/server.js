@@ -53,8 +53,9 @@ api.use((req, res, next) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) req.body = {};
   next();
 });
-api.use(loadUser);
+// Le chargement de la session peut écrire en base : vérifier l’en-tête CSRF d’abord.
 api.use(requireJson);
+api.use(loadUser);
 api.get('/about', (_req, res) => res.json({ version: pkg.version }));
 api.use('/auth', authRoutes);
 api.use(requireAuth);

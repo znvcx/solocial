@@ -169,6 +169,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'ia'],
     content: `On a veillé à ce que ta bulle reste sobre dans ses échanges : juste ce qu’il faut pour s’exprimer, sans dépenser plus que prévu.`,
   },
+  {
+    version: '0.5.5-securite-presence',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a renforcé la protection des actions qui signalent ta présence et réveillent ta bulle.`,
+  },
 ];
 
 /**

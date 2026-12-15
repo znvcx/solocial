@@ -634,10 +634,10 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .post.is-proche .post-body { --pointe: color-mix(in srgb, var(--menthe) 12%, var(--papier)); background: linear-gradient(125deg, color-mix(in srgb, var(--menthe) 12%, var(--papier)), var(--papier) 55%); }
 .post.is-official .post-body { --pointe: color-mix(in srgb, var(--lien) 12%, var(--papier)); background: linear-gradient(125deg, color-mix(in srgb, var(--lien) 12%, var(--papier)), var(--papier) 55%); }
 .post.is-mine .post-body::after, .composer-main::after {
-  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
-  background: var(--iris-lin);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  content: ''; position: absolute; inset: 0; border-radius: inherit; border: 1.5px solid transparent; pointer-events: none;
+  background: var(--iris-lin) border-box;
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box; -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0) border-box;
   opacity: 0.75;
 }
 .composer-main::after { opacity: 0.5; }
@@ -1327,7 +1327,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 
 .stage[data-mode='bulles'] .fil-mode { padding: 0 0 18px 58px; border: 0; }
 .stage[data-mode='bulles'] .fil-mode .note { color: var(--sur-fond-2); }
 .stage[data-mode='bulles'] .segmented { background: color-mix(in srgb, var(--papier) 45%, transparent); box-shadow: inset 0 0 0 1px var(--bulle-bord); }
-.stage[data-mode='bulles'] .fil-tabs { padding: 0 0 18px; border: 0; }
+.stage[data-mode='bulles'] .fil-tabs { padding: 0 0 6px; margin: 0 0 18px; border: 0; }
 .stage[data-mode='bulles'] .tabs a, .stage[data-mode='bulles'] .tabs button { background: color-mix(in srgb, var(--papier) 45%, transparent); color: var(--sur-fond); }
 .stage[data-mode='bulles'] .tabs a[aria-selected='true'], .stage[data-mode='bulles'] .tabs button[aria-selected='true'] { background: var(--encre); color: var(--papier); }
 .stage[data-mode='bulles'] .comment-form { margin-left: 58px; }

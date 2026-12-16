@@ -299,6 +299,8 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--ard
 a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 @media (hover: hover) { ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ardoise-2) 45%, transparent); border: 3px solid transparent; border-radius: 99px; background-clip: padding-box; } ::-webkit-scrollbar-track { background: transparent; } }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 100; padding: 10px 16px; border-radius: var(--r-s); background: var(--papier); color: var(--encre); font-weight: 600; box-shadow: var(--focus); transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
 [hidden] { display: none !important; }
 
 /* ---------- Marque ---------- */

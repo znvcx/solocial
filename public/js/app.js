@@ -111,6 +111,7 @@ function ensureShell() {
   const u = state.me.user;
   app.innerHTML = `
     <div class="shell">
+      <button class="skip-link" type="button" data-action="skip">Aller au contenu</button>
       <nav class="rail" aria-label="Navigation principale">
         <a class="rail-brand" href="#/" aria-label="Solocial, accueil">${wordmark()}</a>
         <div class="nav">
@@ -569,6 +570,8 @@ app.addEventListener('click', async (e) => {
         }
         return;
       }
+      case 'skip':
+        return $('#view')?.focus();
       case 'shortcuts':
         return document.dispatchEvent(new Event('solocial:shortcuts'));
       case 'back':

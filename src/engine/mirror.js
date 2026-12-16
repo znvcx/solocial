@@ -1,6 +1,6 @@
 // L'effet miroir : chaque action de l'utilisateur déclenche une vague de réactions,
 // et nourrit son profil d'intérêts pour que la bulle lui ressemble de plus en plus.
-import { q } from '../db/index.js';
+import { q, tx } from '../db/index.js';
 import { rand, chance, jsonParse } from '../lib/util.js';
 import { enqueue } from './jobs.js';
 import * as brain from '../services/brain.js';
@@ -49,10 +49,13 @@ export async function onUserPost(userId, postId) {
   // Vague de likes : rapide au début, puis ça s'étire.
   const likers = pickPersonas(userId, { topics: names, n: 3 + Math.round((echo / 100) * 7) });
   let t = rand(1_500, 5_000);
-  for (const p of likers) {
-    enqueue(userId, 'persona_like', { postId, personaId: p.id }, t);
-    t += rand(3_000, 40_000);
-  }
+  // Une seule transaction par vague : une synchronisation disque au lieu d'une par job.
+  tx(() => {
+    for (const p of likers) {
+      enqueue(userId, 'persona_like', { postId, personaId: p.id }, t);
+      t += rand(3_000, 40_000);
+    }
+  });
 
   // Réactions émojis organiques (0 jeton) : 1 à 2 personas réagissent avec un émoji.
   const reactors = pickPersonas(userId, { topics: names, n: rand(1, 2) });
@@ -66,10 +69,12 @@ export async function onUserPost(userId, postId) {
   if (post.poll_json) {
     const voters = pickPersonas(userId, { topics: names, n: rand(4, 9) });
     let vt = rand(6_000, 18_000);
-    for (const p of voters) {
-      enqueue(userId, 'persona_vote', { postId, personaId: p.id }, vt);
-      vt += rand(12_000, 75_000);
-    }
+    tx(() => {
+      for (const p of voters) {
+        enqueue(userId, 'persona_vote', { postId, personaId: p.id }, vt);
+        vt += rand(12_000, 75_000);
+      }
+    });
   }
 
   // Commentaires : les @mentions en priorité (sans appel supplémentaire), puis le plus concerné et des tempéraments éloignés.
@@ -81,10 +86,12 @@ export async function onUserPost(userId, postId) {
   const rest = nComments > mentioned.length ? pickDiverse(userId, { topics: names, n: nComments - mentioned.length, exclude: mentioned.map((p) => p.id) }) : [];
   const commenters = [...mentioned, ...rest];
   let c = rand(7_000, 16_000);
-  for (const p of commenters) {
-    enqueue(userId, 'persona_comment', { postId, personaId: p.id }, c);
-    c += rand(20_000, 70_000);
-  }
+  tx(() => {
+    for (const p of commenters) {
+      enqueue(userId, 'persona_comment', { postId, personaId: p.id }, c);
+      c += rand(20_000, 70_000);
+    }
+  });
   // Parfois, deux membres se répondent sous ton post.
   if (commenters.length >= 2 && chance(r.exchange)) {
     enqueue(userId, 'persona_comment', { postId, personaId: commenters[0].id, replyToLatestPersona: true }, c + rand(30_000, 90_000));

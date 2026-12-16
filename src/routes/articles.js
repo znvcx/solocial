@@ -35,11 +35,12 @@ const bubbleArticle = (req, uuid) => {
 router.get('/', (req, res) => {
   const viewer = viewerOf(req);
   const scope = readScope(req.bubbleId, req.query);
-  const limit = Number(req.query.limit) || 30;
+  // Entier entre 1 et 60 : un LIMIT négatif lèverait toute borne en SQLite, un décimal ferait échouer la requête.
+  const limit = Math.min(60, Math.max(1, Math.trunc(Number(req.query.limit)) || 30));
   // « Pour toi » : les non lus classés selon les goûts de la personne (pagination par rang).
   if (scope.view === 'foryou') {
     const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
-    return res.json({ ...rankedArticles(viewer, scope, { offset, limit: Math.min(60, limit) }), at: now() });
+    return res.json({ ...rankedArticles(viewer, scope, { offset, limit }), at: now() });
   }
   const before = req.query.before ? cursorRow(viewer, idOf('articles', String(req.query.before))) : null;
   // at : heure du serveur, que « tout marquer comme lu » renvoie pour épargner les articles arrivés depuis.

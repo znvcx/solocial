@@ -122,6 +122,11 @@ router.post('/bulk', async (req, res) => {
   const list = Array.isArray(req.body.feeds) ? req.body.feeds.slice(0, 40) : [];
   const results = [];
   for (const item of list) {
+    // Une entrée nulle ou qui n'est pas un objet ferait échouer tout le lot (item.url sur null).
+    if (!item || typeof item !== 'object') {
+      results.push({ url: null, ok: false, error: 'Entrée de flux invalide.' });
+      continue;
+    }
     try {
       const feed = await addFeed(req.bubbleId, item, { addedBy: req.user.id });
       results.push({ url: item.url, ok: true, feed: toFeed(feedOf(req, feed.id), req) });

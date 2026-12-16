@@ -118,6 +118,12 @@ async function renderSession(view, id) {
       ${control}
       ${s.synthesis ? synthesisCard(s) : ''}
       <div class="actions-row bs-foot"><button class="btn btn-ghost btn-small" type="button" data-bs="delete">${icon.trash}Supprimer la séance</button></div>`;
+    syncBusy();
+  }
+  // Actions en cours : conservées d'un rendu à l'autre pour empêcher le double envoi.
+  const pending = new Set();
+  function syncBusy() {
+    view.querySelectorAll('[data-bs]').forEach((b) => { b.disabled = pending.has(b.dataset.bs); });
   }
   draw();
 
@@ -138,7 +144,8 @@ async function renderSession(view, id) {
 
   const onClick = async (e) => {
     const action = e.target.closest('[data-bs]')?.dataset.bs;
-    if (!action) return;
+    if (!action || pending.has(action)) return;
+    let failed = false;
     try {
       if (action === 'copy') {
         await navigator.clipboard.writeText(synthesisText(session));
@@ -146,12 +153,21 @@ async function renderSession(view, id) {
       }
       if (action === 'delete') {
         if (!confirm('Supprimer cette séance et sa synthèse ?')) return;
+        pending.add(action);
+        syncBusy();
         await api.del(`/brainstorms/${id}`);
         return go('#/atelier');
       }
+      pending.add(action);
+      syncBusy();
       update(await api.post(`/brainstorms/${id}/${action}`));
     } catch (err) {
+      failed = true;
       toastError(err);
+    } finally {
+      // Après une suppression réussie, le bouton reste bloqué jusqu'au changement de page.
+      if (failed || action !== 'delete') pending.delete(action);
+      syncBusy();
     }
   };
   const onSubmit = async (e) => {

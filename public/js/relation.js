@@ -49,7 +49,7 @@ export function relationCard(p) {
   const pressed = r.manual === null ? null : nearest(r.manual);
   const first = esc(p.name.split(' ')[0]);
   return `<section class="relation-card" data-relation aria-labelledby="relation-title">
-    <h3 id="relation-title">Avec toi : <b>${label}</b></h3>
+    <h2 id="relation-title">Avec toi : <b>${label}</b></h2>
     <p>${first} ${does} (${relationWhy(r)}).${ownLabel !== label ? ` Avec les autres : ${ownLabel.toLowerCase()}.` : ''}</p>
     <div class="segmented" role="group" aria-label="Sa relation avec toi">
       ${RELATION_CHOICES.filter(([v]) => r.hostileAllowed !== false || v === null || v > -2).map(([v, l]) => `<button type="button" data-rel="${v === null ? 'auto' : v}" aria-pressed="${v === pressed}">${l}</button>`).join('')}

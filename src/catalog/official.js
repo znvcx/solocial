@@ -174,6 +174,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a renforcé la protection des actions qui signalent ta présence et réveillent ta bulle.`,
   },
+  {
+    version: '0.5.5-profils-titres',
+    topics: ['solocial', 'nouveautés'],
+    content: `Les profils des membres sont un peu mieux rangés pour les lecteurs d’écran : on s’y repère plus facilement d’un titre à l’autre.`,
+  },
 ];
 
 /**

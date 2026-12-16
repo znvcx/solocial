@@ -18,7 +18,7 @@ function memoryBox(p) {
         .join('')}</ul>`
     : `<p class="note">Rien pour l’instant. Les choses se retiennent au fil de vos échanges, et tu peux aussi en confier une ci-dessous.</p>`;
   return `<div class="profile-block" data-memories>
-    <h3>Ce que ${esc(firstName(p))} sait de toi</h3>
+    <h2>Ce que ${esc(firstName(p))} sait de toi</h2>
     ${
       p.memoryEnabled
         ? `<p class="note">Toi seul·e vois cette liste. Ses messages peuvent y faire allusion, et ils sont visibles de ta bulle.</p>
@@ -33,13 +33,13 @@ function memoryBox(p) {
 
 export function memorySections(p) {
   const links = p.links?.length
-    ? `<div class="profile-block"><h3>Ses liens dans la bulle</h3><ul class="link-list">${p.links
+    ? `<div class="profile-block"><h2>Ses liens dans la bulle</h2><ul class="link-list">${p.links
         .map(
           (l) => `<li><a href="#/@${esc(l.handle)}">${avatar(l, 30)}<span><b>${esc(l.name)}</b><small>${l.affinity > 0 ? 'complice' : 'ça frotte'}${l.note ? ` · ${esc(l.note)}` : ''}</small></span></a></li>`
         )
         .join('')}</ul></div>`
     : '';
-  return `${p.life ? `<div class="profile-block"><h3>En ce moment dans la vie de ${esc(firstName(p))}</h3><p>« ${esc(p.life)} »</p></div>` : ''}${links}${memoryBox(p)}`;
+  return `${p.life ? `<div class="profile-block"><h2>En ce moment dans la vie de ${esc(firstName(p))}</h2><p>« ${esc(p.life)} »</p></div>` : ''}${links}${memoryBox(p)}`;
 }
 
 export function bindMemory(root, p) {

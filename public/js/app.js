@@ -662,6 +662,8 @@ window.addEventListener('hashchange', route);
     state.me = await api.get('/auth/me');
     syncAppearance();
     connectStream();
+    // Session déjà ouverte (rechargement de la page) : la présence doit repartir, sinon la bulle dort.
+    startPresence();
   } catch {
     state.me = null;
   }

@@ -25,6 +25,30 @@ test('parseJSON extrait un bloc Markdown ou JSON même entouré de texte avec cr
   assert.deepEqual(parseJSON(afterBadBrace), { ok: true });
 });
 
+test('parseJSON reste linéaire sur une longue réponse malformée, sans perdre le JSON valide', () => {
+  const isBad = (err) => err instanceof LLMError && err.badOutput === true;
+  const t0 = performance.now();
+  for (const bad of [
+    '{'.repeat(1_000_000),
+    '[' + '{"a":'.repeat(200_000),
+    '['.repeat(500_000) + 'x' + ']'.repeat(500_000),
+    '{\\"'.repeat(300_000),
+    '["[ "'.repeat(200_000),
+  ]) {
+    assert.throws(() => parseJSON(bad), isBad);
+  }
+  assert.ok(performance.now() - t0 < 1500, 'le balayage tolérant doit rester linéaire');
+
+  // Entrées que les tentatives de plafond ou de budget refusaient à tort.
+  assert.deepEqual(parseJSON('{'.repeat(5500) + '{"a":1}'), { a: 1 });
+  assert.deepEqual(parseJSON('{'.repeat(2100) + '{"a":1}'), { a: 1 });
+  assert.deepEqual(parseJSON('x'.repeat(250_000) + ' {"a":1}'), { a: 1 });
+  assert.deepEqual(parseJSON('Voici [exemple : {"a":1}'), { a: 1 });
+  assert.deepEqual(parseJSON('{brouillon {"ok":true}}'), { ok: true });
+  const big = { items: Array.from({ length: 4000 }, (_, i) => ({ id: i, text: `profil ${i}` })) };
+  assert.deepEqual(parseJSON('Préambule : ' + JSON.stringify(big) + ' fin'), big);
+});
+
 test('parseJSON rejette les primitives JSON et les sorties vides avec badOutput', () => {
   for (const bad of ['', null, 'null', '123', '"texte"', 'true', 'pas du json']) {
     assert.throws(

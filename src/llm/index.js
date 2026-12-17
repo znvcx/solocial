@@ -53,35 +53,128 @@ function tryParseObject(raw) {
   }
 }
 
-function extractBalancedJSON(text) {
-  for (let i = 0; i < text.length; i++) {
-    const open = text[i];
-    if (open !== '{' && open !== '[') continue;
-    let depth = 0;
-    let inString = false;
-    let escape = false;
-    for (let j = i; j < text.length; j++) {
-      const ch = text[j];
-      if (escape) {
-        escape = false;
-        continue;
-      }
-      if (inString) {
-        if (ch === '\\') escape = true;
-        else if (ch === '"') inString = false;
-        continue;
-      }
-      if (ch === '"') inString = true;
-      else if (ch === '{' || ch === '[') depth++;
-      else if (ch === '}' || ch === ']') {
-        depth--;
-        if (depth === 0) {
-          const parsed = tryParseObject(text.slice(i, j + 1));
-          if (parsed) return parsed;
-          break;
-        }
-      }
+// Reconnaissance JSON (RFC 8259) en temps linéaire. memo[p] garde, pour une valeur qui commence
+// en p ({, [ ou "), l'indice de son dernier caractère, ou FAIL. Chaque position n'est donc
+// analysée qu'une fois, même quand le balayage repart de chaque ouverture : une longue réponse
+// malformée (« {{{{… ») ne coûte plus un temps quadratique qui bloquerait la boucle d'événements.
+const UNKNOWN = -2;
+const FAIL = -1;
+const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const ESCAPES = new Set([...'"\\/bfnrt'].map((c) => c.charCodeAt(0)));
+const isHex = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+
+function skipWs(t, p) {
+  for (;;) {
+    const c = t.charCodeAt(p);
+    if (c === 32 || c === 9 || c === 10 || c === 13) p++;
+    else return p;
+  }
+}
+
+function stringEnd(t, q, memo) {
+  if (memo[q] !== UNKNOWN) return memo[q];
+  let end = FAIL;
+  for (let p = q + 1; p < t.length; p++) {
+    const c = t.charCodeAt(p);
+    if (c === 34) { end = p; break; }
+    if (c < 32) break;
+    if (c === 92) {
+      const e = t.charCodeAt(p + 1);
+      if (ESCAPES.has(e)) p++;
+      else if (e === 117 && [2, 3, 4, 5].every((k) => isHex(t.charCodeAt(p + k)))) p += 5;
+      else break;
     }
+  }
+  memo[q] = end;
+  return end;
+}
+
+function scalarEnd(t, p) {
+  for (const lit of ['true', 'false', 'null']) if (t.startsWith(lit, p)) return p + lit.length;
+  NUMBER.lastIndex = p;
+  return NUMBER.test(t) ? NUMBER.lastIndex : FAIL;
+}
+
+const OPEN_KEY = 0, KEY = 1, COLON = 2, OPEN_VALUE = 3, VALUE = 4, NEXT = 5;
+
+/** Fin (incluse) de l'objet ou du tableau JSON valide qui commence en r, sinon FAIL. Itératif : pas de limite de pile. */
+function containerEnd(t, r, memo) {
+  if (memo[r] !== UNKNOWN) return memo[r];
+  const stack = [];
+  let start = r;
+  let obj = t.charCodeAt(r) === 123;
+  let state = obj ? OPEN_KEY : OPEN_VALUE;
+  let p = r + 1;
+  const fail = () => {
+    memo[start] = FAIL;
+    for (const f of stack) memo[f.start] = FAIL;
+    return FAIL;
+  };
+  for (;;) {
+    p = skipWs(t, p);
+    if (p >= t.length) return fail();
+    const c = t.charCodeAt(p);
+    let closed = false;
+    if (state === OPEN_KEY || state === KEY) {
+      if (state === OPEN_KEY && c === 125) closed = true;
+      else {
+        if (c !== 34) return fail();
+        const e = stringEnd(t, p, memo);
+        if (e === FAIL) return fail();
+        p = e + 1;
+        state = COLON;
+      }
+    } else if (state === COLON) {
+      if (c !== 58) return fail();
+      p++;
+      state = VALUE;
+    } else if (state === NEXT) {
+      if (c === 44) {
+        p++;
+        state = obj ? KEY : VALUE;
+      } else if (c === (obj ? 125 : 93)) closed = true;
+      else return fail();
+    } else if (state === OPEN_VALUE && c === 93) {
+      closed = true;
+    } else if (c === 123 || c === 91) {
+      const known = memo[p];
+      if (known === FAIL) return fail();
+      if (known !== UNKNOWN) {
+        p = known + 1;
+        state = NEXT;
+      } else {
+        stack.push({ start, obj });
+        start = p;
+        obj = c === 123;
+        state = obj ? OPEN_KEY : OPEN_VALUE;
+        p++;
+      }
+    } else {
+      const e = c === 34 ? stringEnd(t, p, memo) + 1 : scalarEnd(t, p);
+      if (e <= 0) return fail();
+      p = e;
+      state = NEXT;
+    }
+    if (closed) {
+      memo[start] = p;
+      if (!stack.length) return p;
+      ({ start, obj } = stack.pop());
+      p++;
+      state = NEXT;
+    }
+  }
+}
+
+/** Premier objet ou tableau JSON valide du texte, en partant de chaque { ou [ dans l'ordre. */
+function extractBalancedJSON(text) {
+  const memo = new Int32Array(text.length).fill(UNKNOWN);
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c !== 123 && c !== 91) continue;
+    const end = containerEnd(text, i, memo);
+    if (end === FAIL) continue;
+    const parsed = tryParseObject(text.slice(i, end + 1));
+    if (parsed) return parsed;
   }
   return null;
 }

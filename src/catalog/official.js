@@ -179,6 +179,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Les profils des membres sont un peu mieux rangés pour les lecteurs d’écran : on s’y repère plus facilement d’un titre à l’autre.`,
   },
+  {
+    version: '0.5.9-hors-ligne',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a consolidé l’ouverture de l’application hors ligne : même après une mise à jour et sans réseau, ta bulle démarre sans accroc.`,
+  },
 ];
 
 /**

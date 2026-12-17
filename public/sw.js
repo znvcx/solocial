@@ -1,9 +1,49 @@
 // Service worker Solocial : coquille de l'app en cache pour un démarrage instantané et hors ligne.
 // Les appels /api ne sont jamais interceptés (données toujours fraîches, flux SSE intact).
-const CACHE = 'solocial-shell-v3';
+const CACHE = 'solocial-shell-v4';
+const SHELL = [
+  './',
+  'favicon.svg',
+  'manifest.webmanifest',
+  'css/app.css',
+  'js/theme-boot.js',
+  'js/api.js',
+  'js/app.js',
+  'js/avatar.js',
+  'js/bubble.js',
+  'js/components.js',
+  'js/contrast.js',
+  'js/keyboard.js',
+  'js/offline.js',
+  'js/presence.js',
+  'js/relation.js',
+  'js/state.js',
+  'js/theme.js',
+  'js/ui.js',
+  'js/views/about.js',
+  'js/views/aiform.js',
+  'js/views/articles.js',
+  'js/views/auth.js',
+  'js/views/brainstorm.js',
+  'js/views/budget.js',
+  'js/views/circle.js',
+  'js/views/discover.js',
+  'js/views/feed.js',
+  'js/views/members.js',
+  'js/views/memory.js',
+  'js/views/notifications.js',
+  'js/views/onboarding.js',
+  'js/views/post.js',
+  'js/views/profile.js',
+  'js/views/reader.js',
+  'js/views/search.js',
+  'js/views/settings.js',
+  'js/views/sources.js',
+  'js/views/usage.js',
+];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'favicon.svg', 'manifest.webmanifest'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

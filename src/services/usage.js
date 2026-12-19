@@ -31,7 +31,7 @@ export function recordUsage(userId, ai, usage) {
  */
 export function rowCost(keys, r) {
   const key = keys.get(r.key_id);
-  const price = key && key.model === r.model ? priceFor(key) : priceFor({ provider: r.provider, model: r.model });
+  const price = key && key.model === r.model ? priceFor(key) : priceFor({ provider: r.provider, model: r.model, base_url: key?.base_url });
   return costOf(price, r.input_tokens, r.output_tokens);
 }
 

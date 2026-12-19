@@ -92,21 +92,23 @@ function engineForm(key, provs) {
       </div>`
     }
     <div data-key-help>${editing && key.provider !== 'demo' ? keyHelp(key.provider, { open: false }) : ''}</div>
-    <div class="grid-2" data-llm-fields>
-      <label class="field"><span>Modèle</span>
-        <input class="input" name="model" list="model-list-${key?.id || 'new'}" autocomplete="off" spellcheck="false" value="${esc(current.model !== 'demo' ? current.model : '')}">
-        <datalist id="model-list-${key?.id || 'new'}"></datalist>
-        <small>Choisis dans la liste ou tape le nom exact d'un modèle.</small>
-      </label>
-      <label class="field"><span>Clé API</span>
-        <input class="input" type="password" name="apiKey" autocomplete="off" spellcheck="false">
-        <small>Chiffrée sur le serveur, jamais réaffichée.</small>
-      </label>
-    </div>
     <label class="field" data-base-url><span>URL de base</span>
-      <input class="input" name="baseUrl" placeholder="https://api.mistral.ai/v1" value="${esc(current.baseUrl || '')}" spellcheck="false">
+      <input class="input" type="url" name="baseUrl" placeholder="https://api.mistral.ai/v1" value="${esc(current.baseUrl || '')}" autocomplete="off" spellcheck="false">
       <small>Adresse du serveur qui répond comme OpenAI (Mistral, Ollama, LM Studio…), généralement terminée par /v1.</small>
     </label>
+    <label class="field" data-llm-fields><span>Clé API</span>
+      <input class="input" type="password" name="apiKey" autocomplete="off" spellcheck="false">
+      <small>Chiffrée sur le serveur, jamais réaffichée.</small>
+    </label>
+    <div class="field model-field" data-llm-fields>
+      <label for="model-${key?.id || 'new'}"><b>Modèle</b></label>
+      <input class="input" type="search" data-filter placeholder="Filtrer la liste" aria-label="Filtrer les modèles" autocomplete="off" hidden>
+      <select class="select" id="model-${key?.id || 'new'}" data-select></select>
+      <input class="input" name="model" data-typed aria-label="Nom du modèle" value="${esc(current.model !== 'demo' ? current.model : '')}" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Nom exact du modèle" hidden>
+      <p class="model-price" data-price aria-live="polite"></p>
+      <small data-model-note></small>
+      <button class="btn btn-ghost btn-small" type="button" data-manual hidden></button>
+    </div>
     <label class="field"><span>Nom affiché <small>(facultatif)</small></span>
       <input class="input" name="label" maxlength="40" placeholder="Ex : Claude rapide" value="${esc(current.customLabel || '')}">
     </label>
@@ -120,37 +122,170 @@ function engineForm(key, provs) {
 }
 
 const priceNum = (n) => String(n).replace('.', ',');
+const money = (n) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 4 })}\u00a0$`;
+/** Tarif en clair, pour un million de jetons. */
+const priceText = (p) => (p.input || p.output ? `Entrée ${money(p.input)}, sortie ${money(p.output)} par million de jetons.` : 'Gratuit.');
 
 /** Tarif du moteur, pour estimer les coûts. Vide = grille publique connue. */
 function priceFields(key) {
   const custom = key.price?.source === 'custom';
   const known = key.knownPrice;
-  const ph = (i) => (known ? priceNum(known[i]) : 'inconnu');
+  const ph = (i) => (known ? priceNum(i ? known.output : known.input) : 'inconnu');
   return `<fieldset class="field price-fields">
       <legend>Tarif en dollars par million de jetons</legend>
       <div class="grid-2">
         <label class="field"><span>Entrée</span><input class="input" name="priceIn" inputmode="decimal" placeholder="${ph(0)}" value="${custom ? priceNum(key.price.input) : ''}"></label>
         <label class="field"><span>Sortie</span><input class="input" name="priceOut" inputmode="decimal" placeholder="${ph(1)}" value="${custom ? priceNum(key.price.output) : ''}"></label>
       </div>
-      <small>${known ? 'Laisse vide pour utiliser le tarif public du modèle, affiché en grisé.' : 'Solocial ne connaît pas le tarif de ce modèle : indique-le pour estimer tes coûts (0 pour un modèle local gratuit).'}</small>
+      <small>Laisse vide pour utiliser le tarif public, affiché sous le modèle. S’il est inconnu, indique-le pour estimer tes coûts (0 pour un modèle local gratuit).</small>
     </fieldset>`;
+}
+
+/** Liste des modèles demandée au fournisseur, avec le tarif de celui qui est choisi. Renvoie la fonction qui la recharge. */
+function bindModels(form, provs, { key, provider }) {
+  const select = $('[data-select]', form);
+  const filter = $('[data-filter]', form);
+  const typed = $('[data-typed]', form);
+  const note = $('[data-model-note]', form);
+  const manual = $('[data-manual]', form);
+  let models = [];
+  let asked = '';
+  let run = 0;
+  let byHand = false;
+
+  const words = () => filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (m) => words().every((w) => `${m.id} ${m.name || ''}`.toLowerCase().includes(w));
+  const showPrice = () => {
+    const name = typed.value.trim();
+    const m = models.find((x) => x.id === name);
+    const k = key?.model === name ? key.knownPrice : null;
+    const price = m?.price || k;
+    const unknown = key ? 'Tarif inconnu. Tu peux le saisir plus bas pour suivre tes dépenses.' : 'Tarif inconnu. Tu pourras le saisir en modifiant ce moteur, pour suivre tes dépenses.';
+    const viaOpenRouter = /^https:\/\/openrouter\.ai\//.test(form.baseUrl.value.trim()) && provider() === 'openai_compatible';
+    $('[data-price]', form).innerHTML =
+      !name || (byHand && !price) ? '' : price ? `<b>${priceText(price)}</b>${price.source === 'openrouter' && !viaOpenRouter ? '<small>Relevé dans le catalogue public d’OpenRouter. Le tarif de ton fournisseur fait foi.</small>' : ''}` : unknown;
+    if (form.priceIn) {
+      form.priceIn.placeholder = price ? priceNum(price.input) : 'inconnu';
+      form.priceOut.placeholder = price ? priceNum(price.output) : 'inconnu';
+    }
+  };
+  /** Remplit la liste ; le modèle choisi y reste, même filtré ou absent chez le fournisseur. */
+  const paint = () => {
+    const cur = typed.value;
+    const opt = (m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.name ? `${m.name} (${m.id})` : m.id)}</option>`;
+    const group = (label, l) => (l.length ? `<optgroup label="${label}">${l.map(opt).join('')}</optgroup>` : '');
+    const shown = models.filter((m) => m.id === cur || matches(m));
+    const advised = shown.filter((m) => m.suggested);
+    const lost = cur && !models.some((m) => m.id === cur);
+    select.innerHTML =
+      (lost ? `<option value="${esc(cur)}" selected>${esc(cur)} (absent de la liste)</option>` : '') +
+      group('Conseillés', advised) +
+      group(advised.length ? 'Autres modèles' : 'Modèles disponibles', shown.filter((m) => !m.suggested));
+    const n = models.filter(matches).length;
+    note.textContent = !words().length ? `${n} ${n > 1 ? 'modèles disponibles' : 'modèle disponible'} avec cette connexion.` : n ? `${n} ${n > 1 ? 'modèles correspondent' : 'modèle correspond'} : choisis dans la liste.` : 'Aucun modèle ne correspond.';
+  };
+  const layout = () => {
+    const ready = models.length > 0;
+    select.hidden = byHand;
+    typed.hidden = !byHand;
+    select.disabled = !ready;
+    filter.hidden = byHand || models.length < 25;
+    manual.hidden = byHand && !ready;
+    manual.textContent = byHand ? 'Choisir dans la liste' : 'Saisir le nom à la main';
+    showPrice();
+  };
+  const waiting = (text) => {
+    models = [];
+    // Un moteur déjà réglé garde son modèle sous les yeux, même sans la liste.
+    select.innerHTML = `<option value="">${esc(key && typed.value ? `${typed.value} (${text.toLowerCase()})` : text)}</option>`;
+    note.textContent = '';
+    note.classList.remove('form-error');
+    layout();
+  };
+  const load = async () => {
+    const p = provider();
+    if (p === 'demo') return;
+    const custom = p === 'openai_compatible';
+    const apiKey = form.apiKey.value.trim();
+    const baseUrl = form.baseUrl.value.trim();
+    const sign = JSON.stringify([p, apiKey, custom ? baseUrl : '']);
+    if (sign === asked) return;
+    asked = sign;
+    const mine = ++run;
+    if (custom && (!baseUrl || !form.baseUrl.validity.valid)) return waiting('Indique d’abord l’URL de base');
+    if (provs[p].needsKey && !apiKey && !key) return waiting('Colle d’abord ta clé');
+    waiting('Lecture des modèles…');
+    try {
+      const r = await api.post('/settings/ai/models', { provider: p, apiKey: apiKey || undefined, baseUrl: custom ? baseUrl : undefined, key: key?.id });
+      if (mine !== run) return;
+      if (!r.models.length) throw new Error('Aucun modèle utilisable dans la réponse du fournisseur.');
+      models = r.models;
+      if (!typed.value) typed.value = models[0].id;
+      filter.value = '';
+      paint();
+      layout();
+    } catch (err) {
+      if (mine !== run) return;
+      asked = '';
+      waiting('Liste indisponible');
+      note.textContent = err.message;
+      note.classList.add('form-error');
+    }
+  };
+  let timer;
+  form.apiKey.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 700);
+  });
+  form.apiKey.addEventListener('change', load);
+  // Pas pendant la frappe de l'adresse : la clé partirait vers un domaine à moitié écrit.
+  form.baseUrl.addEventListener('change', load);
+  select.addEventListener('change', () => {
+    typed.value = select.value;
+    showPrice();
+  });
+  filter.addEventListener('input', paint);
+  // Entrée dans le filtre ne doit pas enregistrer le moteur.
+  filter.addEventListener('keydown', (e) => e.key === 'Enter' && e.preventDefault());
+  typed.addEventListener('input', showPrice);
+  manual.addEventListener('click', () => {
+    byHand = !byHand;
+    if (!byHand && models.length) paint();
+    layout();
+    (byHand ? typed : select).focus();
+  });
+  return {
+    load,
+    /** Autre fournisseur : une clé ne vaut que pour le sien, elle ne doit pas partir ailleurs. */
+    reset() {
+      clearTimeout(timer);
+      form.apiKey.value = '';
+      typed.value = '';
+      byHand = false;
+      asked = '';
+      run++;
+    },
+  };
 }
 
 function bindEngineForm(form, provs, { onDone }) {
   const editing = !!form.dataset.id;
   const keyRow = editing ? state.me.keys.find((k) => k.id === form.dataset.id) : null;
   const provider = () => (editing ? keyRow.provider : form.provider.value);
+  const picker = bindModels(form, provs, { key: keyRow, provider });
   const sync = () => {
     const p = provider();
-    const spec = provs[p];
-    $('[data-llm-fields]', form).hidden = p === 'demo';
+    $$('[data-llm-fields]', form).forEach((el) => (el.hidden = p === 'demo'));
     $('[data-base-url]', form).hidden = p !== 'openai_compatible';
     if (!editing) $('[data-key-help]', form).innerHTML = keyHelp(p);
-    form.querySelector('datalist').innerHTML = spec.models.map((m) => `<option value="${esc(m)}">`).join('');
-    if (!editing && spec.models.length && !spec.models.includes(form.model.value)) form.model.value = spec.models[0];
     form.apiKey.placeholder = editing && keyRow.keyHint ? `Clé enregistrée (…${keyRow.keyHint}). Laisse vide pour la garder.` : p === 'openai_compatible' ? 'Facultative selon ton serveur' : 'Colle ta clé ici';
+    picker.load();
   };
-  form.addEventListener('change', (e) => e.target.name === 'provider' && sync());
+  form.addEventListener('change', (e) => {
+    if (e.target.name !== 'provider') return;
+    picker.reset();
+    sync();
+  });
   sync();
   const cancelBtn = form.querySelector('[data-cancel]');
   cancelBtn.addEventListener('click', () => onDone(null));
@@ -167,6 +302,10 @@ function bindEngineForm(form, provs, { onDone }) {
     const err = $('[data-error]', form);
     const btn = form.querySelector('[type=submit]');
     err.textContent = '';
+    if (provider() !== 'demo' && !form.model.value.trim()) {
+      err.textContent = 'Choisis un modèle.';
+      return;
+    }
     btn.disabled = true;
     try {
       const body = Object.fromEntries(new FormData(form));
@@ -189,6 +328,7 @@ function engineRow(k, total) {
       <strong>${esc(k.label)}${k.isDefault && total > 1 ? ' <span class="chip small">par défaut</span>' : ''}</strong>
       <span class="meta">
         <span>${k.provider === 'demo' ? 'sans clé' : k.keyHint ? `clé …${esc(k.keyHint)}` : 'sans clé'}</span>
+        ${k.provider === 'demo' ? '' : `<span>${k.price ? priceText(k.price).replace(/\.$/, '') : 'tarif inconnu'}</span>`}
         <span>${k.personas} membre${k.personas > 1 ? 's' : ''}</span>
       </span>
       ${status}

@@ -65,3 +65,21 @@ export function slugHandle(name) {
     .replace(/^_+|_+$/g, '')
     .slice(0, 18) || 'membre';
 }
+
+/** Exécute des tâches asynchrones avec au plus `limit` en parallèle ; garde l'ordre des résultats. */
+export async function pool(items, limit, fn) {
+  const out = new Array(items.length);
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length) {
+      const k = i++;
+      try {
+        out[k] = await fn(items[k], k);
+      } catch (err) {
+        out[k] = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}

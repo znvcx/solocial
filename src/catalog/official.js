@@ -184,6 +184,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a consolidé l’ouverture de l’application hors ligne : même après une mise à jour et sans réseau, ta bulle démarre sans accroc.`,
   },
+  {
+    version: '0.5.9-choix-moteur',
+    topics: ['solocial', 'nouveautés'],
+    content: `Choisir la voix de ta bulle devient plus simple : dans Réglages, les modèles se présentent d’eux-mêmes, chacun avec son prix. Plus besoin de retenir des noms à rallonge.`,
+  },
 ];
 
 /**

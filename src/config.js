@@ -50,6 +50,8 @@ export const config = {
   secureCookies: ['true', '1', 'yes'].includes(String(process.env.SECURE_COOKIES).toLowerCase()),
   allowRegistration: !['false', '0', 'no'].includes(String(process.env.ALLOW_REGISTRATION).toLowerCase()),
   allowPrivateUrls: process.env.ALLOW_PRIVATE_URLS === 'true',
+  // Catalogue public d'où viennent les tarifs des modèles (vide : jamais appelé, la grille intégrée sert seule).
+  pricesUrl: process.env.PRICES_URL ?? 'https://openrouter.ai/api/v1/models',
   feedIntervalMin: int(process.env.FEED_INTERVAL_MIN, 15),
   // Chemin public de l'application derrière le proxy (ex. /solocial). Sert à limiter le cookie de session.
   basePath: '/' + (process.env.BASE_PATH || '').replace(/^\/+|\/+$/g, ''),

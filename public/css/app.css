@@ -1751,3 +1751,10 @@ ul.plain { margin: 0; padding-left: 18px; color: var(--ardoise); font-size: var(
 .bs-foot { padding: 0 var(--px) 12px; }
 .bs-say { display: flex; align-items: flex-end; gap: 8px; padding: 14px var(--px) 24px; border-top: 1px solid var(--filet); }
 .bs-say .textarea { flex: 1; min-height: 44px; resize: none; }
+
+/* Choix du modèle d'un moteur IA */
+.model-field > label { font-size: var(--t-s); }
+.model-field .btn { justify-self: start; }
+.model-price { display: grid; gap: 0.15rem; margin: 0; font-size: var(--t-s); }
+.model-price:empty, .model-field small:empty { display: none; }
+.model-field small.form-error { color: var(--accent); }

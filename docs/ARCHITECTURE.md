@@ -33,7 +33,8 @@ solocial/
 │   ├── llm/
 │   │   ├── index.js           # Fabrique de fournisseurs, sortie JSON
 │   │   ├── errors.js          # Erreurs lisibles (clé refusée, modèle inconnu, quota…)
-│   │   ├── pricing.js         # Tarifs publics connus par modèle (estimation des coûts)
+│   │   ├── models.js          # Modèles disponibles pour une clé, demandés au fournisseur
+│   │   ├── pricing.js         # Tarifs : catalogue public d'OpenRouter (relu chaque jour), grille intégrée en secours
 │   │   ├── demo.js            # Mode démo : générateur local sans clé
 │   │   └── providers/         # openai.js (+ compatibles), anthropic.js, gemini.js
 │   ├── services/

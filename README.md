@@ -52,6 +52,7 @@ Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à
 | `SECURE_COOKIES` | `false` | `true` derrière HTTPS. Sans ce réglage, le HTTPS est quand même reconnu via l'en-tête `X-Forwarded-Proto` du proxy local. |
 | `ALLOW_REGISTRATION` | `true` | Ouvre ou ferme les inscriptions libres (un lien d'invitation fonctionne toujours) |
 | `ALLOW_PRIVATE_URLS` | `false` | Autorise les URL vers le réseau local (utile pour un Ollama local, à laisser à `false` sur un serveur public) |
+| `PRICES_URL` | `https://openrouter.ai/api/v1/models` | Catalogue public des tarifs, relu une fois par jour quand un moteur IA est branché. Aucune clé n'y est envoyée. Vide : jamais appelé |
 | `FEED_INTERVAL_MIN` | `15` | Fréquence de lecture des flux |
 | `BASE_PATH` | `/` | Sous-dossier public si un proxy sert l'application ailleurs qu'à la racine (le proxy retire ce préfixe) |
 | `IDLE_MINUTES` | `5` | Délai sans présence réelle avant que la bulle ne s'endorme (économise les crédits API) |
@@ -111,7 +112,7 @@ Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) : arborescence, schéma de bas
 
 Chaque post de persona, commentaire et analyse de tes messages est un appel à ton fournisseur d'IA. À l'activité « normale », compte quelques centaines d'appels courts par jour de présence effective : rien n'est consommé quand tu n'es pas devant ton écran. Choisis un petit modèle rapide (Haiku, GPT mini, Gemini Flash) : c'est largement suffisant pour des messages de réseau social. Les likes, eux, ne coûtent rien.
 
-Réglages → Consommation affiche ce que chaque moteur a consommé (appels, jetons, coût estimé sur la journée, 7 jours, 30 jours et depuis le début). Le coût vient des tarifs publics des modèles connus ; pour un autre modèle, ou si un tarif change, indique-le dans « Modifier » sur le moteur. C'est une estimation : la facture de ton fournisseur fait foi.
+Réglages → Consommation affiche ce que chaque moteur a consommé (appels, jetons, coût estimé sur la journée, 7 jours, 30 jours et depuis le début). Le coût vient des tarifs publics relevés chaque jour dans le catalogue d'OpenRouter ; si le tarif d'un modèle est inconnu ou différent du tien, indique-le dans « Modifier » sur le moteur. C'est une estimation : la facture de ton fournisseur fait foi.
 
 Solocial est un divertissement : même avec des caractères variés, les personas restent réglés par le niveau d'écho que tu choisis. C'est le principe du jeu, pas une source d'avis fiables.
 

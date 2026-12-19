@@ -2,6 +2,7 @@
 // avec un délai (run_at) : c'est ce qui donne au fil son rythme humain.
 import { q, now } from '../db/index.js';
 import { LLMError } from '../llm/index.js';
+import { refreshPrices } from '../llm/pricing.js';
 import { markKeyError, decayInterests } from '../services/settings.js';
 import { activeSince, purgeSessions } from '../lib/auth.js';
 
@@ -117,6 +118,7 @@ export function cleanup() {
   );
   // Les goûts de chacun s'érodent doucement : le fil « Pour toi » suit ce qui compte aujourd'hui.
   decayInterests();
+  if (q.one("SELECT 1 FROM ai_keys WHERE provider <> 'demo'")) refreshPrices(); // au plus une fois par jour
   // Invitations mortes depuis un mois : plus rien à afficher.
   q.run('DELETE FROM invites WHERE (expires_at < ? OR revoked_at IS NOT NULL OR uses >= max_uses) AND created_at < ?', now(-30 * 24 * 3600_000), now(-30 * 24 * 3600_000));
   // Liens de réinitialisation expirés ou déjà utilisés.

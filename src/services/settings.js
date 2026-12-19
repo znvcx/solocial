@@ -4,7 +4,7 @@ import { emit } from '../lib/events.js';
 import { emitBubble } from '../lib/bubble.js';
 import { uuidOf } from '../lib/ids.js';
 import { PROVIDERS } from '../llm/index.js';
-import { priceFor, knownPrice } from '../llm/pricing.js';
+import { priceFor, knownPrice, refreshPrices, vendorOf } from '../llm/pricing.js';
 
 // ---------------------------------------------------------------- moteurs IA (plusieurs par utilisateur)
 
@@ -106,11 +106,16 @@ export function publicKey(row) {
     lastErrorAt: row.last_error_at,
     personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE ai_key_id = ?', row.id).n,
     price: priceFor(row),
-    knownPrice: knownPrice(row.provider, row.model),
+    knownPrice: knownPrice(vendorOf(row.provider, row.base_url), row.model),
   };
 }
 
-export const publicKeys = (userId) => listKeyRows(userId).map(publicKey);
+export function publicKeys(userId) {
+  const rows = listKeyRows(userId);
+  // En arrière-plan : un vrai moteur garde un tarif à jour, une bulle en mode démo n'appelle personne.
+  if (rows.some((r) => r.provider !== 'demo')) refreshPrices();
+  return rows.map(publicKey);
+}
 
 /** Ce qu'un proche voit des moteurs de l'hôte : leur état, jamais leur clé, leur adresse, leur coût ni leur erreur. */
 export const sharedKeys = (bubbleId) =>

@@ -1,9 +1,10 @@
 import express, { Router } from 'express';
 import { q, tx, now } from '../db/index.js';
 import { config } from '../config.js';
-import { apiKeyContext, encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
+import { apiKeyContext, decrypt, encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
 import { HttpError, jsonParse } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
+import { listModels } from '../llm/models.js';
 import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
 import { assertPublicUrl } from '../lib/net.js';
 import { enqueue, pendingCount, BUDGET_WAIT } from '../engine/jobs.js';
@@ -203,6 +204,41 @@ const ownKey = (userId, id) => {
   if (!k) throw new HttpError(404, 'Moteur introuvable.');
   return k;
 };
+
+/**
+ * Modèles disponibles pour une clé en cours de saisie, ou pour celle d'un moteur déjà enregistré.
+ * La clé enregistrée ne part que vers l'adresse pour laquelle elle a été donnée.
+ */
+router.post('/ai/models', async (req, res) => {
+  const userId = req.user.id;
+  rateLimit(`models:${userId}`, 60);
+  const provider = String(req.body.provider || '');
+  if (!PROVIDERS[provider] || provider === 'demo') throw new HttpError(400, 'Choisis un fournisseur dans la liste.');
+  const custom = provider === 'openai_compatible';
+  const baseUrl = custom ? String(req.body.baseUrl || '').trim() : null;
+  if (custom && !baseUrl) throw new HttpError(400, "Indique d'abord l'URL de base de ton serveur.");
+  let apiKey = String(req.body.apiKey || '').trim();
+  if (apiKey.length > 1000) throw new HttpError(400, 'Cette clé API est anormalement longue.');
+  if (!apiKey && req.body.key) {
+    const row = ownKey(userId, req.body.key);
+    if (row.api_key_enc && row.provider === provider && (!custom || row.base_url === baseUrl)) {
+      try {
+        apiKey = decrypt(row.api_key_enc, apiKeyContext(userId));
+      } catch {
+        apiKey = ''; // secret changé : la clé doit être ressaisie
+      }
+    }
+  }
+  if (!apiKey && PROVIDERS[provider].needsKey) throw new HttpError(400, `Colle ta clé API ${PROVIDERS[provider].label}.`);
+  if (custom && apiKey && (await assertPublicUrl(baseUrl)).protocol !== 'https:' && !config.allowPrivateUrls) {
+    throw new HttpError(400, 'Une clé API ne peut être envoyée qu’en HTTPS : utilise une adresse en https://.');
+  }
+  try {
+    res.json({ models: await listModels({ provider, apiKey, baseUrl }) });
+  } catch (err) {
+    throw err instanceof LLMError ? new HttpError(400, err.message) : err;
+  }
+});
 
 router.post('/ai/keys', async (req, res) => {
   const userId = req.user.id;

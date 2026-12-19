@@ -12,7 +12,7 @@
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/server.js",
     "backup": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/backup.mjs",
-    "test": "node --test --disable-warning=ExperimentalWarning \"test/**/*.test.js\""
+    "test": "node --test --import ./test/setup.mjs --disable-warning=ExperimentalWarning \"test/**/*.test.js\""
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

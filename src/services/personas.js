@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { q, tx, parseTime } from '../db/index.js';
 import { norm, jsonParse, slugHandle } from '../lib/util.js';
-import { emitBubble } from '../lib/bubble.js';
+import { emitBubble, isAdmin } from '../lib/bubble.js';
 import * as brain from './brain.js';
 import { bubbleInterests, leastLoadedKey } from './settings.js';
 import { spreadEchoes, makeSlots } from './traits.js';
@@ -9,6 +9,9 @@ import { welcomePersonaOfficial } from './official.js';
 
 export const MIN_CAST = 10;
 export const MAX_CAST = 32;
+export const MAX_USER_PERSONAS = 3;
+
+export const canEditPersona = (user, p) => isAdmin(user) || (!p.official && p.added_by === user.id);
 
 /** Membres qui participent : ceux en sourdine ne comptent pas pour garder la bulle vivante. */
 export const activeCount = (userId) => q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND muted = 0 AND official = 0', userId).n;
@@ -19,15 +22,15 @@ export const personaInterests = (p) => jsonParse(p.interests, []);
  * Membres IA vus par une personne : v_unfollowed (elle ne le suit plus) et v_follows (il la suit).
  * Paramètres : l'id de la personne, deux fois.
  */
-export const PERSONA_VIEW = `SELECT pe.*,
+export const PERSONA_VIEW = `SELECT pe.*, ad.display_name AS adder,
   EXISTS (SELECT 1 FROM persona_unfollows x WHERE x.persona_id = pe.id AND x.user_id = ?) AS v_unfollowed,
   EXISTS (SELECT 1 FROM persona_follows y WHERE y.persona_id = pe.id AND y.user_id = ?) AS v_follows
-  FROM personas pe`;
+  FROM personas pe LEFT JOIN users ad ON ad.id = pe.added_by`;
 
 /** Un membre IA, tel que le voit une personne de la bulle. */
 export const personaFor = (viewerId, personaId) => q.one(`${PERSONA_VIEW} WHERE pe.id = ?`, viewerId, viewerId, personaId);
 
-export function publicPersona(p) {
+export function publicPersona(p, viewer = null) {
   return {
     id: p.uuid,
     type: 'persona',
@@ -44,6 +47,8 @@ export function publicPersona(p) {
     followsYou: !!p.v_follows,
     muted: !!p.muted,
     official: !!p.official,
+    addedBy: p.adder || null,
+    canEdit: viewer ? canEditPersona(viewer, p) : false,
   };
 }
 
@@ -72,8 +77,8 @@ function insertPersona(userId, p) {
   for (let i = 2; taken(handle); i++) handle = `${p.handle}${i}`;
   const r = q.run(
     `INSERT INTO personas (user_id, handle, display_name, avatar_seed, bio, tone, style, stance, interests, activity, followers,
-       archetype, worldview, agreeableness, register, length_pref, ai_key_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       archetype, worldview, agreeableness, register, length_pref, ai_key_id, added_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     userId,
     handle,
     p.displayName,
@@ -90,7 +95,8 @@ function insertPersona(userId, p) {
     p.agreeableness ?? 50,
     p.register || '',
     p.lengthPref || '',
-    leastLoadedKey(userId) // chaque nouveau membre rejoint le moteur le moins chargé
+    leastLoadedKey(userId), // chaque nouveau membre rejoint le moteur le moins chargé
+    p.addedBy ?? null
   );
   return r.lastInsertRowid;
 }
@@ -212,7 +218,7 @@ export const cleanInterests = (v) =>
     .filter(Boolean))].slice(0, 8);
 
 /** Un membre créé à la main : les champs laissés vides sont tirés au sort comme pour le casting. */
-export function createPersona(userId, spec) {
+export function createPersona(userId, spec, { addedBy = userId } = {}) {
   const taken = q.all('SELECT archetype FROM personas WHERE user_id = ? AND official = 0', userId).map((r) => r.archetype);
   const [slot] = makeSlots(1, taken);
   const name = clip(spec.name, 40);
@@ -231,6 +237,7 @@ export function createPersona(userId, spec) {
       agreeableness: Number.isFinite(Number(spec.agreeableness)) && spec.agreeableness !== '' && spec.agreeableness !== null ? Math.max(0, Math.min(100, Math.round(Number(spec.agreeableness)))) : slot.agreeableness,
       register: clip(spec.register, 120) || slot.register,
       lengthPref: slot.lengthPref,
+      addedBy,
     },
   ]);
   emitBubble(userId, 'persona:new', publicPersona(p));

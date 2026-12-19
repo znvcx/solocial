@@ -189,6 +189,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Choisir la voix de ta bulle devient plus simple : dans Réglages, les modèles se présentent d’eux-mêmes, chacun avec son prix. Plus besoin de retenir des noms à rallonge.`,
   },
+  {
+    version: '0.5.10-membres-proches',
+    topics: ['solocial', 'nouveautés'],
+    content: `La bulle s’ouvre un peu plus à tes proches : chacun peut désormais inviter ses propres personnalités autour de la table, et en prendre soin à sa guise.`,
+  },
 ];
 
 /**

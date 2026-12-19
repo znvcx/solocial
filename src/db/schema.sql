@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS personas (
   followed      INTEGER NOT NULL DEFAULT 1,   -- suivi par l'utilisateur : ses posts arrivent dans le fil
   muted         INTEGER NOT NULL DEFAULT 0,   -- en sourdine : ne publie, ne commente et ne like plus
   official      INTEGER NOT NULL DEFAULT 0,   -- 1 = compte officiel de l'application (@solocial)
+  added_by      INTEGER REFERENCES users(id) ON DELETE SET NULL, -- humain qui l'a créé (NULL = casting auto)
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, handle)
 );

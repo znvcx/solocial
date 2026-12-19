@@ -11,6 +11,8 @@ import {
   recountFollowers,
   MAX_CAST,
   MIN_CAST,
+  MAX_USER_PERSONAS,
+  canEditPersona,
   activeCount,
 } from '../services/personas.js';
 import { ARCHETYPES, REGISTERS } from '../services/traits.js';
@@ -40,10 +42,6 @@ router.post('/notifications/read', (req, res) => {
   res.json({ unread: 0 });
 });
 
-const adminOnly = (req) => {
-  if (!isAdmin(req.user)) throw new HttpError(403, 'Seuls l’hôte de la bulle et ses co-hôtes gèrent les membres.');
-};
-
 router.get('/personas', (req, res) => {
   const me = req.user.id;
   const rows = q.all(
@@ -56,24 +54,27 @@ router.get('/personas', (req, res) => {
   );
   const officialRow = q.one(`${PERSONA_VIEW} WHERE pe.user_id = ? AND pe.official = 1`, me, me, req.bubbleId);
   const withActivity = rows
-    .map((p) => ({ ...publicPersona(p), joinedAt: p.created_at, lastActiveAt: [p.last_comment, p.last_post].filter(Boolean).sort().pop() || p.created_at }))
+    .map((p) => ({ ...publicPersona(p, req.user), joinedAt: p.created_at, lastActiveAt: [p.last_comment, p.last_post].filter(Boolean).sort().pop() || p.created_at }))
     .sort((a, b) => parseTime(b.lastActiveAt) - parseTime(a.lastActiveAt));
-  res.json({ personas: withActivity, official: officialRow ? publicPersona(officialRow) : null });
+  const myCount = rows.filter((p) => p.added_by === me).length;
+  res.json({ personas: withActivity, official: officialRow ? publicPersona(officialRow, req.user) : null, myCount, maxPerMember: MAX_USER_PERSONAS });
 });
 
 /** Caractères et registres proposés à la création d'un membre. */
 router.get('/personas/traits', (_req, res) => res.json({ archetypes: ARCHETYPES, registers: REGISTERS }));
 
 router.post('/personas', (req, res) => {
-  adminOnly(req);
   const bubbleId = req.bubbleId;
-  rateLimit(`persona:${bubbleId}`, 30, 3600_000);
+  rateLimit(`persona:${req.user.id}`, 30, 3600_000);
   if (q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND official = 0', bubbleId).n >= MAX_CAST) throw new HttpError(400, `Ta bulle compte déjà ${MAX_CAST} membres, le maximum.`);
+  if (!isAdmin(req.user) && q.one('SELECT COUNT(*) AS n FROM personas WHERE user_id = ? AND added_by = ? AND official = 0', bubbleId, req.user.id).n >= MAX_USER_PERSONAS) {
+    throw new HttpError(400, `Tu as déjà créé ${MAX_USER_PERSONAS} membres, le maximum par personne.`);
+  }
   const name = String(req.body.name || '').trim();
   if (name.length < 2 || name.length > 40) throw new HttpError(400, 'Le nom du membre doit faire 2 à 40 caractères.');
   if (!cleanInterests(req.body.interests).length) throw new HttpError(400, 'Donne-lui au moins un centre d’intérêt : c’est ce qui guide ses lectures.');
-  const p = createPersona(bubbleId, req.body);
-  res.status(201).json({ persona: publicPersona(personaFor(req.user.id, p.id)) });
+  const p = createPersona(bubbleId, req.body, { addedBy: req.user.id });
+  res.status(201).json({ persona: publicPersona(personaFor(req.user.id, p.id), req.user) });
 });
 
 const bubblePersona = (req, uuid) => {
@@ -114,7 +115,7 @@ router.patch('/personas/:id', (req, res) => {
   if (sets.interests === '[]') throw new HttpError(400, 'Garde au moins un centre d’intérêt.');
   const entries = Object.entries(sets).filter(([, v]) => v !== undefined);
   if (entries.length) {
-    adminOnly(req);
+    if (!canEditPersona(req.user, p)) throw new HttpError(403, 'Seuls l’hôte, ses co-hôtes ou la personne qui a créé ce membre peuvent le modifier.');
     if (p.official && entries.some(([k]) => k !== 'muted')) {
       throw new HttpError(400, 'Le portrait du compte officiel ne peut pas être modifié.');
     }
@@ -122,7 +123,7 @@ router.patch('/personas/:id', (req, res) => {
   }
   // Mis en sourdine : ses réactions déjà programmées tombent.
   if (sets.muted === 1) q.run("UPDATE jobs SET status = 'failed', last_error = 'membre en sourdine' WHERE user_id = ? AND status = 'queued' AND json_extract(payload, '$.personaId') = ?", req.bubbleId, p.id);
-  res.json({ persona: publicPersona(personaFor(me, p.id)) });
+  res.json({ persona: publicPersona(personaFor(me, p.id), req.user) });
 });
 
 /**
@@ -192,9 +193,9 @@ router.put('/memory', (req, res) => {
 });
 
 router.delete('/personas/:id', (req, res) => {
-  adminOnly(req);
   const p = bubblePersona(req, req.params.id);
   if (p.official) throw new HttpError(400, 'Le compte officiel de l’application ne peut pas être exclu.');
+  if (!canEditPersona(req.user, p)) throw new HttpError(403, 'Seuls l’hôte, ses co-hôtes ou la personne qui a créé ce membre peuvent l’exclure.');
   deletePersona(req.bubbleId, p.id);
   for (const h of q.all('SELECT id FROM users WHERE bubble_id = ?', req.bubbleId)) emit(h.id, 'me', { followerCount: recountFollowers(h.id) });
   // Sous le minimum, un nouveau membre viendra compléter la bulle.
@@ -219,7 +220,7 @@ router.get('/personas/:handle', (req, res) => {
   const key = p.ai_key_id ? q.one('SELECT * FROM ai_keys WHERE id = ?', p.ai_key_id) : null;
   res.json({
     persona: {
-      ...publicPersona(p),
+      ...publicPersona(p, req.user),
       joinedAt: p.created_at,
       tone: p.tone,
       worldview: p.worldview,

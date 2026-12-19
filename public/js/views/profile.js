@@ -160,7 +160,7 @@ export async function render(view, handle) {
         <button class="btn btn-small ${p.followed === false ? 'btn-primary' : 'btn-quiet'}" type="button" data-act="follow">${p.followed === false ? 'Suivre' : 'Suivi'}</button>
         ${p.official ? '' : '<button class="btn btn-small btn-quiet" type="button" data-act="export" title="Exporter le portrait en JSON">' + icon.download + 'Exporter</button>'}
         ${
-          state.me.bubble?.isAdmin
+          p.canEdit
             ? `<button class="btn btn-small btn-quiet" type="button" data-act="mute">${p.muted ? `${icon.bell}Réactiver` : `${icon.mute}Sourdine`}</button>
         ${p.official ? '' : `<button class="btn btn-small btn-quiet" type="button" data-act="edit">${icon.pencil}Modifier</button>
         <button class="btn btn-small btn-danger" type="button" data-act="exclude">Exclure</button>`}`
@@ -178,6 +178,7 @@ export async function render(view, handle) {
         ${p.worldview ? `<div><dt>Convictions</dt><dd>${esc(p.worldview)}</dd></div>` : ''}
         <div><dt>D'accord avec les autres</dt><dd>${agreement(p.agreeableness)}</dd></div>
         ${p.voice ? `<div><dt>Écrit avec</dt><dd>${esc(p.voice)}</dd></div>` : ''}
+        ${p.addedBy ? `<div><dt>Créé par</dt><dd>${esc(p.addedBy)}</dd></div>` : ''}
       </dl>`
       }
     </section>

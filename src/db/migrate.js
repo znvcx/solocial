@@ -207,6 +207,8 @@ export function migrate(db) {
   add('personas', 'life_at', 'TEXT');
   // Dernière annonce officielle que la personne a vue : elle n'est plus épinglée.
   add('users', 'seen_announcement', 'INTEGER');
+  // v0.5.11 : chaque membre de la bulle peut créer ses propres bots (jusqu'à 3 pour les non-admins).
+  add('personas', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
 
   // Les personas d'avant reçoivent un caractère tiré au sort.
   const bare = db.prepare("SELECT id FROM personas WHERE archetype = ''").all();

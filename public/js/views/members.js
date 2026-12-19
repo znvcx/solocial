@@ -74,7 +74,7 @@ function row(p) {
     </div>
     <div class="member-acts">
       <button class="btn btn-small ${p.followed === false ? 'btn-primary' : 'btn-quiet'}" type="button" data-act="follow" aria-pressed="${p.followed !== false}">${p.followed === false ? 'Suivre' : 'Suivi'}</button>
-      ${state.me.bubble?.isAdmin ? `<button class="icon-btn" type="button" data-act="mute" aria-pressed="${p.muted}" aria-label="${p.muted ? 'Réactiver' : 'Mettre en sourdine'}" title="${p.muted ? 'Réactiver' : 'Mettre en sourdine'}">${p.muted ? icon.bell : icon.mute}</button>` : ''}
+      ${p.canEdit ? `<button class="icon-btn" type="button" data-act="mute" aria-pressed="${p.muted}" aria-label="${p.muted ? 'Réactiver' : 'Mettre en sourdine'}" title="${p.muted ? 'Réactiver' : 'Mettre en sourdine'}">${p.muted ? icon.bell : icon.mute}</button>` : ''}
     </div>
   </div>`;
 }
@@ -91,18 +91,20 @@ export async function togglePersona(p, act) {
 
 export async function render(view) {
   view.innerHTML = `${stageHead('Membres', { back: true })}${skeletons(3)}`;
-  let [{ personas, official }, traits] = await Promise.all([api.get('/personas'), loadTraits()]);
+  let [{ personas, official, myCount = 0, maxPerMember = 3 }, traits] = await Promise.all([api.get('/personas'), loadTraits()]);
   const root = document.createElement('div');
   view.replaceChildren(root);
   const sort = (list) => [...list].sort((a, b) => a.muted - b.muted || (a.followed === false) - (b.followed === false) || a.name.localeCompare(b.name, 'fr'));
 
   function draw() {
     const muted = personas.filter((p) => p.muted).length;
+    const isAdmin = state.me.bubble?.isAdmin;
+    const canCreate = personas.length < 32 && (isAdmin || myCount < maxPerMember);
     root.innerHTML = `
       ${stageHead('Membres de ta bulle', {
         back: true,
         sub: `${personas.length} membre${personas.length > 1 ? 's' : ''}${muted ? ` · ${muted} en sourdine` : ''}`,
-        right: personas.length < 32 && state.me.bubble?.isAdmin ? `<button class="btn btn-primary btn-small" type="button" data-add>${icon.plus}Créer un membre</button>` : '',
+        right: canCreate ? `<button class="btn btn-primary btn-small" type="button" data-add>${icon.plus}Créer un membre</button>` : '',
       })}
       <section class="section" data-create hidden>
         <h2>Un membre sur mesure</h2>
@@ -117,9 +119,9 @@ export async function render(view) {
         ${personaForm(null, traits)}
       </section>
       <p class="note members-help">${
-        state.me.bubble?.isAdmin
+        isAdmin
           ? '<b>Suivi</b> : ses posts arrivent dans ton fil (chacun choisit pour lui). <b>Sourdine</b> : il ne publie, ne commente et ne like plus, pour toute la bulle, jusqu’à ce que tu le réactives. Pour modifier ou exclure un membre, ouvre son profil.'
-          : `<b>Suivi</b> : ses posts arrivent dans ton fil ; ne plus suivre ne change rien pour les autres. Créer, retoucher ou exclure un membre revient à ${esc(state.me.bubble?.host.name || 'l’hôte')}.`
+          : `<b>Suivi</b> : ses posts arrivent dans ton fil ; ne plus suivre ne change rien pour les autres. Tu peux créer jusqu’à ${maxPerMember} membres (${myCount}/${maxPerMember} créé${myCount > 1 ? 's' : ''}), et modifier, mettre en sourdine ou exclure ceux que tu as créés.`
       }</p>
       ${(state.me.bubble?.humans || []).length > 1 ? '<p class="note members-help">Les vraies personnes de ta bulle sont sur la page <a href="#/proches">Proches</a>.</p>' : ''}
       ${official ? `<div data-official-list>${row(official)}</div>` : ''}

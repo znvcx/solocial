@@ -170,9 +170,40 @@ test('bulle partagée : de l’invitation au départ', async () => {
   assert.equal((await kid('PATCH', `/posts/${hostPost.data.post.id}`, { content: 'piraté' })).status, 403);
   assert.equal((await kid('DELETE', `/posts/${hostPost.data.post.id}`)).status, 403);
   // Réglages de la bulle réservés.
-  assert.equal((await kid('POST', '/personas', { name: 'X' })).status, 403);
   assert.equal((await kid('POST', '/bubble/invites', {})).status, 403);
   assert.equal((await kid('PATCH', '/bubble', { name: 'Chez moi' })).status, 403);
+
+  // Un proche peut créer jusqu'à 3 bots, et modifier / mettre en sourdine / exclure uniquement les siens.
+  const otherBot = kidPersonas.find((p) => !p.official);
+  assert.equal(otherBot.canEdit, false);
+  assert.equal((await kid('PATCH', `/personas/${otherBot.id}`, { bio: 'piraté' })).status, 403);
+  assert.equal((await kid('PATCH', `/personas/${otherBot.id}`, { muted: true })).status, 403);
+  assert.equal((await kid('DELETE', `/personas/${otherBot.id}`)).status, 403);
+
+  const createdBots = [];
+  for (let i = 1; i <= 3; i++) {
+    const r = await kid('POST', '/personas', { name: `Bot Proche ${i}`, interests: ['lecture', 'science'] });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    assert.equal(r.data.persona.canEdit, true);
+    assert.equal(r.data.persona.addedBy, kidMe.user.name);
+    createdBots.push(r.data.persona);
+  }
+  assert.equal((await kid('POST', '/personas', { name: 'Bot Proche 4', interests: ['lecture'] })).status, 400);
+  const kidList = await kid('GET', '/personas');
+  assert.equal(kidList.data.myCount, 3);
+  assert.equal(kidList.data.maxPerMember, 3);
+
+  // Le proche peut modifier, mettre en sourdine et exclure son propre bot, puis en recréer un.
+  const mine = createdBots[0];
+  const edited = await kid('PATCH', `/personas/${mine.id}`, { bio: 'Curieux de tout', muted: true });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.data.persona.muted, true);
+  assert.equal((await kid('GET', `/personas/${mine.handle}`)).data.persona.addedBy, kidMe.user.name);
+  assert.equal((await kid('DELETE', `/personas/${mine.id}`)).status, 200);
+  const replacedBot = await kid('POST', '/personas', { name: 'Bot Proche Remplaçant', interests: ['cinéma'] });
+  assert.equal(replacedBot.status, 201);
+  // L'hôte peut aussi exclure le bot d'un proche.
+  assert.equal((await host('DELETE', `/personas/${replacedBot.data.persona.id}`)).status, 200);
 
   // Goûts propres à chacun : l'hôte ajoute des sujets, ils ne deviennent pas ceux du proche.
   const hi = await host('POST', '/interests', { topics: ['jardinage', 'rugby'] });

@@ -199,6 +199,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'ia'],
     content: `Le budget IA tient désormais compte du tarif connu de ton moteur compatible OpenAI, comme la page Consommation.`,
   },
+  {
+    version: '0.5.10-budget-reprise',
+    topics: ['solocial', 'ia'],
+    content: `On a peaufiné la reprise des activités dans ta bulle quand tu ajustes ton budget IA.`,
+  },
 ];
 
 /**

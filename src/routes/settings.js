@@ -7,7 +7,7 @@ import { PROVIDERS, LLMError } from '../llm/index.js';
 import { listModels } from '../llm/models.js';
 import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
 import { assertPublicUrl } from '../lib/net.js';
-import { enqueue, pendingCount, BUDGET_WAIT } from '../engine/jobs.js';
+import { enqueue, pendingCount, BUDGET_WAIT, BUDGET_SPREAD_SECONDS } from '../engine/jobs.js';
 import * as brain from '../services/brain.js';
 import { mePayload } from './auth.js';
 import { usageSummary } from '../services/usage.js';
@@ -193,8 +193,16 @@ router.put('/ai/budget', (req, res) => {
   // Nouveaux plafonds : les alertes repartent de zéro.
   q.run('UPDATE users SET budget_daily = ?, budget_monthly = ?, budget_notice = NULL WHERE id = ?', daily, monthly, userId);
   const state = budgetState(userId);
-  // Plus de plafond atteint : les articles et le casting mis en attente repartent tout de suite.
-  if (!state.blocked) q.run("UPDATE jobs SET run_at = ?, last_error = NULL WHERE user_id = ? AND status = 'queued' AND last_error = ?", now(), userId, BUDGET_WAIT);
+  if (!state.blocked) {
+    q.run("UPDATE jobs SET run_at = ?, last_error = NULL WHERE user_id = ? AND status = 'queued' AND last_error = ?", now(), userId, BUDGET_WAIT);
+  } else {
+    // Si la remise à zéro est avancée, répartit les jobs encore prévus après la nouvelle demi-heure de reprise.
+    q.run(
+      `UPDATE jobs SET run_at = datetime(?, abs(random() % ?) || ' seconds')
+       WHERE user_id = ? AND status = 'queued' AND last_error = ? AND run_at >= datetime(?, ? || ' seconds')`,
+      state.resetsAt, BUDGET_SPREAD_SECONDS, userId, BUDGET_WAIT, state.resetsAt, BUDGET_SPREAD_SECONDS
+    );
+  }
   emitBubble(userId, 'ai:budget', sharedBudget(state));
   res.json(state);
 });

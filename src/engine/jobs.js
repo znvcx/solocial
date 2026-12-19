@@ -14,6 +14,7 @@ let busy = 0;
 // les réactions, elles, n'auraient plus de sens à retardement et sont abandonnées.
 const WAITS_FOR_BUDGET = new Set(['article_post', 'bootstrap_cast', 'welcome_human']);
 export const BUDGET_WAIT = 'en attente : budget atteint';
+export const BUDGET_SPREAD_SECONDS = 30 * 60;
 
 export function register(type, fn) {
   handlers.set(type, fn);
@@ -61,7 +62,7 @@ async function run(job) {
       // Rien n'a été facturé : l'essai ne compte pas.
       const wait = WAITS_FOR_BUDGET.has(job.type) && err.resetsAt;
       // Étalés sur la demi-heure qui suit la remise à zéro, pour ne pas repartir d'un bloc.
-      const runAt = now(wait ? Date.parse(err.resetsAt) - Date.now() + Math.random() * 30 * 60_000 : 0);
+      const runAt = now(wait ? Date.parse(err.resetsAt) - Date.now() + Math.random() * BUDGET_SPREAD_SECONDS * 1000 : 0);
       q.run(
         'UPDATE jobs SET status = ?, attempts = attempts - 1, run_at = ?, last_error = ? WHERE id = ?',
         wait ? 'queued' : 'failed',

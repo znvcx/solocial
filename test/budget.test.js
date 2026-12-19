@@ -13,6 +13,8 @@ const { recordUsage, usageSummary } = await import('../src/services/usage.js');
 const { verbosityOf, mergeVerbosity, lifeShares, ambientCommentChance, lengthOf, LENGTHS, DEFAULTS, SHARE } = await import('../src/services/tuning.js');
 const { actionsPerHour } = await import('../src/services/verbosity.js');
 const { onUserPost, onUserComment } = await import('../src/engine/mirror.js');
+const { BUDGET_WAIT } = await import('../src/engine/jobs.js');
+const { router } = await import('../src/routes/settings.js');
 
 after(() => {
   db.close();
@@ -92,6 +94,40 @@ test('plafond du mois : prioritaire, et un plafond à 0 coupe tout', () => {
   const v = host();
   q.run('UPDATE users SET budget_daily = 0 WHERE id = ?', v.id);
   assert.equal(budgetState(v.id).blocked, 'daily');
+});
+
+test('relever le plafond mensuel avance les jobs si seul le plafond du jour reste atteint', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T18:00:00Z') });
+  const u = host();
+  const other = host();
+  spend(u, '2026-12-20');
+  q.run('UPDATE users SET budget_daily = 5, budget_monthly = 10 WHERE id = ?', u.id);
+  const initial = '2027-01-01 00:10:00';
+  const queue = (id, reason) => q.run(
+    "INSERT INTO jobs (user_id, type, run_at, last_error) VALUES (?, 'article_post', ?, ?)",
+    id, initial, reason
+  ).lastInsertRowid;
+  const waiting = queue(u.id, BUDGET_WAIT);
+  const ordinary = queue(u.id, null);
+  const foreign = queue(other.id, BUDGET_WAIT);
+  const job = (id) => q.one('SELECT run_at, last_error FROM jobs WHERE id = ?', id);
+  assert.equal(budgetState(u.id).blocked, 'monthly');
+
+  const update = (body) => new Promise((resolve, reject) => {
+    router({ method: 'PUT', url: '/ai/budget', user: u, body }, { json: resolve }, reject);
+  });
+  assert.equal((await update({ daily: 5, monthly: 20 })).blocked, 'daily');
+  const rescheduled = job(waiting);
+  assert.ok(rescheduled.run_at >= '2026-12-21 00:00:00' && rescheduled.run_at < '2026-12-21 00:30:00', rescheduled.run_at);
+  assert.equal(rescheduled.last_error, BUDGET_WAIT);
+  assert.equal(job(ordinary).run_at, initial);
+  assert.equal(job(foreign).run_at, initial);
+
+  await update({ daily: 5, monthly: 20 });
+  assert.deepEqual(job(waiting), rescheduled);
+  await update({ daily: null, monthly: 20 });
+  assert.equal(job(waiting).run_at, '2026-12-20 18:00:00');
+  assert.equal(job(waiting).last_error, null);
 });
 
 test('un moteur sans tarif connu est signalé, pas compté', () => {

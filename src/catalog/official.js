@@ -194,6 +194,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `La bulle s’ouvre un peu plus à tes proches : chacun peut désormais inviter ses propres personnalités autour de la table, et en prendre soin à sa guise.`,
   },
+  {
+    version: '0.5.10-budget-moteurs',
+    topics: ['solocial', 'ia'],
+    content: `Le budget IA tient désormais compte du tarif connu de ton moteur compatible OpenAI, comme la page Consommation.`,
+  },
 ];
 
 /**

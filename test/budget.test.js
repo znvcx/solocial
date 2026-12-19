@@ -9,6 +9,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-budget-')
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 const { q, db } = await import('../src/db/index.js');
 const { budgetState, checkBudget, isBlocked, readCap, sharedBudget } = await import('../src/services/budget.js');
+const { recordUsage, usageSummary } = await import('../src/services/usage.js');
 const { verbosityOf, mergeVerbosity, lifeShares, ambientCommentChance, lengthOf, LENGTHS, DEFAULTS, SHARE } = await import('../src/services/tuning.js');
 const { actionsPerHour } = await import('../src/services/verbosity.js');
 const { onUserPost, onUserComment } = await import('../src/engine/mirror.js');
@@ -101,6 +102,22 @@ test('un moteur sans tarif connu est signalé, pas compté', () => {
   const s = budgetState(u.id);
   assert.equal(s.unpriced, 3);
   assert.equal(s.today, 0);
+});
+
+test('le budget applique le même tarif que la page Consommation pour un moteur compatible', () => {
+  const u = host();
+  const k = q.run(
+    'INSERT INTO ai_keys (user_id, provider, model, base_url) VALUES (?, ?, ?, ?)',
+    u.id, 'openai_compatible', 'gpt-4.1-mini', 'https://api.openai.com/v1'
+  ).lastInsertRowid;
+  recordUsage(u.id, { id: k, provider: 'openai_compatible', model: 'gpt-4.1-mini' }, { input: 1e6, output: 1e6 });
+  const cost = usageSummary(u.id).totals.today.cost;
+  assert.ok(cost > 0);
+  q.run('UPDATE users SET budget_daily = ? WHERE id = ?', cost, u.id);
+  const state = budgetState(u.id);
+  assert.equal(state.today, cost);
+  assert.equal(state.unpriced, 0);
+  assert.equal(state.blocked, 'daily');
 });
 
 test('verbosityOf : valeurs par défaut, valeurs invalides ignorées', () => {

@@ -32,7 +32,9 @@ const topicView = { render: (view, topic) => feedView.render(view, '', topic) };
 
 const app = document.getElementById('app');
 let cleanup = null;
+let routeSeq = 0;
 let stream = null;
+let streamRetryTimer = null;
 
 // ---------------------------------------------------------------- routes
 const routes = [
@@ -58,19 +60,24 @@ const routes = [
 ];
 
 async function route() {
+  const seq = ++routeSeq;
   cleanup?.();
   cleanup = null;
   const hash = location.hash || '#/';
 
   if (hash.startsWith('#/reinitialiser/')) {
     app.innerHTML = '';
-    cleanup = await authView.renderReset(app, hash.slice('#/reinitialiser/'.length));
+    const nextCleanup = (await authView.renderReset(app, hash.slice('#/reinitialiser/'.length))) || null;
+    if (seq !== routeSeq) nextCleanup?.();
+    else cleanup = nextCleanup;
     return;
   }
 
   if (!state.me) {
     app.innerHTML = '';
-    cleanup = await authView.render(app);
+    const nextCleanup = (await authView.render(app)) || null;
+    if (seq !== routeSeq) nextCleanup?.();
+    else cleanup = nextCleanup;
     return;
   }
   // Un lien d'invitation ouvert alors qu'on est déjà connecté : il sert à créer un autre compte.
@@ -84,7 +91,9 @@ async function route() {
     if (!hash.startsWith('#/bienvenue')) return go('#/bienvenue/1');
     app.innerHTML = '';
     const step = hash.split('/')[2];
-    cleanup = await onboardingView.render(app, step === 'interets' ? step : Number(step) || 1);
+    const nextCleanup = (await onboardingView.render(app, step === 'interets' ? step : Number(step) || 1)) || null;
+    if (seq !== routeSeq) nextCleanup?.();
+    else cleanup = nextCleanup;
     return;
   }
 
@@ -101,8 +110,11 @@ async function route() {
   view$.innerHTML = '';
   window.scrollTo(0, 0);
   try {
-    cleanup = (await view.render(view$, ...params)) || null;
+    const nextCleanup = (await view.render(view$, ...params)) || null;
+    if (seq !== routeSeq) nextCleanup?.();
+    else cleanup = nextCleanup;
   } catch (err) {
+    if (seq !== routeSeq) return;
     view$.innerHTML = `<div class="empty"><h2>Cette page ne s'est pas chargée</h2><p>${esc(err.message)}</p><a class="btn btn-quiet" href="#/">Revenir au fil</a></div>`;
   }
 }
@@ -229,10 +241,23 @@ function watchBudgetReset() {
   }, delay);
 }
 
+function clearLiveTimers() {
+  clearTimeout(budgetTimer);
+  budgetTimer = null;
+  clearTimeout(personasRefreshTimer);
+  personasRefreshTimer = null;
+  clearTimeout(streamRetryTimer);
+  streamRetryTimer = null;
+  typingTimers.forEach((t) => clearTimeout(t));
+  typingTimers.clear();
+}
+
 /** Recharge le profil (rôle changé, bulle quittée…) et redessine. */
 async function reloadMe() {
   try {
     state.me = await api.get('/auth/me');
+    state.personas = [];
+    clearLiveTimers();
     watchBudgetReset();
     $('.shell')?.remove();
     route();
@@ -317,8 +342,24 @@ function bump(el, value) {
 }
 
 function connectStream() {
+  clearTimeout(streamRetryTimer);
+  streamRetryTimer = null;
   stream?.close();
   stream = new EventSource('api/stream');
+  stream.onerror = () => {
+    if (stream?.readyState !== EventSource.CLOSED || !state.me || streamRetryTimer) return;
+    streamRetryTimer = setTimeout(async () => {
+      streamRetryTimer = null;
+      if (!state.me) return;
+      try {
+        await api.get('/auth/me');
+        connectStream();
+      } catch (err) {
+        if (err?.status === 401) signedOut();
+        else if (state.me) connectStream();
+      }
+    }, 8_000);
+  };
   const on = (type, fn) =>
     stream.addEventListener(type, (e) => {
       const data = JSON.parse(e.data);
@@ -716,12 +757,19 @@ startKeyboard();
 onPresence((awake) => document.body.classList.toggle('is-asleep', !awake));
 
 export function signedOut() {
+  routeSeq++;
+  cleanup?.();
+  cleanup = null;
   stream?.close();
   stream = null;
+  clearLiveTimers();
+  likeToastAt = 0;
   stopPresence();
   clearOfflineArticles();
   document.body.classList.remove('is-asleep');
   state.me = null;
+  state.personas = [];
+  state.providers = null;
   app.innerHTML = '';
   go('#/');
 }

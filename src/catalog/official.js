@@ -214,6 +214,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Les sondages en direct se font plus discrets : chacun garde bien son propre choix sous les yeux quand la bulle vote en même temps.`,
   },
+  {
+    version: '0.5.11-navigation-presence',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a fait un brin de ménage en coulisses autour de la connexion, du changement de bulle et du réveil de la page, pour que tout reste bien net d’une session à l’autre.`,
+  },
 ];
 
 /**

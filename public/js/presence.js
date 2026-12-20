@@ -44,6 +44,8 @@ function onInput() {
 export function startPresence() {
   if (started) return;
   started = true;
+  lastInput = Date.now();
+  lastSent = 0;
   timer = setInterval(() => beat(), 15_000);
   beat(true);
   if (bound) return;
@@ -56,6 +58,7 @@ export function startPresence() {
 
 export function stopPresence() {
   clearInterval(timer);
+  timer = null;
   started = false;
 }
 

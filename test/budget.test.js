@@ -130,6 +130,16 @@ test('relever le plafond mensuel avance les jobs si seul le plafond du jour rest
   assert.equal(job(waiting).last_error, null);
 });
 
+test('une consommation datée du mois suivant ne compte pas dans le plafond courant', () => {
+  const u = host();
+  const next = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+  spend(u, next, 100);
+  q.run('UPDATE users SET budget_monthly = 1 WHERE id = ?', u.id);
+  const s = budgetState(u.id);
+  assert.equal(s.month, 0);
+  assert.equal(s.blocked, null);
+});
+
 test('un moteur sans tarif connu est signalé, pas compté', () => {
   const u = host();
   const k = q.run("INSERT INTO ai_keys (user_id, provider, model) VALUES (?, 'openai_compatible', 'mystere')", u.id).lastInsertRowid;

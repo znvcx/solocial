@@ -22,7 +22,8 @@ function resetOf(kind, t = Date.now()) {
 export function spending(userId) {
   const today = dayOf();
   const keys = new Map(q.all('SELECT id, provider, model, base_url, price_in, price_out FROM ai_keys WHERE user_id = ?', userId).map((k) => [k.id, k]));
-  const rows = q.all('SELECT * FROM ai_usage WHERE user_id = ? AND day >= ?', userId, `${today.slice(0, 7)}-01`);
+  // Borné au jour courant : une ligne datée du futur (horloge corrigée) ne doit pas bloquer le mois en cours.
+  const rows = q.all('SELECT * FROM ai_usage WHERE user_id = ? AND day >= ? AND day <= ?', userId, `${today.slice(0, 7)}-01`, today);
   const out = { today: 0, month: 0, unpriced: 0 };
   for (const r of rows) {
     const cost = rowCost(keys, r);

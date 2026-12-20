@@ -224,6 +224,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `La bulle apprend à envoyer des courriers : un guide pas à pas t’aide à tout brancher depuis l’administration, avec un petit essai pour vérifier que ça part bien.`,
   },
+  {
+    version: '0.5.11-courriers-notifs',
+    topics: ['solocial', 'nouveautés'],
+    content: `Ta bulle peut maintenant te prévenir par courrier quand il se passe quelque chose : tout de suite ou en un petit résumé par jour, à toi de choisir, et tu peux t’arrêter en un clic.`,
+  },
 ];
 
 /**

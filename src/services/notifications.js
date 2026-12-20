@@ -4,6 +4,8 @@ import { q } from '../db/index.js';
 import { emit } from '../lib/events.js';
 import { truncate } from '../lib/util.js';
 import { avatarUrl } from './avatars.js';
+import { getRuntimeConfig } from './appConfig.js';
+import { queueMail } from './mail-notify.js';
 
 const SELECT = `
   SELECT n.*, pe.uuid AS persona_uuid, pe.handle, pe.display_name, pe.avatar_seed, pe.official AS pe_official,
@@ -33,6 +35,29 @@ const toNotification = (r) => ({
   postExcerpt: truncate(r.post_content || '', 90),
   commentExcerpt: truncate(r.comment_content || '', 140),
 });
+
+const MAIL_TITLES = {
+  like: (w) => `${w} a aimé ton post.`,
+  comment: (w) => `${w} a commenté ton post.`,
+  reply: (w) => `${w} t’a répondu.`,
+  follow: (w) => `${w} s’est abonné·e à toi.`,
+  comment_like: (w) => `${w} a aimé ton commentaire.`,
+  mention: (w) => `${w} t’a mentionné·e.`,
+  share: (w) => `${w} a partagé un post avec toi.`,
+  join: (w) => `${w} a rejoint la bulle.`,
+};
+
+/** Une notification part aussi par e-mail pour qui l'a demandé, si son type fait partie de ceux que l'administration autorise. */
+function mailNotification(userId, type, n) {
+  const kinds = getRuntimeConfig('mail.kinds', []);
+  if (!MAIL_TITLES[type] || !Array.isArray(kinds) || !kinds.includes(type)) return;
+  queueMail(userId, {
+    key: `n:${n.id}`,
+    title: MAIL_TITLES[type](n.persona?.name || 'Quelqu’un'),
+    body: n.commentExcerpt || n.note || n.postExcerpt || '',
+    link: n.postId ? `#/post/${n.postId}` : '#/',
+  });
+}
 
 /**
  * Notifie une personne. personaId ou actorId dit qui en est à l'origine ; on ne se notifie jamais soi-même.
@@ -64,7 +89,9 @@ export function notify(userId, type, { personaId = null, actorId = null, postId 
     note
   );
   const row = q.one(`${SELECT} WHERE n.id = ?`, r.lastInsertRowid);
-  emit(userId, 'notification', { notification: toNotification(row), unread: unreadCount(userId) });
+  const notification = toNotification(row);
+  emit(userId, 'notification', { notification, unread: unreadCount(userId) });
+  mailNotification(userId, type, notification);
 }
 
 /** Les @mentions d'un texte qui désignent des humains de la bulle. */

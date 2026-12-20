@@ -62,6 +62,8 @@ Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à
 
 Pour envoyer des e-mails, ouvre l'administration, section « E-mail (Mailgun) » : un guide pas à pas explique où créer le domaine d'envoi et la clé API, quoi saisir, et un bouton envoie un message d'essai à ton adresse. La clé est chiffrée dans la base. Sans cela, l'application n'envoie jamais d'e-mail.
 
+Une fois l'envoi configuré, renseigne aussi **l'adresse publique** de l'application (champ du même panneau) : elle sert aux liens des e-mails. Chaque personne peut alors demander ses notifications par e-mail dans ses réglages (aucun envoi par défaut, confirmation par lien, désinscription en un clic).
+
 ## Installation sur YunoHost
 
 Un paquet YunoHost est disponible : [znvcx/solocial_ynh](https://github.com/znvcx/solocial_ynh). Dans l'administration, **Applications → Installer → Installer une application personnalisée**, avec l'adresse `https://github.com/znvcx/solocial_ynh`, ou :

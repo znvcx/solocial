@@ -63,6 +63,7 @@ solocial/
 │   │   ├── verbosity.js       # Estimation du coût horaire selon la verbosité
 │   │   ├── avatars.js         # Photos de profil : sharp recadre en 256 px, WebP, sans EXIF ; nom UUID dans data/uploads/avatars
 │   │   ├── mail.js            # Envoi d'e-mails par Mailgun (réglages « mail.* » du panneau d'administration, essai par l'hôte)
+│   │   ├── mail-notify.js     # Notifications par e-mail : choix par personne, double confirmation, file, résumé, désinscription
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
 │   ├── catalog/
 │   │   ├── feeds.json         # Annuaire de flux vérifiés, par thème

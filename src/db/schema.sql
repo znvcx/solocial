@@ -470,3 +470,29 @@ CREATE TABLE IF NOT EXISTS app_settings_history (
   created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS app_settings_history_id ON app_settings_history (id DESC);
+
+-- Notifications par e-mail : le choix de chaque personne (désactivé par défaut), puis la file des messages à envoyer.
+-- confirmed_email : l'adresse dont la personne a confirmé la propriété par un lien reçu ; si elle change, plus rien ne part.
+CREATE TABLE IF NOT EXISTS mail_prefs (
+  user_id         INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  mode            TEXT NOT NULL DEFAULT 'off' CHECK (mode IN ('off', 'instant', 'daily')),
+  confirmed_email TEXT NOT NULL DEFAULT '',
+  last_sent_at    TEXT,
+  checked_at      TEXT,
+  updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS mail_outbox (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key         TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL DEFAULT '',
+  link        TEXT NOT NULL DEFAULT '',
+  tries       INTEGER NOT NULL DEFAULT 0,
+  last_error  TEXT,
+  sent_at     TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (user_id, key)
+);
+CREATE INDEX IF NOT EXISTS mail_outbox_pending ON mail_outbox (user_id) WHERE sent_at IS NULL;

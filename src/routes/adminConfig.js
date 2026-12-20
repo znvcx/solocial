@@ -72,7 +72,7 @@ router.post('/mail/test', async (req, res) => {
     subject: `Essai d'envoi depuis ${s.fromName || 'Finder'}`,
     text: `Bonjour,\n\nCe message confirme que l'envoi d'e-mails par Mailgun fonctionne sur cette instance.\n\nPense à activer « Envoyer des e-mails » dans la configuration si ce n'est pas déjà fait.`,
   });
-  res.json({ ok: true, to: req.user.email, enabled: s.enabled });
+  res.json({ ok: true, to: req.user.email, enabled: s.enabled, publicUrl: !!s.publicUrl });
 });
 
 router.get('/export', (_req, res) => {

@@ -556,7 +556,7 @@ export async function render(view) {
         out.textContent = 'Envoi en cours…';
         try {
           const res = await api.post(action.endpoint, {});
-          out.textContent = `Message envoyé à ${res.to}. Vérifie ta boîte de réception (et les indésirables).${res.enabled === false ? ' Attention : « Envoyer des e-mails » est encore désactivé.' : ''}`;
+          out.textContent = `Message envoyé à ${res.to}. Vérifie ta boîte de réception (et les indésirables).${res.enabled === false ? ' Attention : « Envoyer des e-mails » est encore désactivé.' : ''}${res.publicUrl === false ? ' Pour les notifications, renseigne aussi l’adresse publique de l’application.' : ''}`;
         } catch (err) {
           out.classList.add('is-err');
           out.textContent = err.message;

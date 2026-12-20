@@ -19,6 +19,11 @@ export function mailSettings() {
     key: getSetting('mail.mailgunApiKey') || '',
     fromAddress: String(getSetting('mail.fromAddress') || '') || (domain ? `no-reply@${domain}` : ''),
     fromName: String(getSetting('mail.fromName') || '') || String(getSetting('content.appName') || ''),
+    // Notifications : adresse que les destinataires ouvrent dans leur navigateur (liens des e-mails), heure et cadence.
+    publicUrl: String(getSetting('mail.publicUrl') || '').replace(/\/+$/, ''),
+    digestHour: Number.isInteger(getSetting('mail.digestHour')) ? getSetting('mail.digestHour') : 8,
+    refreshHours: Number(getSetting('mail.refreshHours')) || 6,
+    appName: String(getSetting('content.appName') || ''),
   };
 }
 
@@ -48,7 +53,7 @@ export function explainMailgun(status, apiMessage = '') {
  * Envoie un message. `force` ignore l'interrupteur général (test depuis l'administration).
  * Lève une HttpError au texte lisible ; renvoie l'identifiant du message chez Mailgun.
  */
-export async function sendMail({ to, subject, text, html = '', force = false }) {
+export async function sendMail({ to, subject, text, html = '', headers = {}, force = false }) {
   const s = mailSettings();
   if (!s.domain || !s.key) throw new HttpError(400, 'Mailgun n’est pas configuré : renseigne le domaine d’envoi et la clé API.');
   if (!force && !s.enabled) throw new HttpError(400, 'L’envoi d’e-mails est désactivé dans la configuration.');
@@ -64,6 +69,7 @@ export async function sendMail({ to, subject, text, html = '', force = false }) 
     text: String(text ?? ''),
   });
   if (html) form.set('html', String(html));
+  for (const [k, v] of Object.entries(headers)) form.set(`h:${oneLine(k, 60)}`, oneLine(v, 500));
 
   // L'adresse de base ne vient que de l'environnement (tests) ou des deux régions connues : jamais d'une saisie.
   const base = config.mailgunBase || HOSTS[s.region];

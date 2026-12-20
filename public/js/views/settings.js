@@ -430,6 +430,20 @@ export async function render(view) {
       <div data-usage></div>
     </section>
 
+    <section class="section" data-mail hidden>
+      <h2>Notifications par e-mail</h2>
+      <form data-mail-form>
+        <label class="field" for="mail-mode"><span>Recevoir mes notifications par e-mail</span></label>
+        <select class="select" id="mail-mode" name="mode" aria-describedby="mail-note">
+          <option value="off">Non, seulement dans l’application</option>
+          <option value="instant">Oui, dès qu’il y a du nouveau</option>
+          <option value="daily">Oui, un résumé par jour</option>
+        </select>
+        <small class="note" id="mail-note" data-mail-note></small>
+        <div class="actions-row"><button class="btn btn-quiet" type="submit">Enregistrer</button></div>
+      </form>
+    </section>
+
     <section class="section">
       <h2>Tes données</h2>
       <p class="lead">${
@@ -526,6 +540,34 @@ export async function render(view) {
       state.me = await api.put('/settings/profile', { name: e.target.name.value, bio: e.target.bio.value });
       $('.rail-me strong')?.replaceChildren(state.me.user.name);
       toast('Profil enregistré');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  // Notifications par e-mail : la section n'apparaît que si l'instance sait en envoyer (ou si la personne en reçoit déjà).
+  const mailForm = $('[data-mail-form]', view);
+  api
+    .get('/settings/mail')
+    .then((m) => {
+      if (!m.available && m.mode === 'off') return;
+      $('[data-mail]', view).hidden = false;
+      mailForm.mode.value = m.mode;
+      $('[data-mail-note]', view).textContent = `Les messages partent à ${m.email}. La première fois, un lien de confirmation t’est envoyé. Chaque e-mail permet aussi de se désinscrire.${m.available ? '' : ' L’envoi est actuellement suspendu sur cette instance.'}`;
+    })
+    .catch(() => {});
+  mailForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submit = mailForm.querySelector('[type=submit]');
+    submit.disabled = true;
+    try {
+      const r = await api.put('/settings/mail', { mode: mailForm.mode.value });
+      if (r.pending) {
+        mailForm.mode.value = r.mode;
+        toast(`Un e-mail de confirmation vient de partir à ${r.email}. Ouvre son lien pour activer les notifications.`);
+      } else toast('Enregistré');
     } catch (err) {
       toastError(err);
     } finally {

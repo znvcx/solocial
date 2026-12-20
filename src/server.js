@@ -18,6 +18,7 @@ import { router as adminConfigRoutes } from './routes/adminConfig.js';
 import { startScheduler, stopScheduler } from './engine/scheduler.js';
 import { checkKeyEncryption } from './services/settings.js';
 import { getPublicConfig } from './services/appConfig.js';
+import { mailPublicRouter, mailMeRouter, startMailScheduler } from './services/mail-notify.js';
 import { AVATAR_DIR, AVATAR_PATH, FILE_RE, canSeeAvatar } from './services/avatars.js';
 
 checkKeyEncryption();
@@ -60,7 +61,10 @@ api.use(requireJson);
 api.use(loadUser);
 api.get('/about', (_req, res) => res.json({ version: pkg.version, config: getPublicConfig() }));
 api.use('/auth', authRoutes);
+// Liens des e-mails (confirmation, désinscription) : ouverts sans connexion.
+api.use('/mail', mailPublicRouter);
 api.use(requireAuth);
+api.use('/settings/mail', mailMeRouter);
 api.use('/settings', settingsRoutes);
 api.use('/admin/config', adminConfigRoutes);
 api.use('/feeds', feedRoutes);
@@ -127,6 +131,9 @@ const server = app.listen(config.port, config.host, () => {
 
 // Arrêt propre (systemd, mise à jour YunoHost, Ctrl+C) : plus de nouvelles requêtes ni de nouveaux jobs,
 // les jobs en cours finissent leur appel IA, puis la base est fermée proprement.
+// Envoi des notifications par e-mail (seulement pour qui l'a demandé).
+startMailScheduler();
+
 let stopping = false;
 async function shutdown(signal) {
   if (stopping) return;

@@ -185,13 +185,8 @@ router.put('/activity', (req, res) => {
 /** Plafonds de dépense : par jour et par mois civil (UTC), en dollars ; vide = pas de plafond. */
 router.get('/ai/budget', (req, res) => res.json(budgetState(req.user.id)));
 
-router.put('/ai/budget', (req, res) => {
-  const daily = readCap(req.body.daily);
-  const monthly = readCap(req.body.monthly);
-  if (daily === undefined || monthly === undefined) throw new HttpError(400, 'Un plafond est un montant en dollars, entre 0 et 100 000, ou vide.');
-  const userId = req.user.id;
-  // Nouveaux plafonds : les alertes repartent de zéro.
-  q.run('UPDATE users SET budget_daily = ?, budget_monthly = ?, budget_notice = NULL WHERE id = ?', daily, monthly, userId);
+/** Après un changement qui bouge le budget (plafond, tarif) : les jobs en attente repartent ou se recalent sur la reprise. */
+function rescheduleBudgetJobs(userId) {
   const state = budgetState(userId);
   if (!state.blocked) {
     q.run("UPDATE jobs SET run_at = ?, last_error = NULL WHERE user_id = ? AND status = 'queued' AND last_error = ?", now(), userId, BUDGET_WAIT);
@@ -203,6 +198,17 @@ router.put('/ai/budget', (req, res) => {
       state.resetsAt, BUDGET_SPREAD_SECONDS, userId, BUDGET_WAIT, state.resetsAt, BUDGET_SPREAD_SECONDS
     );
   }
+  return state;
+}
+
+router.put('/ai/budget', (req, res) => {
+  const daily = readCap(req.body.daily);
+  const monthly = readCap(req.body.monthly);
+  if (daily === undefined || monthly === undefined) throw new HttpError(400, 'Un plafond est un montant en dollars, entre 0 et 100 000, ou vide.');
+  const userId = req.user.id;
+  // Nouveaux plafonds : les alertes repartent de zéro.
+  q.run('UPDATE users SET budget_daily = ?, budget_monthly = ?, budget_notice = NULL WHERE id = ?', daily, monthly, userId);
+  const state = rescheduleBudgetJobs(userId);
   emitBubble(userId, 'ai:budget', sharedBudget(state));
   res.json(state);
 });
@@ -274,6 +280,7 @@ router.patch('/ai/keys/:id', async (req, res) => {
   const userId = req.user.id;
   const key = ownKey(userId, req.params.id);
   const f = await readKeyFields(userId, req.body, key);
+  const wasBlocked = budgetState(userId).blocked;
   q.run(
     "UPDATE ai_keys SET model = ?, label = ?, api_key_enc = ?, key_hint = ?, base_url = ?, status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ?",
     f.model,
@@ -290,6 +297,9 @@ router.patch('/ai/keys/:id', async (req, res) => {
     const [pin, pout] = readPrice(req.body);
     q.run('UPDATE ai_keys SET price_in = ?, price_out = ? WHERE id = ?', pin, pout, key.id);
   }
+  // Un tarif ou un modèle changé recalcule la dépense : un budget débloqué libère les jobs qui l'attendaient.
+  const state = rescheduleBudgetJobs(userId);
+  if (state.blocked !== wasBlocked) emitBubble(userId, 'ai:budget', sharedBudget(state));
   afterKeysChanged(userId);
   res.json(mePayload(userId));
 });

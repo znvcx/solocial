@@ -140,6 +140,24 @@ test('une consommation datée du mois suivant ne compte pas dans le plafond cour
   assert.equal(s.blocked, null);
 });
 
+test('un tarif corrigé qui débloque le budget libère les jobs en attente', async () => {
+  const u = host();
+  const k = q.run("INSERT INTO ai_keys (user_id, provider, model, price_in, price_out) VALUES (?, 'demo', 'demo', 1, 10)", u.id).lastInsertRowid;
+  q.run("INSERT INTO ai_usage (user_id, key_id, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, 'demo', 'demo', ?, 1, 1000000, 1000000)", u.id, k, today);
+  q.run('UPDATE users SET budget_daily = 5 WHERE id = ?', u.id);
+  assert.equal(budgetState(u.id).blocked, 'daily');
+  const far = '2099-01-01 00:00:00';
+  const id = q.run("INSERT INTO jobs (user_id, type, run_at, last_error) VALUES (?, 'article_post', ?, ?)", u.id, far, BUDGET_WAIT).lastInsertRowid;
+  const keyUuid = q.one('SELECT uuid FROM ai_keys WHERE id = ?', k).uuid;
+  await new Promise((resolve, reject) => {
+    router({ method: 'PATCH', url: `/ai/keys/${keyUuid}`, user: u, params: { id: keyUuid }, body: { priceIn: 0.1, priceOut: 0.1 } }, { json: resolve }, reject);
+  });
+  assert.equal(budgetState(u.id).blocked, null);
+  const job = q.one('SELECT run_at, last_error FROM jobs WHERE id = ?', id);
+  assert.ok(job.run_at < far);
+  assert.equal(job.last_error, null);
+});
+
 test('un moteur sans tarif connu est signalé, pas compté', () => {
   const u = host();
   const k = q.run("INSERT INTO ai_keys (user_id, provider, model) VALUES (?, 'openai_compatible', 'mystere')", u.id).lastInsertRowid;

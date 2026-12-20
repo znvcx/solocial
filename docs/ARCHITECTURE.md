@@ -62,6 +62,7 @@ solocial/
 │   │   ├── usage.js           # Suivi de consommation et estimation de coût des moteurs IA
 │   │   ├── verbosity.js       # Estimation du coût horaire selon la verbosité
 │   │   ├── avatars.js         # Photos de profil : sharp recadre en 256 px, WebP, sans EXIF ; nom UUID dans data/uploads/avatars
+│   │   ├── mail.js            # Envoi d'e-mails par Mailgun (réglages « mail.* » du panneau d'administration, essai par l'hôte)
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
 │   ├── catalog/
 │   │   ├── feeds.json         # Annuaire de flux vérifiés, par thème

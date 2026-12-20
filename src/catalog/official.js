@@ -219,6 +219,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a fait un brin de ménage en coulisses autour de la connexion, du changement de bulle et du réveil de la page, pour que tout reste bien net d’une session à l’autre.`,
   },
+  {
+    version: '0.5.11-courriers',
+    topics: ['solocial', 'nouveautés'],
+    content: `La bulle apprend à envoyer des courriers : un guide pas à pas t’aide à tout brancher depuis l’administration, avec un petit essai pour vérifier que ça part bien.`,
+  },
 ];
 
 /**

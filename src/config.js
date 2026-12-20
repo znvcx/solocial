@@ -52,6 +52,8 @@ export const config = {
   allowPrivateUrls: process.env.ALLOW_PRIVATE_URLS === 'true',
   // Catalogue public d'où viennent les tarifs des modèles (vide : jamais appelé, la grille intégrée sert seule).
   pricesUrl: process.env.PRICES_URL ?? 'https://openrouter.ai/api/v1/models',
+  // Mailgun : vide = adresses officielles selon la région choisie dans l'administration (la variable ne sert qu'aux tests).
+  mailgunBase: (process.env.MAILGUN_BASE_URL || '').replace(/\/+$/, ''),
   feedIntervalMin: int(process.env.FEED_INTERVAL_MIN, 15),
   // Chemin public de l'application derrière le proxy (ex. /solocial). Sert à limiter le cookie de session.
   basePath: '/' + (process.env.BASE_PATH || '').replace(/^\/+|\/+$/g, ''),

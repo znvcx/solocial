@@ -174,7 +174,7 @@ test('API /api/admin/config : contrôle d’accès strict (401/403/200), import/
     expRes.json.values['features.allowRegistration'] = true;
     const valRes = await reqJson(base, 'POST', '/api/admin/config/validate', { cookie: oCookie, body: { config: expRes.json } });
     assert.equal(valRes.status, 200);
-    assert.deepEqual(valRes.json.skippedSecrets, ['integrations.webhookSecret']);
+    assert.deepEqual([...valRes.json.skippedSecrets].sort(), ['integrations.webhookSecret', 'mail.mailgunApiKey']);
 
     const impRes = await reqJson(base, 'POST', '/api/admin/config/import', { cookie: oCookie, body: { config: expRes.json } });
     assert.equal(impRes.status, 200);

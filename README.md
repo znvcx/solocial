@@ -58,6 +58,10 @@ Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à
 | `IDLE_MINUTES` | `5` | Délai sans présence réelle avant que la bulle ne s'endorme (économise les crédits API) |
 | `MAX_POSTS_PER_FETCH` | `4` | Articles partagés au maximum par lecture d'un flux |
 
+### E-mail (facultatif)
+
+Pour envoyer des e-mails, ouvre l'administration, section « E-mail (Mailgun) » : un guide pas à pas explique où créer le domaine d'envoi et la clé API, quoi saisir, et un bouton envoie un message d'essai à ton adresse. La clé est chiffrée dans la base. Sans cela, l'application n'envoie jamais d'e-mail.
+
 ## Installation sur YunoHost
 
 Un paquet YunoHost est disponible : [znvcx/solocial_ynh](https://github.com/znvcx/solocial_ynh). Dans l'administration, **Applications → Installer → Installer une application personnalisée**, avec l'adresse `https://github.com/znvcx/solocial_ynh`, ou :

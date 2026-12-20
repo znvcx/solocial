@@ -57,6 +57,7 @@ function validateField(def, raw) {
     const v = String(raw || '').trim();
     if (def.minLength && v.length < def.minLength) return `Au moins ${def.minLength} caractère(s).`;
     if (def.maxLength && v.length > def.maxLength) return `Maximum ${def.maxLength} caractères.`;
+    if (v && def.pattern && !new RegExp(def.pattern).test(def.lowercase ? v.toLowerCase() : v)) return def.patternError || 'Format invalide.';
   } else if (def.type === 'list' && Array.isArray(raw)) {
     if (def.maxItems && raw.length > def.maxItems) return `Maximum ${def.maxItems} éléments.`;
   }
@@ -92,6 +93,22 @@ function confirmDialog(title, message, confirmLabel = 'Confirmer', { danger = fa
     });
     dlg.showModal();
   });
+}
+
+/** Texte court avec **gras** et `code`, sans autre balise : tout le reste est échappé. */
+const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
+
+/** Mode d'emploi d'une section (étapes, liens, bouton d'essai), décrit dans le schéma. */
+function renderGuide(sec) {
+  const g = sec.guide;
+  if (!g) return '';
+  return `<div class="cfg-guide" data-guide="${esc(sec.id)}">
+    <h3>${esc(g.title)}</h3>
+    <ol>${g.steps.map((t) => `<li>${inline(t)}</li>`).join('')}</ol>
+    ${g.links?.length ? `<p class="cfg-guide-links">${g.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join(' · ')}</p>` : ''}
+    ${g.note ? `<p class="cfg-help">${esc(g.note)}</p>` : ''}
+    ${g.action ? `<div class="cfg-guide-action"><button type="button" class="btn btn-quiet btn-small" data-guide-action="${esc(sec.id)}">${esc(g.action.label)}</button><p class="cfg-guide-result" data-guide-result="${esc(sec.id)}" role="status" aria-live="polite"></p></div>` : ''}
+  </div>`;
 }
 
 function renderControl(def, val, hasSecretDraft) {
@@ -241,6 +258,7 @@ export async function render(view) {
           ${dirty ? '<span class="cfg-badge is-draft">Brouillon</span>' : modified ? '<span class="cfg-badge is-custom">Modifié</span>' : ''}
         </div>
         <p class="cfg-help">${esc(def.help)}</p>
+        ${def.where ? `<p class="cfg-help cfg-where"><b>Où le trouver :</b> ${esc(def.where)}</p>` : ''}
         <div class="cfg-submeta">
           <code class="cfg-key">${esc(def.key)}</code>
           <span class="cfg-default">Défaut : <b>${esc(defLabel)}</b></span>
@@ -411,6 +429,7 @@ export async function render(view) {
                     <button type="button" class="btn btn-ghost btn-small" data-reset-section="${esc(s.id)}" data-stop>Rétablir la section</button>
                   </summary>
                   <div class="cfg-acc-body">
+                    ${renderGuide(s)}
                     ${s.fields.map(renderFieldRow).join('')}
                   </div>
                 </details>`
@@ -519,6 +538,33 @@ export async function render(view) {
       }
       drawChrome();
     });
+
+    // Bouton d'essai d'une section guidée (envoi d'un e-mail de test)
+    $$('[data-guide-action]', view).forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        const sec = payload.sections.find((x) => x.id === btn.dataset.guideAction);
+        const action = sec?.guide?.action;
+        const out = $(`[data-guide-result="${sec.id}"]`, view);
+        const pending = action.needsSaved && payload.schema.some((d) => d.key.startsWith(action.needsSaved) && isDirty(d.key));
+        out.classList.remove('is-err');
+        if (pending) {
+          out.classList.add('is-err');
+          out.textContent = 'Enregistre d’abord tes modifications : l’essai utilise la configuration enregistrée.';
+          return;
+        }
+        btn.disabled = true;
+        out.textContent = 'Envoi en cours…';
+        try {
+          const res = await api.post(action.endpoint, {});
+          out.textContent = `Message envoyé à ${res.to}. Vérifie ta boîte de réception (et les indésirables).${res.enabled === false ? ' Attention : « Envoyer des e-mails » est encore désactivé.' : ''}`;
+        } catch (err) {
+          out.classList.add('is-err');
+          out.textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      })
+    );
 
     $$('[data-tab]', view).forEach((btn) =>
       btn.addEventListener('click', () => {

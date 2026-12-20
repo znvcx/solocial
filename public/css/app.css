@@ -1791,6 +1791,16 @@ html[data-no-anim] *, html[data-no-anim] *::before, html[data-no-anim] *::after 
 .cfg-acc-head p { margin: 2px 0 0; font-size: var(--t-xs); color: var(--ardoise); }
 .cfg-acc-body { display: grid; }
 
+/* Mode d'emploi d'une section (étapes, liens, bouton d'essai). */
+.cfg-guide { display: grid; gap: 10px; padding: 14px 18px; border-top: 1px solid var(--filet); background: color-mix(in srgb, var(--accent) 4%, var(--papier)); }
+.cfg-guide h3 { margin: 0; font-size: var(--t-m, 1rem); }
+.cfg-guide ol { margin: 0; padding-left: 1.3rem; display: grid; gap: 8px; font-size: var(--t-xs); color: var(--ardoise); line-height: 1.55; }
+.cfg-guide-links { margin: 0; font-size: var(--t-xs); }
+.cfg-guide-action { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.cfg-guide-result { margin: 0; flex: 1 1 18rem; font-size: var(--t-xs); color: var(--ardoise); }
+.cfg-guide-result.is-err { color: var(--accent); font-weight: 550; }
+.cfg-where b { color: var(--encre); }
+
 .cfg-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; padding: 14px 18px; border-top: 1px solid var(--filet); transition: background .15s var(--doux); }
 .cfg-row.is-dirty { background: color-mix(in srgb, var(--accent) 5%, var(--papier)); box-shadow: inset 3px 0 0 var(--accent); }
 .cfg-row.has-error { background: color-mix(in srgb, #c92a2a 5%, var(--papier)); box-shadow: inset 3px 0 0 #c92a2a; }

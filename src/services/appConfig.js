@@ -19,6 +19,28 @@ export const CONFIG_SECTIONS = [
   { id: 'behavior', label: 'Comportement & Règles', icon: 'people', description: 'Rythme par défaut, modération, lecture RSS et délais d’inactivité.' },
   { id: 'integrations', label: 'Intégrations & API', icon: 'link', description: 'Catalogue de tarifs, limites moteurs IA et clés secrètes chiffrées.' },
   { id: 'performance', label: 'Performances', icon: 'bulb', description: 'Cadence des flux temps réel, file de jobs et mise en cache client.' },
+  {
+    id: 'mail',
+    label: 'E-mail (Mailgun)',
+    icon: 'link',
+    description: 'Envoi d’e-mails par Mailgun. Désactivé tant que rien n’est configuré : l’application fonctionne très bien sans.',
+    guide: {
+      title: 'Configurer Mailgun, pas à pas',
+      steps: [
+        'Ouvre ton compte sur **mailgun.com** (ou crée-le). Note la région choisie à l’inscription, **États-Unis** ou **Europe** : tu en auras besoin plus bas.',
+        'Ajoute un **domaine d’envoi** : menu **Sending**, puis **Domains**, puis **Add new domain**. Le plus simple est un sous-domaine du tien, par exemple `mg.exemple.fr`. Mailgun affiche alors des enregistrements DNS (SPF, DKIM) à recopier chez ton hébergeur de nom de domaine ; reviens cliquer sur **Verify DNS settings** jusqu’à ce que le domaine passe à **Active**. Pour un simple essai, le domaine bac à sable `sandboxXXXX.mailgun.org` fonctionne sans DNS, mais n’envoie qu’aux adresses ajoutées dans **Authorized Recipients** (5 au plus, à confirmer par e-mail).',
+        'Crée une **clé d’envoi** : dans les réglages de ce domaine, ouvre **Sending API keys**, puis **Add sending key**. Elle ne marche que pour ce domaine, c’est la plus sûre. Copie-la tout de suite, Mailgun ne la réaffiche pas. Si ton menu est différent, cherche « API keys » : une clé privée de compte (**Account**, puis **API security**) convient aussi.',
+        'Remplis les champs ci-dessous : région, domaine d’envoi **exactement comme dans Mailgun**, clé, adresse d’expédition (elle doit finir par ce domaine). Active l’envoi, puis **enregistre** avec la barre du bas.',
+        'Clique sur **Envoyer un e-mail de test** : le message arrive à l’adresse de ton compte d’hôte. S’il échoue, le message d’erreur dit ce qui cloche (clé refusée, mauvaise région, domaine inconnu, destinataire non autorisé…).',
+      ],
+      links: [
+        { label: 'Mailgun', url: 'https://www.mailgun.com/' },
+        { label: 'Documentation Mailgun', url: 'https://documentation.mailgun.com/' },
+      ],
+      note: 'La clé est chiffrée en base et n’apparaît jamais en clair, ni dans l’historique, ni dans les exports.',
+      action: { label: 'Envoyer un e-mail de test', endpoint: '/admin/config/mail/test', needsSaved: 'mail.' },
+    },
+  },
 ];
 
 const THEMES = [
@@ -361,6 +383,83 @@ export const CONFIG_SCHEMA = [
     public: false,
   },
 
+  // ---------------------------------------------------------------- E-mail (Mailgun)
+  {
+    key: 'mail.enabled',
+    section: 'mail',
+    type: 'boolean',
+    label: 'Envoyer des e-mails',
+    help: 'Interrupteur général. Sans lui, aucun e-mail ne part, même si Mailgun est configuré.',
+    default: false,
+    public: false,
+  },
+  {
+    key: 'mail.mailgunRegion',
+    section: 'mail',
+    type: 'select',
+    label: 'Région Mailgun',
+    help: 'La région de ton compte Mailgun.',
+    where: 'Choisie à l’inscription. Si tu hésites : adresse de ton tableau de bord app.mailgun.com (États-Unis) ou app.eu.mailgun.com (Europe). Une mauvaise région donne « domaine introuvable ».',
+    default: 'us',
+    options: [
+      { value: 'us', label: 'États-Unis (api.mailgun.net)' },
+      { value: 'eu', label: 'Europe (api.eu.mailgun.net)' },
+    ],
+    public: false,
+  },
+  {
+    key: 'mail.mailgunDomain',
+    section: 'mail',
+    type: 'string',
+    label: 'Domaine d’envoi',
+    help: 'Le domaine déclaré dans Mailgun, sans « https:// » ni « @ ».',
+    where: 'Dans Mailgun : Sending, puis Domains. Recopie le nom tel qu’il est écrit, par exemple mg.exemple.fr.',
+    placeholder: 'mg.exemple.fr',
+    default: '',
+    maxLength: 253,
+    lowercase: true,
+    pattern: '^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$',
+    patternError: 'Nom de domaine attendu, par exemple mg.exemple.fr (sans https:// ni @).',
+    public: false,
+  },
+  {
+    key: 'mail.mailgunApiKey',
+    section: 'mail',
+    type: 'secret',
+    label: 'Clé API Mailgun',
+    help: 'Clé d’envoi du domaine (ou clé privée du compte). Chiffrée en base, jamais renvoyée en clair.',
+    where: 'Dans Mailgun : réglages du domaine, puis Sending API keys, puis Add sending key. Colle la clé dès sa création, elle ne sera plus affichée.',
+    default: '',
+    maxLength: 200,
+    public: false,
+    secret: true,
+  },
+  {
+    key: 'mail.fromAddress',
+    section: 'mail',
+    type: 'string',
+    label: 'Adresse d’expédition',
+    help: 'L’adresse qui apparaît comme expéditeur. Vide : no-reply@ suivi de ton domaine d’envoi.',
+    where: 'Elle doit se terminer par le domaine d’envoi, sinon Mailgun refuse le message.',
+    placeholder: 'no-reply@mg.exemple.fr',
+    default: '',
+    maxLength: 254,
+    lowercase: true,
+    pattern: '^[^\\s@<>",;]+@[^\\s@<>",;]+\\.[^\\s@<>",;]+$',
+    patternError: 'Adresse e-mail attendue, par exemple no-reply@mg.exemple.fr.',
+    public: false,
+  },
+  {
+    key: 'mail.fromName',
+    section: 'mail',
+    type: 'string',
+    label: 'Nom de l’expéditeur',
+    help: 'Le nom affiché dans la boîte de réception. Vide : le nom de l’instance.',
+    default: '',
+    maxLength: 80,
+    public: false,
+  },
+
   // ---- Performances ----
   {
     key: 'performance.sseHeartbeatSec',
@@ -458,7 +557,9 @@ function validateOne(def, raw) {
       const v = raw.trim();
       if (def.minLength && v.length < def.minLength) return { error: `Au moins ${def.minLength} caractère(s).` };
       if (def.maxLength && v.length > def.maxLength) return { error: `Maximum ${def.maxLength} caractères.` };
-      return { value: v };
+      const out = def.lowercase ? v.toLowerCase() : v;
+      if (out && def.pattern && !new RegExp(def.pattern).test(out)) return { error: def.patternError || 'Format invalide.' };
+      return { value: out };
     }
     case 'url': {
       if (typeof raw !== 'string') return { error: 'Doit être une URL.' };
@@ -654,6 +755,10 @@ export function getAdminConfigPayload() {
       maxItems: d.maxItems,
       itemMaxLength: d.itemMaxLength,
       placeholder: d.placeholder,
+      where: d.where,
+      pattern: d.pattern,
+      patternError: d.patternError,
+      lowercase: d.lowercase,
       allowEmpty: d.allowEmpty,
       secret: !!d.secret,
       public: !!d.public,

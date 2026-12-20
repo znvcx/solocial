@@ -1,5 +1,6 @@
 // Migrations des bases créées par une version précédente. Idempotent : sans effet sur une base à jour.
 import { randomTraits, spreadEchoes } from '../services/traits.js';
+import { vendorOf } from '../llm/pricing.js';
 
 /** Tables dont les lignes ont un identifiant public (UUID v4) : voir lib/ids.js. */
 export const PUBLIC_ID_TABLES = ['posts', 'comments', 'feeds', 'ai_keys', 'personas', 'notifications', 'users', 'articles', 'filters', 'invites', 'persona_memories', 'brainstorms'];
@@ -39,6 +40,46 @@ function widenNotifications(db) {
       CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, id DESC);
       CREATE INDEX IF NOT EXISTS notifications_post ON notifications (post_id) WHERE post_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS notifications_comment ON notifications (comment_id) WHERE comment_id IS NOT NULL;`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/**
+ * v0.6 : la consommation désigne son moteur par son uuid (key_id est réutilisé par SQLite après une suppression)
+ * et garde le fournisseur tarifaire résolu. Une ligne d'avant n'est rattachée à un moteur que si c'est vérifiable :
+ * le moteur existe, appartient au même compte et a été créé au plus tard le jour de la consommation.
+ */
+function rebuildUsage(db) {
+  if (columns(db, 'ai_usage').includes('key_uuid')) return;
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE ai_usage_v6 (
+      user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      key_id         INTEGER NOT NULL,
+      key_uuid       TEXT NOT NULL DEFAULT '',
+      provider       TEXT NOT NULL,
+      model          TEXT NOT NULL,
+      day            TEXT NOT NULL,
+      calls          INTEGER NOT NULL DEFAULT 0,
+      input_tokens   INTEGER NOT NULL DEFAULT 0,
+      output_tokens  INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, key_id, key_uuid, model, day)
+    );
+    INSERT INTO ai_usage_v6 (user_id, key_id, key_uuid, provider, model, day, calls, input_tokens, output_tokens)
+      SELECT u.user_id, u.key_id,
+             COALESCE((SELECT k.uuid FROM ai_keys k WHERE k.id = u.key_id AND k.user_id = u.user_id AND date(k.created_at) <= u.day), ''),
+             u.provider, u.model, u.day, u.calls, u.input_tokens, u.output_tokens
+      FROM ai_usage u;
+    DROP TABLE ai_usage;
+    ALTER TABLE ai_usage_v6 RENAME TO ai_usage;`);
+    const fix = db.prepare("UPDATE ai_usage SET provider = ? WHERE key_uuid = ? AND provider = 'openai_compatible'");
+    for (const k of db.prepare("SELECT uuid, provider, base_url FROM ai_keys WHERE provider = 'openai_compatible'").all()) {
+      const vendor = vendorOf(k.provider, k.base_url);
+      if (vendor !== k.provider) fix.run(vendor, k.uuid);
+    }
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
@@ -209,6 +250,8 @@ export function migrate(db) {
   add('users', 'seen_announcement', 'INTEGER');
   // v0.5.11 : chaque membre de la bulle peut créer ses propres bots (jusqu'à 3 pour les non-admins).
   add('personas', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+
+  rebuildUsage(db);
 
   // Les personas d'avant reçoivent un caractère tiré au sort.
   const bare = db.prepare("SELECT id FROM personas WHERE archetype = ''").all();

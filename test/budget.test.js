@@ -30,13 +30,15 @@ function host() {
   const keyId = q.run("INSERT INTO ai_keys (user_id, provider, model, price_in, price_out) VALUES (?, 'openai', 'gpt-test', 1, 10)", id).lastInsertRowid;
   return { id, keyId };
 }
+const uuidOf = (keyId) => q.one('SELECT uuid FROM ai_keys WHERE id = ?', keyId).uuid;
 /** Consommation d'un jour : 1 M de jetons lus + 1 M écrits = 11 $. */
 const spend = (u, day = today, millions = 1) =>
   q.run(
-    `INSERT INTO ai_usage (user_id, key_id, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, 'openai', 'gpt-test', ?, 1, ?, ?)
-     ON CONFLICT (user_id, key_id, model, day) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens`,
+    `INSERT INTO ai_usage (user_id, key_id, key_uuid, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, ?, 'openai', 'gpt-test', ?, 1, ?, ?)
+     ON CONFLICT (user_id, key_id, key_uuid, model, day) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens`,
     u.id,
     u.keyId,
+    uuidOf(u.keyId),
     day,
     millions * 1e6,
     millions * 1e6
@@ -143,7 +145,7 @@ test('une consommation datée du mois suivant ne compte pas dans le plafond cour
 test('un tarif corrigé qui débloque le budget libère les jobs en attente', async () => {
   const u = host();
   const k = q.run("INSERT INTO ai_keys (user_id, provider, model, price_in, price_out) VALUES (?, 'demo', 'demo', 1, 10)", u.id).lastInsertRowid;
-  q.run("INSERT INTO ai_usage (user_id, key_id, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, 'demo', 'demo', ?, 1, 1000000, 1000000)", u.id, k, today);
+  q.run("INSERT INTO ai_usage (user_id, key_id, key_uuid, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, ?, 'demo', 'demo', ?, 1, 1000000, 1000000)", u.id, k, uuidOf(k), today);
   q.run('UPDATE users SET budget_daily = 5 WHERE id = ?', u.id);
   assert.equal(budgetState(u.id).blocked, 'daily');
   const far = '2099-01-01 00:00:00';
@@ -161,7 +163,7 @@ test('un tarif corrigé qui débloque le budget libère les jobs en attente', as
 test('un moteur sans tarif connu est signalé, pas compté', () => {
   const u = host();
   const k = q.run("INSERT INTO ai_keys (user_id, provider, model) VALUES (?, 'openai_compatible', 'mystere')", u.id).lastInsertRowid;
-  q.run("INSERT INTO ai_usage (user_id, key_id, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, 'openai_compatible', 'mystere', ?, 3, 1000, 1000)", u.id, k, today);
+  q.run("INSERT INTO ai_usage (user_id, key_id, key_uuid, provider, model, day, calls, input_tokens, output_tokens) VALUES (?, ?, ?, 'openai_compatible', 'mystere', ?, 3, 1000, 1000)", u.id, k, uuidOf(k), today);
   q.run('UPDATE users SET budget_daily = 1 WHERE id = ?', u.id);
   const s = budgetState(u.id);
   assert.equal(s.unpriced, 3);
@@ -182,6 +184,64 @@ test('le budget applique le même tarif que la page Consommation pour un moteur 
   assert.equal(state.today, cost);
   assert.equal(state.unpriced, 0);
   assert.equal(state.blocked, 'daily');
+});
+
+test('un moteur compatible supprimé garde son tarif public dans le budget et le relevé', () => {
+  const u = host();
+  const k = q.run('INSERT INTO ai_keys (user_id, provider, model, base_url) VALUES (?, ?, ?, ?)', u.id, 'openai_compatible', 'gpt-4.1-mini', 'https://api.openai.com/v1').lastInsertRowid;
+  recordUsage(u.id, { id: k, provider: 'openai_compatible', model: 'gpt-4.1-mini' }, { input: 1e6, output: 1e6 });
+  assert.equal(q.one('SELECT provider FROM ai_usage WHERE key_id = ?', k).provider, 'openai');
+  const before = budgetState(u.id).today;
+  assert.ok(before > 0);
+  q.run('DELETE FROM ai_keys WHERE id = ?', k);
+  const state = budgetState(u.id);
+  assert.equal(state.today, before);
+  assert.equal(state.unpriced, 0);
+  const row = usageSummary(u.id).keys.find((x) => x.deleted);
+  assert.equal(row.today.cost, before);
+  assert.equal(row.today.unpriced, 0);
+});
+
+test('un moteur ajouté avec l’identifiant d’un moteur supprimé ne reprend pas son historique', () => {
+  const u = host();
+  const old = q.run("INSERT INTO ai_keys (user_id, provider, model, price_in, price_out) VALUES (?, 'openai', 'gpt-test', 1, 10)", u.id).lastInsertRowid;
+  recordUsage(u.id, { id: old, provider: 'openai', model: 'gpt-test' }, { input: 1e6, output: 1e6 });
+  q.run('DELETE FROM ai_keys WHERE id = ?', old);
+  const fresh = q.run("INSERT INTO ai_keys (id, user_id, provider, model, price_in, price_out) VALUES (?, ?, 'openai', 'gpt-test', 100, 100)", old, u.id).lastInsertRowid;
+  assert.equal(fresh, old);
+  recordUsage(u.id, { id: fresh, provider: 'openai', model: 'gpt-test' }, { input: 1e6, output: 1e6 });
+  const keys = usageSummary(u.id).keys;
+  const gone = keys.find((x) => x.deleted);
+  const live = keys.find((x) => !x.deleted);
+  assert.equal(gone.all.calls, 1);
+  assert.equal(live.all.calls, 1);
+  // Le tarif personnalisé suit le moteur supprimé ; le nouveau garde le sien, sans l'historique de l'autre.
+  assert.equal(gone.all.unpriced, 1);
+  assert.equal(live.all.cost, 200);
+});
+
+test('migration : la consommation d’avant n’est rattachée qu’à un moteur vérifiable', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { migrate } = await import('../src/db/migrate.js');
+  const d = new DatabaseSync(':memory:');
+  d.exec('PRAGMA foreign_keys = ON');
+  d.exec(fs.readFileSync(path.join(import.meta.dirname, '../src/db/schema.sql'), 'utf8'));
+  migrate(d);
+  d.exec('DROP TABLE ai_usage');
+  d.exec(`CREATE TABLE ai_usage (user_id INTEGER NOT NULL, key_id INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, day TEXT NOT NULL,
+    calls INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, key_id, model, day))`);
+  d.exec("INSERT INTO users (id, email, username, display_name, password_hash, avatar_seed) VALUES (1, 'm@example.com', 'mig', 'Mig', 'x', 's')");
+  // Moteur 1 créé le 2026-06-10 : la consommation du 1er juin est celle d'un moteur disparu qui portait le même identifiant.
+  d.exec("INSERT INTO ai_keys (id, user_id, provider, model, base_url, created_at) VALUES (1, 1, 'openai_compatible', 'gpt-4.1-mini', 'https://api.openai.com/v1', '2026-06-10 12:00:00')");
+  d.exec("INSERT INTO ai_usage VALUES (1, 1, 'openai_compatible', 'gpt-4.1-mini', '2026-06-01', 1, 10, 10), (1, 1, 'openai_compatible', 'gpt-4.1-mini', '2026-06-12', 2, 10, 10)");
+  migrate(d);
+  const rows = d.prepare('SELECT day, key_uuid, provider FROM ai_usage ORDER BY day').all();
+  const uuid = d.prepare('SELECT uuid FROM ai_keys WHERE id = 1').get().uuid;
+  assert.deepEqual(rows.map((r) => ({ ...r })), [
+    { day: '2026-06-01', key_uuid: '', provider: 'openai_compatible' },
+    { day: '2026-06-12', key_uuid: uuid, provider: 'openai' },
+  ]);
+  d.close();
 });
 
 test('verbosityOf : valeurs par défaut, valeurs invalides ignorées', () => {

@@ -218,16 +218,20 @@ CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, id DESC
 
 -- Jetons consommés par jour et par moteur. Pas de clé étrangère sur key_id :
 -- l'historique survit à la suppression d'un moteur (provider et model restent pour estimer le coût).
+-- key_id peut être réutilisé par SQLite après une suppression : le moteur est identifié par key_uuid
+-- ('' = ligne d'avant, dont le moteur n'a pas pu être retrouvé avec certitude).
+-- provider : le fournisseur tarifaire résolu (un moteur compatible OpenAI est rangé sous son vrai fournisseur).
 CREATE TABLE IF NOT EXISTS ai_usage (
   user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   key_id         INTEGER NOT NULL,
+  key_uuid       TEXT NOT NULL DEFAULT '',
   provider       TEXT NOT NULL,
   model          TEXT NOT NULL,
   day            TEXT NOT NULL,     -- AAAA-MM-JJ (UTC)
   calls          INTEGER NOT NULL DEFAULT 0,
   input_tokens   INTEGER NOT NULL DEFAULT 0,
   output_tokens  INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (user_id, key_id, model, day)
+  PRIMARY KEY (user_id, key_id, key_uuid, model, day)
 );
 
 -- File de travail différée : c'est elle qui étale les réactions dans le temps.

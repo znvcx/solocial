@@ -21,7 +21,7 @@ function resetOf(kind, t = Date.now()) {
 /** Dépense estimée du jour et du mois civil en cours (UTC), au tarif actuel de chaque moteur. */
 export function spending(userId) {
   const today = dayOf();
-  const keys = new Map(q.all('SELECT id, provider, model, base_url, price_in, price_out FROM ai_keys WHERE user_id = ?', userId).map((k) => [k.id, k]));
+  const keys = new Map(q.all('SELECT uuid, provider, model, base_url, price_in, price_out FROM ai_keys WHERE user_id = ?', userId).map((k) => [k.uuid, k]));
   // Borné au jour courant : une ligne datée du futur (horloge corrigée) ne doit pas bloquer le mois en cours.
   const rows = q.all('SELECT * FROM ai_usage WHERE user_id = ? AND day >= ? AND day <= ?', userId, `${today.slice(0, 7)}-01`, today);
   const out = { today: 0, month: 0, unpriced: 0 };

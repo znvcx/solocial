@@ -209,6 +209,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Un nouvel espace fait son apparition pour façonner la bulle en direct, sans rien redémarrer. Plus de liberté pour ajuster l’ambiance au fil de l’eau.`,
   },
+  {
+    version: '0.5.11-sondages',
+    topics: ['solocial', 'nouveautés'],
+    content: `Les sondages en direct se font plus discrets : chacun garde bien son propre choix sous les yeux quand la bulle vote en même temps.`,
+  },
 ];
 
 /**

@@ -190,7 +190,7 @@ router.post('/:id/vote', (req, res) => {
     idx
   );
   const updated = getPost(req.bubbleId, post.id, viewerOf(req));
-  emitBubble(req.bubbleId, 'post:poll', { postId: post.uuid, poll: updated.poll }, { except: req.user.id });
+  emitBubble(req.bubbleId, 'post:poll', { postId: post.uuid, poll: { ...updated.poll, myVote: null } }, { except: req.user.id });
   res.json({ poll: updated.poll });
 });
 

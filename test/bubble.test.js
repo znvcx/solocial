@@ -28,6 +28,7 @@ function client() {
   };
   // Statut d'un fichier servi hors de l'API (photo de profil), avec la session de ce client.
   call.file = async (p) => (await fetch(`http://127.0.0.1:${port}/${p}`, { headers: { cookie } })).status;
+  call.cookie = () => cookie;
   return call;
 }
 
@@ -381,4 +382,70 @@ test('relations : chacun règle la sienne avec un membre, et le ton employé la 
   // L'export personnel garde ses réglages.
   const exp = (await guest('GET', '/settings/export')).data;
   assert.equal(exp.profile.relationsEvolve, true);
+});
+
+test('sondage : le vote diffusé en SSE ne fuit pas myVote aux autres membres', async () => {
+  const host = client();
+  const guest = client();
+  await signUp(host, 'hote_sondage');
+  const inv = (await host('POST', '/bubble/invites', {})).data;
+  await signUp(guest, 'proche_sondage', { invite: inv.token });
+
+  const created = await host('POST', '/posts', {
+    content: 'Thé ou café ?',
+    noAi: true,
+    poll: { options: ['Thé', 'Café'] },
+  });
+  assert.equal(created.status, 201);
+  const pid = created.data.post.id;
+
+  // Le proche écoute le flux SSE et attend l'ouverture effective de l'abonnement (retry: 4000).
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 3000);
+  const sseRes = await fetch(`${base}/stream`, { headers: { cookie: guest.cookie() }, signal: ac.signal });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  const seenBlocks = [];
+
+  const nextBlock = async () => {
+    while (true) {
+      const idx = buf.indexOf('\n\n');
+      if (idx !== -1) {
+        const block = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        seenBlocks.push(block);
+        return block;
+      }
+      const { value, done } = await reader.read().catch(() => ({ done: true }));
+      if (done) return null;
+      buf += dec.decode(value, { stream: true });
+    }
+  };
+
+  try {
+    await nextBlock(); // retry: 4000
+    const vote = await host('POST', `/posts/${pid}/vote`, { optionIndex: 1 });
+    assert.equal(vote.status, 200);
+    assert.equal(vote.data.poll.myVote, 1);
+
+    let ssePoll = null;
+    for (let block = await nextBlock(); block !== null; block = await nextBlock()) {
+      const ev = block.match(/^event:\s*(.+)$/m)?.[1];
+      const data = block.match(/^data:\s*(.+)$/m)?.[1];
+      if (ev === 'post:poll' && data) {
+        ssePoll = JSON.parse(data);
+        break;
+      }
+    }
+    assert.ok(ssePoll, `événement post:poll attendu, reçu : ${JSON.stringify(seenBlocks)}`);
+    assert.equal(ssePoll.postId, pid);
+    assert.equal(ssePoll.poll.myVote, null);
+    assert.deepEqual(ssePoll.poll.counts, [0, 1]);
+    assert.equal(ssePoll.poll.totalVotes, 1);
+  } finally {
+    clearTimeout(timer);
+    ac.abort();
+  }
 });

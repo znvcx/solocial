@@ -416,7 +416,10 @@ function connectStream() {
   on('post:removed', ({ postId }) => $$(`.post[data-post-id="${postId}"]:not(.is-detail)`).forEach((el) => el.remove()));
   on('post:poll', ({ postId, poll }) => {
     $$(`[data-post-id="${postId}"] [data-poll]`).forEach((el) => {
-      el.outerHTML = pollBlock(poll);
+      // Préserve le vote local déjà affiché sur cet onglet.
+      const voted = el.querySelector('.poll-opt.is-voted');
+      const opt = voted ? Number(voted.dataset.opt) : null;
+      el.outerHTML = pollBlock({ ...poll, myVote: Number.isInteger(opt) ? opt : null });
     });
   });
   on('reaction', ({ postId, commentId, reactions }) => {

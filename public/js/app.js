@@ -194,10 +194,41 @@ export function renderHumans() {
       .join('') + invite;
 }
 
+/** Redessine la bannière de budget à partir de state.me.budget. */
+function renderBudgetBanner() {
+  $$('[data-budget-banner]').forEach((b) => b.remove());
+  $('[data-banners]')?.insertAdjacentHTML('afterbegin', budgetBanner());
+}
+
+// Après la remise à zéro, le serveur reprend sans rien émettre : l'onglet reste ouvert avec une bannière d'arrêt.
+// Il redemande donc l'état du budget à l'heure annoncée (setTimeout plafonne à ~24 jours).
+let budgetTimer = null;
+function watchBudgetReset() {
+  clearTimeout(budgetTimer);
+  const at = Date.parse(state.me?.budget?.resetsAt);
+  if (!state.me?.budget?.blocked || !Number.isFinite(at)) return;
+  const delay = Math.min(Math.max(at - Date.now(), 0) + 2000, 2 ** 31 - 1);
+  budgetTimer = setTimeout(async () => {
+    try {
+      const me = await api.get('/auth/me');
+      state.me.budget = me.budget;
+      renderBudgetBanner();
+      if (!me.budget?.blocked) toast('Le budget IA est remis à zéro : la bulle reprend la parole.', { timeout: 6000 });
+    } catch {}
+    // Toujours à l'arrêt (plafond encore atteint, réponse perdue) : nouvel essai, sans boucle serrée.
+    if (state.me?.budget?.blocked) {
+      const next = Date.parse(state.me.budget.resetsAt);
+      state.me.budget.resetsAt = new Date(Math.max(next, Date.now() + 60_000)).toISOString();
+      watchBudgetReset();
+    }
+  }, delay);
+}
+
 /** Recharge le profil (rôle changé, bulle quittée…) et redessine. */
 async function reloadMe() {
   try {
     state.me = await api.get('/auth/me');
+    watchBudgetReset();
     $('.shell')?.remove();
     route();
   } catch {}
@@ -349,8 +380,8 @@ function connectStream() {
     } else if (warn && !blocked && owner) {
       toast(`Plus de 80 % du budget IA ${what(warn)} est dépensé.`, { timeout: 6000 });
     }
-    $$('[data-budget-banner]').forEach((b) => b.remove());
-    $('[data-banners]')?.insertAdjacentHTML('afterbegin', budgetBanner());
+    renderBudgetBanner();
+    watchBudgetReset();
   });
   on('post:new');
   on('brainstorm');
@@ -631,6 +662,7 @@ const syncAppearance = () => state.me?.user.appearance && applyAppearance(state.
 export async function signedIn(me) {
   state.me = me;
   syncAppearance();
+  watchBudgetReset();
   connectStream();
   startPresence();
   route();
@@ -653,6 +685,7 @@ export function signedOut() {
 
 export const setMe = (me) => {
   state.me = me;
+  watchBudgetReset();
   setBadge(me.counts.unread);
   renderHumans();
 };
@@ -664,6 +697,7 @@ window.addEventListener('hashchange', route);
   try {
     state.me = await api.get('/auth/me');
     syncAppearance();
+    watchBudgetReset();
     connectStream();
     // Session déjà ouverte (rechargement de la page) : la présence doit repartir, sinon la bulle dort.
     startPresence();

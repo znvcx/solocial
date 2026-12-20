@@ -17,6 +17,7 @@ import * as notificationsView from './views/notifications.js';
 import * as sourcesView from './views/sources.js';
 import * as discoverView from './views/discover.js';
 import * as settingsView from './views/settings.js';
+import * as adminConfigView from './views/adminConfig.js';
 import * as aboutView from './views/about.js';
 import * as articlesView from './views/articles.js';
 import * as readerView from './views/reader.js';
@@ -52,6 +53,7 @@ const routes = [
   [/^#\/sources(\?.*)?$/, sourcesView, 'sources'],
   [/^#\/decouvrir$/, discoverView, 'decouvrir'],
   [/^#\/reglages$/, settingsView, 'reglages'],
+  [/^#\/admin$/, adminConfigView, 'admin'],
   [/^#\/a-propos$/, aboutView, ''],
 ];
 
@@ -125,6 +127,7 @@ function ensureShell() {
           <a class="nav-wide" href="#/sources" data-nav="sources" title="Sources">${icon.rss}<span class="label">Sources</span></a>
           <a href="#/moi" data-nav="moi" title="Profil">${icon.user}<span class="label">Profil</span></a>
           <a href="#/reglages" data-nav="reglages" title="Réglages">${icon.cog}<span class="label">Réglages</span></a>
+          ${state.me.bubble?.isAdmin ? `<a href="#/admin" data-nav="admin" title="Administration">${icon.filter}<span class="label">Admin</span></a>` : ''}
         </div>
         <a class="rail-me" href="#/moi" data-me>
           ${avatar(u, 40, { halo: true })}
@@ -153,6 +156,7 @@ function ensureShell() {
           <p class="aside-hint" style="margin-top:8px">Lance tout de suite une vague de posts et de commentaires.</p>
         </section>
         <p class="aside-hint"><a class="aside-link" href="#/a-propos">À propos de Solocial</a> · <button class="aside-link" type="button" data-action="shortcuts">Raccourcis clavier</button></p>
+        <p class="aside-hint" data-config-footer hidden></p>
       </aside>
     </div>`;
   setBadge(state.me.counts.unread);
@@ -171,6 +175,7 @@ function ensureShell() {
   cloud.addEventListener('keydown', openTopic);
   renderHumans();
   refreshPersonas();
+  applyPublicConfig(state.me?.config);
 }
 
 /** Les vrais gens de la bulle, avec qui est là en ce moment. Seul, on propose d'inviter. */
@@ -402,6 +407,11 @@ function connectStream() {
   on('me:refresh', reloadMe);
   on('bubble', ({ name }) => {
     if (state.me.bubble) state.me.bubble.name = name;
+  });
+  on('config:updated', ({ publicConfig }) => {
+    if (!publicConfig) return;
+    if (state.me) state.me.config = publicConfig;
+    applyPublicConfig(publicConfig);
   });
   on('post:removed', ({ postId }) => $$(`.post[data-post-id="${postId}"]:not(.is-detail)`).forEach((el) => el.remove()));
   on('post:poll', ({ postId, poll }) => {
@@ -659,9 +669,39 @@ setInterval(() => $$('[data-time]').forEach((t) => (t.textContent = timeAgo(t.ge
 // Le thème enregistré sur le compte l'emporte sur celui mémorisé par ce navigateur.
 const syncAppearance = () => state.me?.user.appearance && applyAppearance(state.me.user.appearance);
 
+/** Applique la configuration publique dynamique sans rechargement de page (utilisé aussi par la prévisualisation admin). */
+export function applyPublicConfig(cfg) {
+  if (!cfg || typeof cfg !== 'object') return;
+  const appName = cfg['content.appName'] || 'Solocial';
+  document.title = appName;
+  const root = document.documentElement;
+  root.toggleAttribute('data-compact', !!cfg['appearance.compactMode']);
+  root.toggleAttribute('data-no-anim', cfg['appearance.enableAnimations'] === false);
+  const footer = $('[data-config-footer]');
+  if (footer) {
+    const notice = String(cfg['content.footerNotice'] || '').trim();
+    footer.textContent = notice;
+    footer.hidden = !notice;
+  }
+  const existing = $('[data-config-banner]');
+  const bannerText = String(cfg['content.announcementBanner'] || '').trim();
+  const stage = $('#view');
+  if (bannerText && stage) {
+    if (existing) {
+      const p = existing.querySelector('p');
+      if (p) p.textContent = bannerText;
+    } else {
+      stage.insertAdjacentHTML('beforebegin', `<div class="banner config-banner" role="status" data-config-banner>${icon.alert}<p>${esc(bannerText)}</p></div>`);
+    }
+  } else if (existing) {
+    existing.remove();
+  }
+}
+
 export async function signedIn(me) {
   state.me = me;
   syncAppearance();
+  applyPublicConfig(me.config);
   watchBudgetReset();
   connectStream();
   startPresence();
@@ -697,6 +737,7 @@ window.addEventListener('hashchange', route);
   try {
     state.me = await api.get('/auth/me');
     syncAppearance();
+    applyPublicConfig(state.me.config);
     watchBudgetReset();
     connectStream();
     // Session déjà ouverte (rechargement de la page) : la présence doit repartir, sinon la bulle dort.

@@ -251,6 +251,26 @@ export function migrate(db) {
   // v0.5.11 : chaque membre de la bulle peut créer ses propres bots (jusqu'à 3 pour les non-admins).
   add('personas', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
 
+  // v0.5.12 : panneau de configuration d'administration (valeurs dynamiques et journal d'audit).
+  db.exec(`CREATE TABLE IF NOT EXISTS app_settings (
+    key         TEXT PRIMARY KEY,
+    value_json  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_by  INTEGER REFERENCES users(id) ON DELETE SET NULL
+  );
+  CREATE TABLE IF NOT EXISTS app_settings_history (
+    id             INTEGER PRIMARY KEY,
+    version        INTEGER NOT NULL,
+    action         TEXT NOT NULL CHECK (action IN ('update','reset','import','rollback')),
+    note           TEXT,
+    diff_json      TEXT NOT NULL DEFAULT '[]',
+    snapshot_json  TEXT NOT NULL DEFAULT '{}',
+    actor_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_name     TEXT,
+    created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS app_settings_history_id ON app_settings_history (id DESC);`);
+
   rebuildUsage(db);
 
   // Les personas d'avant reçoivent un caractère tiré au sort.

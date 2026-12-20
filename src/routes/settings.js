@@ -25,6 +25,7 @@ import { dissolveBubble, recountBubble } from '../services/circle.js';
 import { exportMemories } from '../services/memory.js';
 import { exportBrainstorms } from '../services/brainstorm.js';
 import { setAvatar, clearAvatar, dropAvatarFile, AVATAR_TYPES, AVATAR_MAX_BYTES } from '../services/avatars.js';
+import { getRuntimeConfig } from '../services/appConfig.js';
 
 export const router = Router();
 
@@ -256,8 +257,9 @@ router.post('/ai/models', async (req, res) => {
 
 router.post('/ai/keys', async (req, res) => {
   const userId = req.user.id;
+  const maxKeys = getRuntimeConfig('integrations.maxAiKeys', MAX_KEYS);
   const count = q.one('SELECT COUNT(*) AS n FROM ai_keys WHERE user_id = ?', userId).n;
-  if (count >= MAX_KEYS) throw new HttpError(400, `Tu peux brancher jusqu'à ${MAX_KEYS} moteurs.`);
+  if (count >= maxKeys) throw new HttpError(400, `Tu peux brancher jusqu'à ${maxKeys} moteurs.`);
   const f = await readKeyFields(userId, req.body);
   const r = q.run(
     'INSERT INTO ai_keys (user_id, provider, model, label, api_key_enc, key_hint, base_url, is_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',

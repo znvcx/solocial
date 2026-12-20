@@ -1,6 +1,7 @@
 import { activeSince } from '../lib/auth.js';
 import { q, now } from '../db/index.js';
 import { config } from '../config.js';
+import { getRuntimeConfig } from '../services/appConfig.js';
 import { work, recover, cleanup, drain } from './jobs.js';
 import { sweep as lifeSweep } from './life.js';
 import { fetchFeed } from '../services/rss.js';
@@ -11,13 +12,16 @@ import './handlers.js';
 const inFlight = new Set();
 
 function feedSweep() {
+  const intervalMin = getRuntimeConfig('behavior.feedIntervalMin', config.feedIntervalMin);
+  const batchSize = getRuntimeConfig('performance.feedBatchSize', 4);
   const feeds = q.all(
     `SELECT f.* FROM feeds f
      JOIN users u ON u.id = f.user_id
      WHERE EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id = f.user_id) AND f.active = 1 AND u.active_at >= ? AND (f.last_fetched_at IS NULL OR f.last_fetched_at <= ?)
-     ORDER BY f.last_fetched_at LIMIT 4`,
+     ORDER BY f.last_fetched_at LIMIT ?`,
     activeSince(),
-    now(-config.feedIntervalMin * 60_000)
+    now(-intervalMin * 60_000),
+    batchSize
   );
   for (const feed of feeds) {
     if (inFlight.has(feed.id)) continue;

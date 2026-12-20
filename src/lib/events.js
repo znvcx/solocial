@@ -41,6 +41,25 @@ export function emit(userId, type, data = {}) {
 
 export const isOnline = (userId) => clients.has(userId);
 
+/** Diffuse un événement temps réel à tous les utilisateurs connectés (ex. configuration mise à jour). */
+export function emitAll(type, data = {}) {
+  const frame = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const [userId, set] of clients) {
+    for (const res of set) {
+      if (res.writableEnded || res.destroyed) {
+        set.delete(res);
+        continue;
+      }
+      try {
+        res.write(frame);
+      } catch {
+        set.delete(res);
+      }
+    }
+    if (set.size === 0) clients.delete(userId);
+  }
+}
+
 /** À l'arrêt du serveur : ferme tous les flux temps réel (le navigateur se reconnectera seul). */
 export function closeAll() {
   for (const set of clients.values()) {

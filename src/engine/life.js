@@ -9,6 +9,7 @@ import { INTERVAL_MIN, verbosityOf, lifeShares } from '../services/tuning.js';
 import { isBlocked } from '../services/budget.js';
 import { dueCheckin } from '../services/memory.js';
 import { closestTo } from '../services/links.js';
+import { getRuntimeConfig } from '../services/appConfig.js';
 
 export function sweep() {
   const users = q.all(
@@ -35,7 +36,7 @@ export function plan(userId, prefs = verbosityOf(q.one('SELECT verbosity FROM us
     return;
   }
   // Pas d'embouteillage : si des réactions sont déjà prévues, on laisse passer ce battement.
-  if (pendingCount(userId, 'persona_comment') + pendingCount(userId, 'persona_post') > 6) return;
+  if (pendingCount(userId, 'persona_comment') + pendingCount(userId, 'persona_post') > getRuntimeConfig('performance.maxQueuedJobsPerUser', 6)) return;
 
   const share = lifeShares(prefs);
   // Prendre des nouvelles passe avant le reste, mais pas à chaque battement.

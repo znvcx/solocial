@@ -487,6 +487,16 @@ export async function render(view) {
       </form>
     </section>
 
+    ${
+      b?.isAdmin
+        ? `<section class="section">
+      <h2>Administration de l’instance</h2>
+      <p class="lead">Pilote en temps réel l’ensemble des paramètres globaux (apparence, contenus, fonctionnalités, règles métier, intégrations et performances) avec prévisualisation, historique et import/export JSON.</p>
+      <div class="actions-row"><a class="btn btn-quiet" href="#/admin">${icon.filter}Ouvrir le panneau de configuration</a></div>
+    </section>`
+        : ''
+    }
+
     <section class="section">
       <h2>À propos</h2>
       <p class="lead">Comment fonctionne ta bulle, ce qui est envoyé à ton fournisseur d’IA, la licence et la version installée.</p>

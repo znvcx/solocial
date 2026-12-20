@@ -14,6 +14,7 @@ import { findInvite, invitePreview, joinBubble, announceArrival, bubbleName } fr
 import { enqueue } from '../engine/jobs.js';
 import { avatarUrl } from '../services/avatars.js';
 import { syncOfficialChangelog, welcomeHumanOfficial } from '../services/official.js';
+import { getPublicConfig, getRuntimeConfig } from '../services/appConfig.js';
 
 export const router = Router();
 
@@ -72,6 +73,7 @@ export function mePayload(userId) {
       unreadArticles: unreadTotal(viewer),
     },
     interests: topInterests(userId, 14),
+    config: getPublicConfig(),
   };
 }
 
@@ -100,7 +102,7 @@ router.post('/register', (req, res) => {
   // Une invitation ouvre la porte même quand les inscriptions sont fermées : une instance peut être réservée aux invités.
   rateLimit(`register:${req.ip}`, 10, 3600_000);
   const invite = req.body.invite ? findInvite(String(req.body.invite)) : null;
-  if (!config.allowRegistration && !invite) throw new HttpError(403, 'Les inscriptions sont fermées sur ce serveur. Il faut un lien d’invitation.');
+  if (!getRuntimeConfig('features.allowRegistration', config.allowRegistration) && !invite) throw new HttpError(403, 'Les inscriptions sont fermées sur ce serveur. Il faut un lien d’invitation.');
   const email = String(req.body.email || '').trim();
   const name = String(req.body.name || '').trim();
   const password = String(req.body.password || '');

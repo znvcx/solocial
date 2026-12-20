@@ -14,8 +14,10 @@ import { router as socialRoutes } from './routes/social.js';
 import { router as streamRoutes } from './routes/stream.js';
 import { router as bubbleRoutes } from './routes/bubble.js';
 import { router as brainstormRoutes } from './routes/brainstorms.js';
+import { router as adminConfigRoutes } from './routes/adminConfig.js';
 import { startScheduler, stopScheduler } from './engine/scheduler.js';
 import { checkKeyEncryption } from './services/settings.js';
+import { getPublicConfig } from './services/appConfig.js';
 import { AVATAR_DIR, AVATAR_PATH, FILE_RE, canSeeAvatar } from './services/avatars.js';
 
 checkKeyEncryption();
@@ -56,10 +58,11 @@ api.use((req, res, next) => {
 // Le chargement de la session peut écrire en base : vérifier l’en-tête CSRF d’abord.
 api.use(requireJson);
 api.use(loadUser);
-api.get('/about', (_req, res) => res.json({ version: pkg.version }));
+api.get('/about', (_req, res) => res.json({ version: pkg.version, config: getPublicConfig() }));
 api.use('/auth', authRoutes);
 api.use(requireAuth);
 api.use('/settings', settingsRoutes);
+api.use('/admin/config', adminConfigRoutes);
 api.use('/feeds', feedRoutes);
 api.use('/posts', postRoutes);
 api.use('/articles', articleRoutes);

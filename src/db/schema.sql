@@ -446,3 +446,27 @@ CREATE TABLE IF NOT EXISTS brainstorm_turns (
 );
 CREATE INDEX IF NOT EXISTS brainstorm_turns_session ON brainstorm_turns (brainstorm_id, id);
 CREATE INDEX IF NOT EXISTS brainstorm_turns_persona ON brainstorm_turns (persona_id) WHERE persona_id IS NOT NULL;
+
+-- ---------------------------------------------------------------- configuration d'administration
+
+-- Paramètres dynamiques de l'application (surcharges des valeurs par défaut du schéma centralisé).
+CREATE TABLE IF NOT EXISTS app_settings (
+  key         TEXT PRIMARY KEY,
+  value_json  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by  INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- Historique (audit) des modifications de configuration, permettant le retour arrière rapide.
+CREATE TABLE IF NOT EXISTS app_settings_history (
+  id             INTEGER PRIMARY KEY,
+  version        INTEGER NOT NULL,
+  action         TEXT NOT NULL CHECK (action IN ('update','reset','import','rollback')),
+  note           TEXT,
+  diff_json      TEXT NOT NULL DEFAULT '[]',
+  snapshot_json  TEXT NOT NULL DEFAULT '{}',
+  actor_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_name     TEXT,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS app_settings_history_id ON app_settings_history (id DESC);

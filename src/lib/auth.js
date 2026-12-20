@@ -2,6 +2,7 @@ import { q, now, parseTime } from '../db/index.js';
 import { config } from '../config.js';
 import { randomToken, sha256 } from './crypto.js';
 import { HttpError } from './util.js';
+import { getRuntimeConfig } from '../services/appConfig.js';
 
 const COOKIE = 'solocial_sid';
 const TTL_MS = 30 * 24 * 3600 * 1000;
@@ -55,7 +56,7 @@ export function markActive(userId) {
 const VISIT_GAP_MS = 3 * 3600_000;
 
 /** Vrai si l'utilisateur a donné signe de vie dans les IDLE_MINUTES dernières minutes. */
-export const activeSince = () => now(-config.idleMinutes * 60_000);
+export const activeSince = () => now(-getRuntimeConfig('behavior.idleMinutes', config.idleMinutes) * 60_000);
 
 /** Attache req.user si une session valide existe. */
 export function loadUser(req, _res, next) {

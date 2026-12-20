@@ -204,6 +204,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'ia'],
     content: `On a peaufiné la reprise des activités dans ta bulle quand tu ajustes ton budget IA.`,
   },
+  {
+    version: '0.5.11-panneau-admin',
+    topics: ['solocial', 'nouveautés'],
+    content: `Un nouvel espace fait son apparition pour façonner la bulle en direct, sans rien redémarrer. Plus de liberté pour ajuster l’ambiance au fil de l’eau.`,
+  },
 ];
 
 /**
@@ -294,5 +299,12 @@ Sur votre profil, retirez en un clic les sujets qui ne vous intéressent plus, o
     content: `Saviez-vous que vous pouvez doser finement l’activité de votre bulle ?
 
 Dans Réglages → Rythme, passez la bulle en pause, calme, normale ou effervescente, et ajustez séparément les posts spontanés, les commentaires et la longueur des messages.`,
+  },
+  {
+    key: 'tip:admin-config',
+    topics: ['astuces', 'solocial'],
+    content: `Saviez-vous que vous pouvez piloter les réglages globaux de votre instance en temps réel ?
+
+Depuis le menu Admin, prévisualisez vos changements en mode brouillon, consultez l’historique pour revenir en arrière en un clic, ou exportez votre configuration.`,
   },
 ];

@@ -1758,3 +1758,122 @@ ul.plain { margin: 0; padding-left: 18px; color: var(--ardoise); font-size: var(
 .model-price { display: grid; gap: 0.15rem; margin: 0; font-size: var(--t-s); }
 .model-price:empty, .model-field small:empty { display: none; }
 .model-field small.form-error { color: var(--accent); }
+
+/* ---------- Options globales pilotées par la config admin ---------- */
+html[data-compact] .post { padding-block: 12px; }
+html[data-compact] .art { padding-block: 10px; }
+html[data-no-anim] *, html[data-no-anim] *::before, html[data-no-anim] *::after {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+}
+.config-banner { margin-bottom: 12px; }
+
+/* ---------- Panneau de configuration d'administration ---------- */
+.cfg-head-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cfg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px var(--px) 8px; }
+.cfg-search { position: relative; flex: 1 1 240px; min-width: 0; }
+.cfg-search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--ardoise); pointer-events: none; }
+.cfg-search .input { padding-left: 34px; width: 100%; }
+.cfg-filter-toggle, .cfg-preview-toggle { margin: 0; font-size: var(--t-s); white-space: nowrap; }
+
+.cfg-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; padding: 4px var(--px) 12px; border-bottom: 1px solid var(--filet); scrollbar-width: thin; }
+.cfg-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ardoise); font: inherit; font-size: var(--t-s); font-weight: 550; cursor: pointer; white-space: nowrap; transition: background .15s var(--doux), color .15s var(--doux); }
+.cfg-tab svg { width: 15px; height: 15px; flex: none; }
+.cfg-tab:hover { background: var(--papier-2); color: var(--encre); }
+.cfg-tab[aria-selected="true"] { background: var(--accent-voile); color: var(--accent-fonce); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
+.cfg-tab-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-size: 11px; font-weight: 700; }
+
+.cfg-body { display: grid; gap: 14px; padding: 14px var(--px) 96px; }
+.cfg-accordion { border: 1px solid var(--filet); border-radius: var(--r-m); background: var(--papier); overflow: hidden; }
+.cfg-acc-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; cursor: pointer; list-style: none; background: var(--papier-2); }
+.cfg-acc-head::-webkit-details-marker { display: none; }
+.cfg-acc-head h2 { margin: 0; font-size: var(--t-l); }
+.cfg-acc-head p { margin: 2px 0 0; font-size: var(--t-xs); color: var(--ardoise); }
+.cfg-acc-body { display: grid; }
+
+.cfg-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; padding: 14px 18px; border-top: 1px solid var(--filet); transition: background .15s var(--doux); }
+.cfg-row.is-dirty { background: color-mix(in srgb, var(--accent) 5%, var(--papier)); box-shadow: inset 3px 0 0 var(--accent); }
+.cfg-row.has-error { background: color-mix(in srgb, #c92a2a 5%, var(--papier)); box-shadow: inset 3px 0 0 #c92a2a; }
+.cfg-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cfg-label { font-weight: 600; font-size: var(--t-s); color: var(--encre); }
+.cfg-help-icon { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--filet); font-size: 11px; color: var(--ardoise); cursor: help; }
+.cfg-help { margin: 4px 0 6px; font-size: var(--t-xs); color: var(--ardoise); line-height: 1.4; }
+.cfg-submeta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ardoise-2); }
+.cfg-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--papier-2); padding: 1px 6px; border-radius: 6px; font-size: 11px; color: var(--ardoise); }
+.cfg-scope { padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--menthe) 14%, transparent); color: var(--menthe); font-weight: 600; }
+.cfg-scope.is-server { background: color-mix(in srgb, var(--lien) 12%, transparent); color: var(--lien); }
+
+.cfg-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+.cfg-badge.is-draft { background: var(--accent); color: var(--sur-accent); }
+.cfg-badge.is-custom { background: color-mix(in srgb, var(--ambre) 18%, transparent); color: var(--ambre); }
+.cfg-badge.is-version { background: var(--papier-2); color: var(--encre); border: 1px solid var(--filet); }
+
+.cfg-control { display: grid; gap: 4px; min-width: 0; }
+.cfg-control-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cfg-control-line > .input, .cfg-control-line > .select, .cfg-control-line > .textarea, .cfg-control-line > .cfg-range, .cfg-control-line > .cfg-list, .cfg-control-line > .cfg-secret { flex: 1; min-width: 0; }
+.cfg-reset-one { flex: none; color: var(--ardoise); }
+.cfg-error { margin: 2px 0 0; font-size: var(--t-xs); color: var(--accent); font-weight: 550; }
+
+/* Interrupteur */
+.cfg-switch { position: relative; width: 44px; height: 24px; border: 0; border-radius: 999px; background: var(--filet); cursor: pointer; padding: 2px; transition: background .18s var(--doux); flex: none; }
+.cfg-switch[aria-checked="true"] { background: var(--accent); }
+.cfg-switch-thumb { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .18s var(--ressort); }
+.cfg-switch[aria-checked="true"] .cfg-switch-thumb { transform: translateX(20px); }
+
+/* Sélecteur couleur + hex */
+.cfg-color { display: flex; align-items: center; gap: 8px; }
+.cfg-color input[type="color"] { width: 38px; height: 34px; padding: 2px; border: 1px solid var(--filet); border-radius: var(--r-s); background: var(--papier); cursor: pointer; }
+.cfg-color-hex { width: 108px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* Curseur + valeur */
+.cfg-range { display: grid; gap: 6px; }
+.cfg-range input[type="range"] { width: 100%; accent-color: var(--accent); }
+.cfg-range-num { display: flex; align-items: center; gap: 6px; }
+.cfg-range-num .input { width: 96px; }
+.cfg-unit { font-size: var(--t-xs); color: var(--ardoise); }
+
+/* Éditeur de liste */
+.cfg-list { display: grid; gap: 8px; }
+.cfg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cfg-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: var(--papier-2); border: 1px solid var(--filet); font-size: var(--t-s); }
+.cfg-chip button { display: grid; place-items: center; width: 16px; height: 16px; border: 0; background: transparent; color: var(--ardoise); cursor: pointer; padding: 0; }
+.cfg-chip button svg { width: 12px; height: 12px; }
+.cfg-empty-list { font-size: var(--t-xs); color: var(--ardoise-2); }
+.cfg-list-add { display: flex; gap: 6px; }
+.cfg-list-add .input { flex: 1; min-width: 0; }
+
+/* Champ secret */
+.cfg-secret { display: grid; gap: 4px; }
+.cfg-secret .input { width: 100%; }
+.cfg-secret-status { color: var(--ardoise); }
+
+/* Barre d'enregistrement flottante */
+.cfg-save-bar { position: sticky; bottom: 12px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 var(--px) 16px; padding: 12px 16px; border-radius: var(--r-m); background: var(--verre-fort); backdrop-filter: blur(16px); border: 1px solid var(--filet); box-shadow: var(--ombre-feuille); }
+.cfg-save-info { display: grid; line-height: 1.25; }
+.cfg-save-info strong { font-size: var(--t-s); }
+.cfg-save-info small { font-size: var(--t-xs); color: var(--ardoise); }
+
+/* Historique & audit */
+.cfg-history { display: grid; gap: 10px; }
+.cfg-hist-item { border: 1px solid var(--filet); border-radius: var(--r-m); padding: 12px 16px; background: var(--papier); }
+.cfg-hist-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cfg-hist-meta { font-size: var(--t-xs); color: var(--ardoise); }
+.cfg-hist-note { margin: 6px 0 0; font-size: var(--t-s); color: var(--encre); }
+.cfg-diff-list { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--t-xs); color: var(--ardoise); }
+.cfg-diff-list.is-modal { padding-left: 0; list-style: none; max-height: 45vh; overflow-y: auto; }
+.cfg-diff-list.is-modal li { padding: 8px 10px; border: 1px solid var(--filet); border-radius: var(--r-s); background: var(--papier-2); display: grid; gap: 2px; }
+.cfg-old { text-decoration: line-through; opacity: .75; }
+.cfg-new { color: var(--menthe); font-weight: 600; }
+
+/* Dialogues natifs de confirmation et diff */
+.cfg-dialog { border: 1px solid var(--filet); border-radius: var(--r-l); padding: 0; background: var(--papier); color: var(--encre); box-shadow: var(--ombre-feuille); max-width: 440px; width: calc(100vw - 32px); }
+.cfg-dialog-wide { max-width: 580px; }
+.cfg-dialog::backdrop { background: rgba(15, 12, 32, 0.45); backdrop-filter: blur(4px); }
+.cfg-dialog-body { display: grid; gap: 12px; padding: 20px; }
+.cfg-dialog-body h3 { margin: 0; font-size: var(--t-l); }
+.cfg-dialog-body .lead { margin: 0; font-size: var(--t-s); color: var(--ardoise); }
+
+@media (max-width: 720px) {
+  .cfg-row { grid-template-columns: 1fr; gap: 10px; }
+  .cfg-save-bar { bottom: 68px; }
+}

@@ -1,11 +1,18 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import express from 'express';
-import { q } from '../src/db/index.js';
-import { loadUser, requireAuth, requireJson } from '../src/lib/auth.js';
-import { router as authRoutes } from '../src/routes/auth.js';
-import { router as adminConfigRoutes } from '../src/routes/adminConfig.js';
-import {
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-admin-config-'));
+process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
+
+const { q, db } = await import('../src/db/index.js');
+const { loadUser, requireAuth, requireJson } = await import('../src/lib/auth.js');
+const { router: authRoutes } = await import('../src/routes/auth.js');
+const { router: adminConfigRoutes } = await import('../src/routes/adminConfig.js');
+const {
   REDACTED,
   validateConfigPatch,
   getRuntimeConfig,
@@ -17,8 +24,13 @@ import {
   rollbackConfig,
   exportConfigJson,
   invalidateConfigCache,
-} from '../src/services/appConfig.js';
-import { hashPassword } from '../src/lib/crypto.js';
+} = await import('../src/services/appConfig.js');
+const { hashPassword } = await import('../src/lib/crypto.js');
+
+after(() => {
+  db.close();
+  fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 function makeApp() {
   const app = express();

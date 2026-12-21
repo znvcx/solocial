@@ -2,9 +2,6 @@ import { api } from '../api.js';
 import { state } from '../state.js';
 import { stageHead } from '../components.js';
 import { esc, icon, toast, toastError, $, $$ } from '../ui.js';
-import { mountEngines } from './aiform.js';
-import { mountUsage } from './usage.js';
-import { mountBudget } from './budget.js';
 import { signedOut } from '../app.js';
 import { avatar, avatarInner } from '../avatar.js';
 import { THEMES, MODES, ACCENTS, COLORS, appearance, applyAppearance, schemeOf, customColors, currentPalette, paletteReport } from '../theme.js';
@@ -55,7 +52,7 @@ function describeVerbosity(est, v) {
   const volume = `Par heure de présence : ~${fr(l.posts)} posts, ~${fr(l.comments)} commentaires, ~${fr(l.replies)} réponses entre membres, ~${fr(l.likes)} likes.`;
   const cost =
     l.costPerHour == null
-      ? 'Coût inconnu : indique le tarif de tes moteurs (Moteurs IA) pour l’estimer.'
+      ? 'Coût inconnu : indique le tarif de tes moteurs (Administration → Moteurs IA) pour l’estimer.'
       : `Soit ~${fr(l.llmCalls)} appels IA, environ ${usd(l.costPerHour)} par heure.`;
   return `${volume} ${cost}`;
 }
@@ -413,23 +410,6 @@ export async function render(view) {
       ${fineTuning(est?.prefs)}
     </section>
 
-    <section class="section" ${owner ? '' : 'hidden'}>
-      <h2>Moteurs IA</h2>
-      <p class="lead">Chaque texte de ta bulle est écrit avec tes clés. Elles sont chiffrées sur le serveur et jamais renvoyées à ton navigateur. Branche plusieurs fournisseurs ou modèles pour des membres aux voix plus variées.</p>
-      <div data-engines></div>
-    </section>
-
-    <section class="section" ${owner ? '' : 'hidden'}>
-      <h2>Budget</h2>
-      <p class="lead">Un plafond de dépense pour ne jamais avoir de mauvaise surprise sur la facture de ton fournisseur.</p>
-      <div data-budget></div>
-    </section>
-
-    <section class="section" ${owner ? '' : 'hidden'}>
-      <h2>Consommation</h2>
-      <div data-usage></div>
-    </section>
-
     <section class="section" data-mail hidden>
       <h2>Notifications par e-mail</h2>
       <form data-mail-form>
@@ -438,6 +418,8 @@ export async function render(view) {
           <option value="off">Non, seulement dans l’application</option>
           <option value="instant">Oui, dès qu’il y a du nouveau</option>
           <option value="daily">Oui, un résumé par jour</option>
+          <option value="weekly">Oui, un résumé par semaine</option>
+          <option value="monthly">Oui, un résumé par mois</option>
         </select>
         <small class="note" id="mail-note" data-mail-note></small>
         <div class="actions-row"><button class="btn btn-quiet" type="submit">Enregistrer</button></div>
@@ -505,8 +487,15 @@ export async function render(view) {
       b?.isAdmin
         ? `<section class="section">
       <h2>Administration de l’instance</h2>
-      <p class="lead">Pilote en temps réel l’ensemble des paramètres globaux (apparence, contenus, fonctionnalités, règles métier, intégrations et performances) avec prévisualisation, historique et import/export JSON.</p>
-      <div class="actions-row"><a class="btn btn-quiet" href="#/admin">${icon.filter}Ouvrir le panneau de configuration</a></div>
+      <p class="lead">${
+        owner
+          ? 'Pilote en temps réel les paramètres globaux de l’instance ainsi que tes moteurs IA, ton budget et ta consommation.'
+          : 'Pilote en temps réel l’ensemble des paramètres globaux (apparence, contenus, fonctionnalités, règles métier, intégrations et performances) avec prévisualisation, historique et import/export JSON.'
+      }</p>
+      <div class="actions-row">
+        <a class="btn btn-quiet" href="#/admin">${icon.filter}Ouvrir le panneau de configuration</a>
+        ${owner ? `<a class="btn btn-ghost" href="#/admin/ia">${icon.spark}Moteurs IA, budget et consommation</a>` : ''}
+      </div>
     </section>`
         : ''
     }
@@ -518,17 +507,6 @@ export async function render(view) {
     </section>`;
 
   mountAppearance($('[data-appearance]', view));
-  if (owner) {
-    const refreshUsage = mountUsage($('[data-usage]', view));
-    const refreshBudget = mountBudget($('[data-budget]', view));
-    // Un tarif corrigé change la dépense estimée, donc les jauges du budget.
-    await mountEngines($('[data-engines]', view), {
-      onChange: () => {
-        refreshUsage();
-        refreshBudget();
-      },
-    });
-  }
 
   bindAvatarEditor(view);
 

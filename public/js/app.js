@@ -55,7 +55,7 @@ const routes = [
   [/^#\/sources(\?.*)?$/, sourcesView, 'sources'],
   [/^#\/decouvrir$/, discoverView, 'decouvrir'],
   [/^#\/reglages$/, settingsView, 'reglages'],
-  [/^#\/admin$/, adminConfigView, 'admin'],
+  [/^#\/admin(?:\/(ia))?$/, adminConfigView, 'admin'],
   [/^#\/a-propos$/, aboutView, ''],
 ];
 

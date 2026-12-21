@@ -1,4 +1,4 @@
-// Notifications par e-mail : file d'envoi, choix de chaque personne, résumé quotidien, confirmation de l'adresse
+// Notifications par e-mail : file d'envoi, choix de chaque personne, résumés (quotidien, hebdomadaire, mensuel), confirmation de l'adresse
 // et désinscription en un clic.
 // Module autonome, repris à l'identique dans chaque « Finder » : il ne dépend que de ./mail.js (envoi et réglages),
 // de la base (tables mail_prefs et mail_outbox, dans schema.sql), de config.secret, de HttpError et de rateLimit.
@@ -17,7 +17,7 @@ import { HttpError } from '../lib/util.js';
 import { rateLimit } from '../lib/auth.js';
 import { mailEnabled, mailSettings, sendMail } from './mail.js';
 
-export const MAIL_MODES = ['off', 'instant', 'daily'];
+export const MAIL_MODES = ['off', 'instant', 'daily', 'weekly', 'monthly'];
 const HOUR = 3_600_000;
 const INSTANT_GAP_MS = 5 * 60_000; // des alertes proches partent ensemble, dans un seul message
 const MAX_TRIES = 5;
@@ -127,7 +127,8 @@ function compose(items, userId) {
 }
 
 /**
- * Envoie ce qui est dû : tout de suite (regroupé) pour « instant », une fois par jour après l'heure choisie pour « daily ».
+ * Envoie ce qui est dû : tout de suite (regroupé) pour « instant », après l'heure choisie pour les résumés
+ * (« daily » chaque jour, « weekly » chaque semaine, « monthly » chaque mois).
  * S'arrête au premier refus de Mailgun pour ne pas l'insister ; les messages sont réessayés au passage suivant.
  */
 export async function flushMail({ at = new Date(), max = PER_RUN } = {}) {
@@ -147,6 +148,8 @@ export async function flushMail({ at = new Date(), max = PER_RUN } = {}) {
     const since = prefs.last_sent_at ? at.getTime() - Date.parse(prefs.last_sent_at) : Infinity;
     if (prefs.mode === 'instant' && since < INSTANT_GAP_MS) continue;
     if (prefs.mode === 'daily' && (since < 20 * HOUR || at.getHours() < digestHour)) continue;
+    if (prefs.mode === 'weekly' && (since < 6 * 24 * HOUR || at.getHours() < digestHour)) continue;
+    if (prefs.mode === 'monthly' && (since < 27 * 24 * HOUR || at.getHours() < digestHour)) continue;
     const items = q.all('SELECT id, title, body, link FROM mail_outbox WHERE user_id = ? AND sent_at IS NULL AND tries < ? ORDER BY id LIMIT 30', userId, MAX_TRIES);
     if (!items.length) continue;
     const ids = items.map((i) => i.id);
@@ -161,8 +164,8 @@ export async function flushMail({ at = new Date(), max = PER_RUN } = {}) {
       if (err.status === 429 || err.status === 502) break;
     }
   }
-  // Ménage : les messages envoyés ne servent plus qu'à éviter les doublons pendant un mois.
-  q.run("DELETE FROM mail_outbox WHERE (sent_at IS NOT NULL AND sent_at < ?) OR created_at < datetime('now', '-14 days')", new Date(Date.now() - 30 * 24 * HOUR).toISOString());
+  // Ménage : les messages envoyés ne servent plus qu'à éviter les doublons (45 jours pour couvrir le résumé mensuel).
+  q.run("DELETE FROM mail_outbox WHERE (sent_at IS NOT NULL AND sent_at < ?) OR created_at < datetime('now', '-45 days')", new Date(Date.now() - 45 * 24 * HOUR).toISOString());
   return sent;
 }
 
@@ -229,11 +232,17 @@ mailPublicRouter.get('/confirm', (req, res) => {
   const id = Number(req.query.u);
   const mode = String(req.query.m);
   const u = Number.isInteger(id) ? userRow(id) : null;
-  if (!u || !['instant', 'daily'].includes(mode) || !check(req.query.t, sign('confirm', id, lower(u.email), mode))) {
+  if (!u || !['instant', 'daily', 'weekly', 'monthly'].includes(mode) || !check(req.query.t, sign('confirm', id, lower(u.email), mode))) {
     return page(res, 400, 'Lien invalide', 'Ce lien de confirmation n’est plus valable (l’adresse du compte a peut-être changé). Demande-le de nouveau depuis tes réglages.');
   }
   writePrefs(id, mode, u.email);
-  page(res, 200, 'C’est confirmé', mode === 'daily' ? 'Tu recevras un résumé par jour.' : 'Tu recevras les notifications par e-mail, regroupées si elles arrivent ensemble.');
+  const CONFIRM_MESSAGES = {
+    instant: 'Tu recevras les notifications par e-mail, regroupées si elles arrivent ensemble.',
+    daily: 'Tu recevras un résumé par jour.',
+    weekly: 'Tu recevras un résumé par semaine.',
+    monthly: 'Tu recevras un résumé par mois.',
+  };
+  page(res, 200, 'C’est confirmé', CONFIRM_MESSAGES[mode]);
 });
 
 /** Réglage de la personne connectée : à monter derrière l'authentification, sous /api/me/mail. */

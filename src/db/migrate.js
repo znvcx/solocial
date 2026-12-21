@@ -273,6 +273,30 @@ export function migrate(db) {
 
   rebuildUsage(db);
 
+  // v0.5.14 : résumés e-mail hebdomadaire et mensuel (élargit la contrainte CHECK sur mail_prefs.mode).
+  const mailPrefsSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'mail_prefs'").get()?.sql || '';
+  if (mailPrefsSql && !mailPrefsSql.includes("'monthly'")) {
+    db.exec('BEGIN');
+    try {
+      db.exec(`CREATE TABLE mail_prefs_new (
+        user_id         INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        mode            TEXT NOT NULL DEFAULT 'off' CHECK (mode IN ('off', 'instant', 'daily', 'weekly', 'monthly')),
+        confirmed_email TEXT NOT NULL DEFAULT '',
+        last_sent_at    TEXT,
+        checked_at      TEXT,
+        updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO mail_prefs_new (user_id, mode, confirmed_email, last_sent_at, checked_at, updated_at)
+        SELECT user_id, mode, confirmed_email, last_sent_at, checked_at, updated_at FROM mail_prefs;
+      DROP TABLE mail_prefs;
+      ALTER TABLE mail_prefs_new RENAME TO mail_prefs;`);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
   // Les personas d'avant reçoivent un caractère tiré au sort.
   const bare = db.prepare("SELECT id FROM personas WHERE archetype = ''").all();
   const update = db.prepare('UPDATE personas SET archetype = ?, agreeableness = ?, register = ?, length_pref = ? WHERE id = ?');

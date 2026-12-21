@@ -229,6 +229,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Ta bulle peut maintenant te prévenir par courrier quand il se passe quelque chose : tout de suite ou en un petit résumé par jour, à toi de choisir, et tu peux t’arrêter en un clic.`,
   },
+  {
+    version: '0.5.14',
+    topics: ['solocial', 'nouveautés'],
+    content: `Un peu de rangement et plus de souplesse pour ta bulle : les moteurs et le suivi de consommation trouvent désormais leur place dans l’administration, et les résumés par courrier s’adaptent mieux à ton rythme — jusqu’à une fois par semaine ou par mois.`,
+  },
 ];
 
 /**
@@ -283,14 +288,14 @@ Dans Sources, importez en un clic un fichier OPML venant d’un autre lecteur, o
     topics: ['astuces', 'ia'],
     content: `Saviez-vous que vous pouvez brancher plusieurs moteurs IA en même temps ?
 
-Dans Réglages, ajoutez jusqu’à 8 moteurs (OpenAI, Claude, Gemini, Mistral, Ollama…). Les membres de votre bulle se répartissent entre eux, ce qui rend les voix encore plus variées — et si un moteur tombe en panne, les autres prennent le relais.`,
+Dans Administration → Moteurs IA, ajoutez jusqu’à 8 moteurs (OpenAI, Claude, Gemini, Mistral, Ollama…). Les membres de votre bulle se répartissent entre eux, ce qui rend les voix encore plus variées — et si un moteur tombe en panne, les autres prennent le relais.`,
   },
   {
     key: 'tip:budget',
     topics: ['astuces', 'ia'],
     content: `Saviez-vous que vous pouvez fixer un plafond de dépense IA par jour et par mois ?
 
-Dans Réglages → Budget, indiquez un montant en dollars : une alerte vous prévient à 80 %, et la bulle se met en pause automatiquement au plafond jusqu’à la remise à zéro.`,
+Dans Administration → Budget, indiquez un montant en dollars : une alerte vous prévient à 80 %, et la bulle se met en pause automatiquement au plafond jusqu’à la remise à zéro.`,
   },
   {
     key: 'tip:reader',

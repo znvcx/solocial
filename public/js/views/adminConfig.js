@@ -3,6 +3,9 @@ import { state } from '../state.js';
 import { stageHead } from '../components.js';
 import { esc, icon, toast, toastError, fullDate, $, $$ } from '../ui.js';
 import { applyPublicConfig } from '../app.js';
+import { mountEngines } from './aiform.js';
+import { mountUsage } from './usage.js';
+import { mountBudget } from './budget.js';
 
 const REDACTED = '__REDACTED__';
 const ACTION_LABELS = {
@@ -168,12 +171,13 @@ function renderControl(def, val, hasSecretDraft) {
   }
 }
 
-export async function render(view) {
+export async function render(view, initialTab = null) {
   if (!state.me?.bubble?.isAdmin) {
     view.innerHTML = `${stageHead('Administration', { back: true })}
       <div class="empty"><h2>Accès réservé</h2><p>Ce panneau de configuration est strictement réservé aux administrateurs de l’instance.</p><a class="btn btn-quiet" href="#/reglages">Revenir aux réglages</a></div>`;
     return null;
   }
+  const owner = !!state.me?.bubble?.isOwner;
 
   view.innerHTML = `${stageHead('Configuration', { sub: 'Chargement des paramètres…', back: true })}<div class="empty">Chargement…</div>`;
 
@@ -190,7 +194,7 @@ export async function render(view) {
   let savedValues = Object.fromEntries(Object.entries(payload.values).map(([k, v]) => [k, deepClone(v)]));
   let draft = {}; // { key: newValue }
   let fieldErrors = {};
-  let activeTab = payload.sections[0]?.id || 'all';
+  let activeTab = initialTab === 'ia' && owner ? 'ia' : payload.sections[0]?.id || 'all';
   let search = '';
   let onlyModified = false;
   let previewMode = false;
@@ -322,7 +326,7 @@ export async function render(view) {
     if (diffBtn) diffBtn.hidden = dirty.length === 0;
     $$('[data-tab]', view).forEach((btn) => {
       const tid = btn.dataset.tab;
-      const count = tid === 'history' ? 0 : payload.schema.filter((d) => (tid === 'all' || d.section === tid) && isDirty(d.key)).length;
+      const count = tid === 'history' || tid === 'ia' ? 0 : payload.schema.filter((d) => (tid === 'all' || d.section === tid) && isDirty(d.key)).length;
       const dot = btn.querySelector('.cfg-tab-count');
       if (dot) {
         dot.textContent = count || '';
@@ -361,7 +365,7 @@ export async function render(view) {
     };
 
     const visibleSections =
-      activeTab === 'history'
+      activeTab === 'history' || activeTab === 'ia'
         ? []
         : payload.sections
             .filter((s) => activeTab === 'all' || filtering || s.id === activeTab)
@@ -381,7 +385,7 @@ export async function render(view) {
         </div>`,
       })}
 
-      <div class="cfg-toolbar">
+      <div class="cfg-toolbar"${activeTab === 'ia' ? ' hidden' : ''}>
         <div class="cfg-search">
           ${icon.search}
           <input class="input" type="search" placeholder="Rechercher un paramètre (libellé, clé, aide)…" value="${esc(search)}" data-search aria-label="Rechercher un paramètre">
@@ -404,6 +408,7 @@ export async function render(view) {
             </button>`
           )
           .join('')}
+        ${owner ? `<button type="button" role="tab" class="cfg-tab" data-tab="ia" aria-selected="${activeTab === 'ia'}">${icon.spark}<span>Moteurs IA &amp; budget</span></button>` : ''}
         <button type="button" role="tab" class="cfg-tab" data-tab="all" aria-selected="${activeTab === 'all'}">
           <span>Tout voir</span><span class="cfg-tab-count" hidden></span>
         </button>
@@ -414,28 +419,43 @@ export async function render(view) {
 
       <div class="cfg-body">
         ${
-          activeTab === 'history'
-            ? renderHistory()
-            : visibleSections.length
-              ? visibleSections
-                  .map(
-                    (s) => `<details class="cfg-accordion" data-section="${esc(s.id)}" open>
-                  <summary class="cfg-acc-head">
-                    <div>
-                      <h2>${esc(s.label)}</h2>
-                      <p>${esc(s.description)}</p>
+          activeTab === 'ia' && owner
+            ? `<section class="section">
+                <h2>Moteurs IA</h2>
+                <p class="lead">Chaque texte de la bulle est écrit avec tes clés. Elles sont chiffrées sur le serveur et jamais renvoyées au navigateur. Branche plusieurs fournisseurs ou modèles pour des membres aux voix plus variées.</p>
+                <div data-engines></div>
+              </section>
+              <section class="section">
+                <h2>Budget</h2>
+                <p class="lead">Un plafond de dépense pour ne jamais avoir de mauvaise surprise sur la facture de ton fournisseur.</p>
+                <div data-budget></div>
+              </section>
+              <section class="section">
+                <h2>Consommation</h2>
+                <div data-usage></div>
+              </section>`
+            : activeTab === 'history'
+              ? renderHistory()
+              : visibleSections.length
+                ? visibleSections
+                    .map(
+                      (s) => `<details class="cfg-accordion" data-section="${esc(s.id)}" open>
+                    <summary class="cfg-acc-head">
+                      <div>
+                        <h2>${esc(s.label)}</h2>
+                        <p>${esc(s.description)}</p>
+                      </div>
+                      <span class="spacer"></span>
+                      <button type="button" class="btn btn-ghost btn-small" data-reset-section="${esc(s.id)}" data-stop>Rétablir la section</button>
+                    </summary>
+                    <div class="cfg-acc-body">
+                      ${renderGuide(s)}
+                      ${s.fields.map(renderFieldRow).join('')}
                     </div>
-                    <span class="spacer"></span>
-                    <button type="button" class="btn btn-ghost btn-small" data-reset-section="${esc(s.id)}" data-stop>Rétablir la section</button>
-                  </summary>
-                  <div class="cfg-acc-body">
-                    ${renderGuide(s)}
-                    ${s.fields.map(renderFieldRow).join('')}
-                  </div>
-                </details>`
-                  )
-                  .join('')
-              : `<div class="empty"><h2>Aucun paramètre trouvé</h2><p>Essaie un autre mot-clé ou désactive le filtre.</p></div>`
+                  </details>`
+                    )
+                    .join('')
+                : `<div class="empty"><h2>Aucun paramètre trouvé</h2><p>Essaie un autre mot-clé ou désactive le filtre.</p></div>`
         }
       </div>
 
@@ -452,6 +472,17 @@ export async function render(view) {
     `;
     bindEvents();
     drawChrome();
+    if (activeTab === 'ia' && owner) {
+      const refreshUsage = mountUsage($('[data-usage]', view));
+      const refreshBudget = mountBudget($('[data-budget]', view));
+      // Un tarif corrigé change la dépense estimée, donc les jauges du budget.
+      mountEngines($('[data-engines]', view), {
+        onChange: () => {
+          refreshUsage();
+          refreshBudget();
+        },
+      }).catch((err) => toastError(err));
+    }
   }
 
   function openDiffAndPublish() {

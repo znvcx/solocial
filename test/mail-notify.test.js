@@ -154,6 +154,35 @@ test('résumé quotidien : après l’heure choisie, une fois par jour', async (
   assert.equal(await N.flushMail({ at: new Date(2031, 0, 6, 9, 0) }), 1, 'le lendemain');
 });
 
+test('résumé hebdomadaire : après l’heure choisie, une fois par semaine', async () => {
+  const id = addUser('paul');
+  await confirm(id, 'weekly');
+  N.queueMail(id, { key: 'w1', title: 'Semaine 1' });
+  assert.equal(await N.flushMail({ at: new Date(2031, 1, 1, 3, 0) }), 0, 'avant 8 h');
+  const n = sent.length;
+  assert.equal(await N.flushMail({ at: new Date(2031, 1, 1, 9, 0) }), 1);
+  assert.equal(sent[n].to, 'paul@test.fr');
+  N.queueMail(id, { key: 'w2', title: 'Semaine 1 bis' });
+  assert.equal(await N.flushMail({ at: new Date(2031, 1, 5, 9, 0) }), 0, 'moins de 6 jours');
+  assert.equal(await N.flushMail({ at: new Date(2031, 1, 8, 9, 0) }), 1, 'la semaine suivante');
+});
+
+test('résumé mensuel : après l’heure choisie, une fois par mois, sans perte avant envoi', async () => {
+  const id = addUser('lena');
+  await confirm(id, 'monthly');
+  N.queueMail(id, { key: 'm1', title: 'Mois 1' });
+  assert.equal(await N.flushMail({ at: new Date(2031, 2, 1, 3, 0) }), 0, 'avant 8 h');
+  const n = sent.length;
+  assert.equal(await N.flushMail({ at: new Date(2031, 2, 1, 9, 0) }), 1);
+  assert.equal(sent[n].to, 'lena@test.fr');
+  N.queueMail(id, { key: 'm2', title: 'Mois 2' });
+  // Un message vieux de 20 jours doit rester en file jusqu'au résumé mensuel.
+  q.run("UPDATE mail_outbox SET created_at = datetime('now', '-20 days') WHERE user_id = ? AND key = 'm2'", id);
+  assert.equal(await N.flushMail({ at: new Date(2031, 2, 20, 9, 0) }), 0, 'moins de 27 jours');
+  assert.ok(q.one("SELECT 1 FROM mail_outbox WHERE user_id = ? AND key = 'm2' AND sent_at IS NULL", id), 'toujours en attente après 20 jours');
+  assert.equal(await N.flushMail({ at: new Date(2031, 3, 1, 9, 0) }), 1, 'le mois suivant');
+});
+
 test('désinscription : un clic, plus rien ne part, et ce qui attendait est jeté', async () => {
   const id = addUser('ugo');
   await confirm(id, 'instant');

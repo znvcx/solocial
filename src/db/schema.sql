@@ -475,7 +475,7 @@ CREATE INDEX IF NOT EXISTS app_settings_history_id ON app_settings_history (id D
 -- confirmed_email : l'adresse dont la personne a confirmé la propriété par un lien reçu ; si elle change, plus rien ne part.
 CREATE TABLE IF NOT EXISTS mail_prefs (
   user_id         INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  mode            TEXT NOT NULL DEFAULT 'off' CHECK (mode IN ('off', 'instant', 'daily')),
+  mode            TEXT NOT NULL DEFAULT 'off' CHECK (mode IN ('off', 'instant', 'daily', 'weekly', 'monthly')),
   confirmed_email TEXT NOT NULL DEFAULT '',
   last_sent_at    TEXT,
   checked_at      TEXT,

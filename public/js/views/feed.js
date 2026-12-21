@@ -31,7 +31,7 @@ function digestCard(d) {
  * Le fil, entier ou filtré : #/fil?c=<catégorie>, #/fil?f=<source>, #/sujet/<sujet>.
  * Filtré, il ne montre que les posts concernés et n'affiche pas le composer.
  */
-export async function render(view, query = '', topicParam = null) {
+export function render(view, query = '', topicParam = null) {
   const params = new URLSearchParams(String(query || '').replace(/^\?/, ''));
   let topic = topicParam || null;
   try {
@@ -41,21 +41,18 @@ export async function render(view, query = '', topicParam = null) {
   const filtered = !!(filter.category || filter.feed || filter.topic);
   if (params.get('m')) localStorage.setItem(MODE_KEY, params.get('m') === 'recent' ? 'recent' : 'pourtoi');
   const mode = filtered ? 'recent' : localStorage.getItem(MODE_KEY) === 'recent' ? 'recent' : 'pourtoi';
-  const feeds = await api.get('/feeds').then((r) => r.feeds).catch(() => []);
-  const feed = filter.feed ? feeds.find((f) => f.id === filter.feed) : null;
-  const cats = [...new Set(feeds.map((f) => f.category))].sort((a, b) => a.localeCompare(b, 'fr'));
-  const title = filter.topic ? `Sujet : ${esc(filter.topic)}` : feed ? esc(feed.title) : filter.category ? esc(filter.category) : 'Ton fil';
+  const title = filter.topic ? `Sujet : ${esc(filter.topic)}` : filter.category ? esc(filter.category) : 'Ton fil';
   const tab = (href, label, on) => `<a href="${href}" role="tab" aria-selected="${on}">${esc(label)}</a>`;
 
   view.innerHTML = `
     ${stageHead(title, {
       brand: !filtered,
       back: filtered,
-      sub: filter.topic ? 'les posts qui en parlent' : feed ? 'les articles de cette source partagés dans ta bulle' : '',
+      sub: filter.topic ? 'les posts qui en parlent' : '',
       right: `<a class="icon-btn" href="#/atelier" aria-label="Atelier : faire débattre ta bulle" title="Atelier">${icon.bulb}</a><a class="icon-btn" href="#/recherche" aria-label="Rechercher" title="Rechercher (/)">${icon.search}</a>`,
     })}
     <div data-banners>${aiBanner()}</div>
-    ${cats.length > 1 && !filter.topic && !feed ? `<nav class="tabs fil-tabs" role="tablist" aria-label="Filtrer le fil par catégorie">${tab('#/', 'Tout', !filtered)}${cats.map((c) => tab(`#/fil?c=${encodeURIComponent(c)}`, c, filter.category === c)).join('')}</nav>` : ''}
+    <div data-feed-tabs hidden></div>
     ${filtered ? '' : composer()}
     ${
       filtered
@@ -67,12 +64,15 @@ export async function render(view, query = '', topicParam = null) {
           <div data-digest-host></div>`
     }
     <div class="new-pill" data-pill hidden><button type="button"></button></div>
-    <div data-list>${skeletons(4)}</div>
+    <div data-list><div data-feed-skeletons>${skeletons(4)}</div></div>
     <div data-sentinel class="loader" hidden>Chargement…</div>`;
 
   const list = $('[data-list]', view);
   const pill = $('[data-pill]', view);
   const sentinel = $('[data-sentinel]', view);
+  let selectedFeed = null;
+  let loaded = false;
+  let disposed = false;
   let oldest = null;
   let done = false;
   // « Pour toi » : pages par rang dans un ensemble figé à l'heure du premier chargement, puis suite chronologique.
@@ -83,7 +83,7 @@ export async function render(view, query = '', topicParam = null) {
 
   function empty() {
     if (filtered) {
-      list.innerHTML = `<div class="empty"><h2>Rien pour l’instant</h2><p>${filter.topic ? 'Aucun post ne parle encore de ce sujet. Publie quelque chose : ta bulle te répondra.' : 'Aucun article de cette sélection n’a encore été partagé par les membres.'}</p>${feed || filter.category ? `<a class="btn btn-quiet" href="#/articles?${feed ? `f=${feed.id}` : `c=${encodeURIComponent(filter.category)}`}">Lire ses articles</a>` : ''}</div>`;
+      list.innerHTML = `<div class="empty"><h2>Rien pour l’instant</h2><p>${filter.topic ? 'Aucun post ne parle encore de ce sujet. Publie quelque chose : ta bulle te répondra.' : 'Aucun article de cette sélection n’a encore été partagé par les membres.'}</p>${selectedFeed || filter.category ? `<a class="btn btn-quiet" href="#/articles?${selectedFeed ? `f=${selectedFeed.id}` : `c=${encodeURIComponent(filter.category)}`}">Lire ses articles</a>` : ''}</div>`;
       return;
     }
     const noFeeds = !state.me.counts.feeds;
@@ -115,10 +115,10 @@ export async function render(view, query = '', topicParam = null) {
   };
 
   async function loadMore() {
-    if (loading || done) return;
+    if (disposed || loading || done) return;
     loading = true;
     try {
-      const first = !shown.size && !oldest;
+      const first = !loaded;
       let posts;
       if (ranked) {
         const qs = new URLSearchParams({ mode: 'pourtoi', offset: String(ranked.offset) });
@@ -145,15 +145,17 @@ export async function render(view, query = '', topicParam = null) {
         if (page.length) oldest = page[page.length - 1].id;
         done = page.length < 20;
       }
+      if (disposed) return;
       posts = posts.filter((p) => !shown.has(p.id));
       posts.forEach((p) => shown.add(p.id));
-      if (first) list.innerHTML = '';
-      if (first && !posts.length && done) empty();
+      loaded = true;
+      if (first) $('[data-feed-skeletons]', list)?.remove();
+      if (first && !shown.size && done) empty();
       list.insertAdjacentHTML('beforeend', posts.map((p) => postCard(p)).join(''));
       sentinel.hidden = done;
       if (first) watchPin();
     } catch (err) {
-      toastError(err);
+      if (!disposed) toastError(err);
     } finally {
       loading = false;
     }
@@ -181,9 +183,31 @@ export async function render(view, query = '', topicParam = null) {
 
   const io = new IntersectionObserver((entries) => entries.some((en) => en.isIntersecting) && loadMore(), { rootMargin: '600px' });
   io.observe(sentinel);
+  loadMore();
+  if (!filter.topic) {
+    api.get('/feeds').then(({ feeds }) => {
+      if (disposed) return;
+      selectedFeed = filter.feed ? feeds.find((f) => f.id === filter.feed) : null;
+      if (selectedFeed) {
+        const heading = $('.stage-head h1', view);
+        heading.textContent = selectedFeed.title;
+        heading.insertAdjacentHTML('afterend', '<div class="sub">les articles de cette source partagés dans ta bulle</div>');
+        if ($('.empty', list)) empty();
+        return;
+      }
+      const cats = [...new Set(feeds.map((f) => f.category))].sort((a, b) => a.localeCompare(b, 'fr'));
+      if (cats.length < 2) return;
+      const tabs = $('[data-feed-tabs]', view);
+      tabs.innerHTML = `<nav class="tabs fil-tabs" role="tablist" aria-label="Filtrer le fil par catégorie">${tab('#/', 'Tout', !filtered)}${cats.map((c) => tab(`#/fil?c=${encodeURIComponent(c)}`, c, filter.category === c)).join('')}</nav>`;
+      tabs.hidden = false;
+    }).catch(() => {});
+  }
   if (filtered) {
-    await loadMore();
-    return () => io.disconnect();
+    return () => {
+      disposed = true;
+      io.disconnect();
+      seen.disconnect();
+    };
   }
 
   // Résumé « pendant ton absence »
@@ -191,7 +215,7 @@ export async function render(view, query = '', topicParam = null) {
     .get('/digest')
     .then(({ digest }) => {
       const host = $('[data-digest-host]', view);
-      if (!digest || !host) return;
+      if (disposed || !digest || !host) return;
       host.innerHTML = digestCard(digest);
       $('[data-digest-close]', host).addEventListener('click', () => {
         host.innerHTML = '';
@@ -311,8 +335,8 @@ export async function render(view, query = '', topicParam = null) {
   });
 
   document.addEventListener('visibilitychange', watchPin);
-  await loadMore();
   return () => {
+    disposed = true;
     io.disconnect();
     seen.disconnect();
     document.removeEventListener('visibilitychange', watchPin);

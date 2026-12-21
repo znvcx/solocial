@@ -23,4 +23,10 @@
     else surface = true;
   });
   if (surface) root.setAttribute('data-custom-surface', '');
+
+  // La police peut arriver après le texte sans bloquer le rendu de la page.
+  var font = document.createElement('link');
+  font.rel = 'stylesheet';
+  font.href = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&display=swap';
+  document.head.appendChild(font);
 })();

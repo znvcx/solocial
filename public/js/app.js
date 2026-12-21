@@ -3,32 +3,17 @@ import { state, go, dispatchLive } from './state.js';
 import { avatar } from './avatar.js';
 import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ } from './ui.js';
 import { typingHtml, isMe, editInPlace, postCard, topicHref, budgetBanner, untilText, pollBlock, reactionsBar } from './components.js';
-import * as circleView from './views/circle.js';
-import { openSendDialog } from './views/circle.js';
 import { startPresence, stopPresence, onPresence } from './presence.js';
 import { drawBubble } from './bubble.js';
 import { applyAppearance } from './theme.js';
 import * as authView from './views/auth.js';
-import * as onboardingView from './views/onboarding.js';
-import * as feedView from './views/feed.js';
-import * as postView from './views/post.js';
-import * as profileView from './views/profile.js';
-import * as notificationsView from './views/notifications.js';
-import * as sourcesView from './views/sources.js';
-import * as discoverView from './views/discover.js';
-import * as settingsView from './views/settings.js';
-import * as adminConfigView from './views/adminConfig.js';
-import * as aboutView from './views/about.js';
-import * as articlesView from './views/articles.js';
-import * as readerView from './views/reader.js';
-import * as searchView from './views/search.js';
-import * as membersView from './views/members.js';
-import * as brainstormView from './views/brainstorm.js';
 import { startKeyboard } from './keyboard.js';
 import { clearOfflineArticles } from './offline.js';
 
 const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
-const topicView = { render: (view, topic) => feedView.render(view, '', topic) };
+const feedView = () => import('./views/feed.js');
+const profileView = () => import('./views/profile.js');
+const brainstormView = () => import('./views/brainstorm.js');
 
 const app = document.getElementById('app');
 let cleanup = null;
@@ -40,23 +25,23 @@ let streamRetryTimer = null;
 const routes = [
   [/^#?\/?$/, feedView, 'fil'],
   [/^#\/fil(\?.*)?$/, feedView, 'fil'],
-  [/^#\/sujet\/([^/?]+)$/, topicView, 'fil'],
-  [new RegExp(`^#/post/${UUID}$`, 'i'), postView, 'fil'],
-  [/^#\/articles(\?.*)?$/, articlesView, 'articles'],
-  [new RegExp(`^#/article/${UUID}$`, 'i'), readerView, 'articles'],
-  [/^#\/recherche(\?.*)?$/, searchView, 'recherche'],
-  [/^#\/membres$/, membersView, 'moi'],
+  [/^#\/sujet\/([^/?]+)$/, feedView, 'fil', (topic) => ['', topic]],
+  [new RegExp(`^#/post/${UUID}$`, 'i'), () => import('./views/post.js'), 'fil'],
+  [/^#\/articles(\?.*)?$/, () => import('./views/articles.js'), 'articles'],
+  [new RegExp(`^#/article/${UUID}$`, 'i'), () => import('./views/reader.js'), 'articles'],
+  [/^#\/recherche(\?.*)?$/, () => import('./views/search.js'), 'recherche'],
+  [/^#\/membres$/, () => import('./views/members.js'), 'moi'],
   [/^#\/atelier$/, brainstormView, 'atelier'],
   [new RegExp(`^#/atelier/${UUID}$`, 'i'), brainstormView, 'atelier'],
-  [/^#\/proches$/, circleView, 'proches'],
+  [/^#\/proches$/, () => import('./views/circle.js'), 'proches'],
   [/^#\/moi$/, profileView, 'moi'],
   [/^#\/@([\w]+)$/, profileView, ''],
-  [/^#\/notifications$/, notificationsView, 'notifications'],
-  [/^#\/sources(\?.*)?$/, sourcesView, 'sources'],
-  [/^#\/decouvrir$/, discoverView, 'decouvrir'],
-  [/^#\/reglages$/, settingsView, 'reglages'],
-  [/^#\/admin(?:\/(ia))?$/, adminConfigView, 'admin'],
-  [/^#\/a-propos$/, aboutView, ''],
+  [/^#\/notifications$/, () => import('./views/notifications.js'), 'notifications'],
+  [/^#\/sources(\?.*)?$/, () => import('./views/sources.js'), 'sources'],
+  [/^#\/decouvrir$/, () => import('./views/discover.js'), 'decouvrir'],
+  [/^#\/reglages$/, () => import('./views/settings.js'), 'reglages'],
+  [/^#\/admin(?:\/(ia))?$/, () => import('./views/adminConfig.js'), 'admin'],
+  [/^#\/a-propos$/, () => import('./views/about.js'), ''],
 ];
 
 async function route() {
@@ -74,7 +59,6 @@ async function route() {
   }
 
   if (!state.me) {
-    app.innerHTML = '';
     const nextCleanup = (await authView.render(app)) || null;
     if (seq !== routeSeq) nextCleanup?.();
     else cleanup = nextCleanup;
@@ -89,34 +73,54 @@ async function route() {
   // Seul l'hôte configure un moteur ; un proche entre même si la bulle est momentanément sans moteur (le bandeau le dit).
   if (hash.startsWith('#/bienvenue') || (!state.me.ai && state.me.bubble?.isOwner !== false)) {
     if (!hash.startsWith('#/bienvenue')) return go('#/bienvenue/1');
-    app.innerHTML = '';
     const step = hash.split('/')[2];
-    const nextCleanup = (await onboardingView.render(app, step === 'interets' ? step : Number(step) || 1)) || null;
-    if (seq !== routeSeq) nextCleanup?.();
-    else cleanup = nextCleanup;
+    try {
+      const { render } = await import('./views/onboarding.js');
+      if (seq !== routeSeq) return;
+      const root = document.createElement('div');
+      app.replaceChildren(root);
+      const nextCleanup = (await render(root, step === 'interets' ? step : Number(step) || 1)) || null;
+      if (seq !== routeSeq) nextCleanup?.();
+      else cleanup = nextCleanup;
+    } catch (err) {
+      if (seq === routeSeq) app.innerHTML = routeError(err);
+    }
     return;
   }
 
-  ensureShell();
   const match = routes.find(([re]) => re.test(hash));
   if (!match) return go('#/');
-  const [re, view, nav] = match;
-  const params = hash.match(re).slice(1);
+  const [re, loadView, nav, viewParams = (...params) => params] = match;
+  const params = viewParams(...hash.match(re).slice(1));
+  const shellCreated = ensureShell();
+  const shell = $('.shell');
+  shell.toggleAttribute('data-admin', nav === 'admin');
   $$('.nav a').forEach((a) => (a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-  const view$ = $('#view');
+  const oldView = $('#view');
+  const view$ = oldView.cloneNode(false);
+  oldView.replaceWith(view$);
   // Les pages de conversation (fil, post, profil) posent leurs bulles directement sur le fond ;
   // les autres pages gardent une feuille de verre.
-  view$.dataset.mode = [feedView, topicView, postView, profileView].includes(view) ? 'bulles' : 'feuille';
-  view$.innerHTML = '';
+  view$.dataset.mode = nav === 'fil' || loadView === profileView ? 'bulles' : 'feuille';
+  view$.setAttribute('aria-busy', 'true');
   window.scrollTo(0, 0);
   try {
-    const nextCleanup = (await view.render(view$, ...params)) || null;
+    const { render } = await loadView();
+    if (seq !== routeSeq) return;
+    const nextCleanup = (await render(view$, ...params)) || null;
     if (seq !== routeSeq) nextCleanup?.();
     else cleanup = nextCleanup;
   } catch (err) {
     if (seq !== routeSeq) return;
-    view$.innerHTML = `<div class="empty"><h2>Cette page ne s'est pas chargée</h2><p>${esc(err.message)}</p><a class="btn btn-quiet" href="#/">Revenir au fil</a></div>`;
+    view$.innerHTML = routeError(err);
+  } finally {
+    view$.removeAttribute('aria-busy');
+    if (shellCreated && shell.isConnected) refreshPersonas();
   }
+}
+
+function routeError(err) {
+  return `<div class="empty"><h2>Cette page ne s'est pas chargée</h2><p>${esc(err.message)}</p><a class="btn btn-quiet" href="#/">Revenir au fil</a></div>`;
 }
 
 // ---------------------------------------------------------------- shell
@@ -146,7 +150,7 @@ function ensureShell() {
           <span class="who"><strong>${esc(u.name)}</strong><span>@${esc(u.handle)}</span></span>
         </a>
       </nav>
-      <main class="stage" id="view" tabindex="-1"></main>
+      <div class="stage-slot"><main class="stage" id="view" tabindex="-1"></main></div>
       <aside class="aside" aria-label="Ta bulle">
         <section>
           <h2>Ta bulle</h2>
@@ -186,8 +190,8 @@ function ensureShell() {
   cloud.addEventListener('click', openTopic);
   cloud.addEventListener('keydown', openTopic);
   renderHumans();
-  refreshPersonas();
   applyPublicConfig(state.me?.config);
+  return true;
 }
 
 /** Les vrais gens de la bulle, avec qui est là en ce moment. Seul, on propose d'inviter. */
@@ -295,10 +299,12 @@ function renderCloud(interests = [], grew = null) {
 }
 
 export async function refreshPersonas() {
+  const me = state.me;
+  const el = $('[data-online]');
   try {
     const { personas } = await api.get('/personas');
+    if (me !== state.me) return;
     state.personas = personas;
-    const el = $('[data-online]');
     if (!el) return;
     if (!personas.length) {
       el.innerHTML = '<p class="aside-hint">Les membres de ta bulle arrivent…</p>';
@@ -606,7 +612,7 @@ app.addEventListener('click', async (e) => {
       }
       case 'send-post':
         e.stopPropagation();
-        return openSendDialog(postEl.dataset.postId);
+        return (await import('./views/circle.js')).openSendDialog(postEl.dataset.postId);
       case 'bookmark-post': {
         e.stopPropagation();
         const id = postEl.dataset.postId;
@@ -800,5 +806,9 @@ window.addEventListener('hashchange', route);
 })();
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  window.addEventListener('load', () => {
+    const register = () => navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('requestIdleCallback' in window) requestIdleCallback(register, { timeout: 2000 });
+    else setTimeout(register, 1000);
+  }, { once: true });
 }

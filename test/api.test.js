@@ -57,7 +57,7 @@ function internalIds(value, where = '') {
 before(async () => {
   server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, APP_SECRET: 'test-secret', ALLOW_PRIVATE_URLS: 'false' },
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, APP_SECRET: 'test-secret', ALLOW_PRIVATE_URLS: 'false', PUBLIC_ORIGIN: 'https://social.example.org' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', (d) => (logs += d));
@@ -88,6 +88,31 @@ test('en-têtes de sécurité et API non mise en cache', async () => {
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.match(r.headers.get('content-security-policy'), /object-src 'none'/);
   assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  assert.equal(r.headers.get('x-robots-tag'), 'noindex');
+});
+
+test('accueil public, URL canonique et sitemap cohérents', async () => {
+  const rootUrl = new URL('/', base);
+  const [home, robots, sitemap, alias, missing] = await Promise.all([
+    fetch(rootUrl),
+    fetch(new URL('robots.txt', rootUrl)),
+    fetch(new URL('sitemap.xml', rootUrl)),
+    fetch(new URL('index.html', rootUrl), { redirect: 'manual' }),
+    fetch(new URL('page-inconnue', rootUrl)),
+  ]);
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get('x-robots-tag'), null);
+  const html = await home.text();
+  assert.match(html, /<h1>Un réseau social rien que pour toi\.<\/h1>/);
+  assert.match(html, /rel="canonical" href="https:\/\/social\.example\.org\/"/);
+  assert.match(html, /property="og:image" content="https:\/\/social\.example\.org\/icons\/icon-512\.png"/);
+  assert.equal(robots.status, 200);
+  assert.match(await robots.text(), /^Sitemap: https:\/\/social\.example\.org\/sitemap\.xml$/m);
+  assert.equal(sitemap.status, 200);
+  assert.match(await sitemap.text(), /<loc>https:\/\/social\.example\.org\/<\/loc>/);
+  assert.equal(alias.status, 301);
+  assert.equal(new URL(alias.headers.get('location'), alias.url).href, rootUrl.href);
+  assert.equal(missing.status, 404);
 });
 
 test('les requêtes qui modifient exigent l’en-tête anti-CSRF', async () => {

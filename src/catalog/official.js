@@ -234,6 +234,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Un peu de rangement et plus de souplesse pour ta bulle : les moteurs et le suivi de consommation trouvent désormais leur place dans l’administration, et les résumés par courrier s’adaptent mieux à ton rythme — jusqu’à une fois par semaine ou par mois.`,
   },
+  {
+    version: '0.5.16',
+    topics: ['solocial', 'nouveautés'],
+    content: `Ton fil se met en place plus vite quand tu reviens, et l’administration a un peu plus de place pour respirer.`,
+  },
 ];
 
 /**

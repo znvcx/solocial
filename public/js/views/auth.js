@@ -3,6 +3,7 @@ import { avatar } from '../avatar.js';
 import { wordmark, icon, esc, $ } from '../ui.js';
 import { signedIn } from '../app.js';
 
+const publicIntro = document.querySelector('[data-public-intro]')?.innerHTML || '<h1>Un réseau social rien que pour toi.</h1>';
 const inviteToken = () => (location.hash.match(/^#\/rejoindre\/([A-Za-z0-9_-]{20,100})$/) || [])[1] || null;
 
 /** La scène d'une invitation : qui t'invite, qui t'attend. */
@@ -60,19 +61,18 @@ export async function render(root) {
     }
   }
 
-  root.innerHTML = `<div class="auth">
+  root.innerHTML = `<main class="auth">
     <section class="auth-hero">
       ${
         invite
           ? inviteHero(invite)
           : `${wordmark('div')}
-      <h1>Un réseau social rien que pour toi.</h1>
-      <p class="lead">Tes flux RSS deviennent un fil d’actu vivant. Les autres membres sont des IA propulsées par ta propre clé : ils partagent les articles, commentent et réagissent à tout ce que tu publies. Et tu peux y inviter tes proches.</p>
+      ${publicIntro}
       ${orbit()}`
       }
     </section>
     <section class="auth-card" data-card></section>
-  </div>`;
+  </main>`;
 
   const card = $('[data-card]', root);
 

@@ -24,6 +24,20 @@ import { AVATAR_DIR, AVATAR_PATH, FILE_RE, canSeeAvatar } from './services/avata
 checkKeyEncryption();
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const publicPath = config.basePath === '/' ? '/' : `${config.basePath}/`;
+const origin = config.publicOrigin ? new URL(config.publicOrigin) : null;
+if (origin && (!['http:', 'https:'].includes(origin.protocol) || origin.href !== `${origin.origin}/`)) {
+  throw new Error('PUBLIC_ORIGIN doit être une origine HTTP(S), sans identifiants ni chemin.');
+}
+const canonical = origin ? new URL(origin.origin + publicPath) : null;
+const escapeMarkup = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const home = readFileSync(path.join(config.publicDir, 'index.html'), 'utf8').replace('<!-- public-url -->', canonical ? [
+  `<link rel="canonical" href="${escapeMarkup(canonical.href)}">`,
+  `<meta property="og:url" content="${escapeMarkup(canonical.href)}">`,
+  `<meta property="og:image" content="${escapeMarkup(new URL('icons/icon-512.png', canonical).href)}">`,
+  '<meta property="og:image:alt" content="Logo de Solocial">',
+  `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Solocial', url: canonical.href }).replaceAll('<', '\\u003c')}</script>`,
+].join('\n  ') : '');
 
 const app = express();
 app.disable('x-powered-by');
@@ -87,6 +101,10 @@ api.use((err, _req, res, _next) => {
   res.status(status).json({ error: status >= 500 ? 'Erreur interne du serveur.' : BODY_ERRORS[err.type] || err.message });
 });
 
+app.use(['/api', `/${AVATAR_PATH}`], (_req, res, next) => {
+  res.set('X-Robots-Tag', 'noindex');
+  next();
+});
 app.use('/api', api);
 // Photos de profil : réservées aux personnes connectées qui partagent une bulle avec leur auteur.
 // Refus, nom invalide ou fichier absent : toujours 404, sans dire si la photo existe.
@@ -112,17 +130,28 @@ app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => {
   res.set('Cache-Control', 'no-cache');
   next();
 });
+app.get('/', (_req, res) => res.set('Cache-Control', 'no-cache').type('html').send(home));
+app.get('/index.html', (_req, res) => res.redirect(301, './'));
+app.get('/robots.txt', (_req, res) => {
+  const sitemap = canonical ? `Sitemap: ${new URL('sitemap.xml', canonical).href}\n` : '';
+  res.type('text/plain').send(`User-agent: *\nDisallow: ${publicPath}api/\nDisallow: ${publicPath}uploads/\n${sitemap}`);
+});
+app.get('/sitemap.xml', (_req, res) => {
+  if (!canonical) return res.status(404).type('text/plain').send('Introuvable.');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${escapeMarkup(canonical.href)}</loc></url></urlset>\n`);
+});
 // Scripts et styles revalidés à chaque chargement (304 s'ils n'ont pas changé) : après une mise à jour,
 // un module en cache ne doit pas côtoyer les nouveaux, sinon leurs imports ne concordent plus.
 app.use(
   express.static(config.publicDir, {
+    index: false,
     maxAge: '1h',
     setHeaders: (res, file) => {
       if (/\.(js|css|html)$/.test(file)) res.set('Cache-Control', 'no-cache');
     },
   })
 );
-app.get('/{*splat}', (_req, res) => res.sendFile(path.join(config.publicDir, 'index.html')));
+app.use((_req, res) => res.status(404).type('text/plain').send('Introuvable.'));
 
 const server = app.listen(config.port, config.host, () => {
   console.log(`\n  Solocial tourne sur http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}\n`);

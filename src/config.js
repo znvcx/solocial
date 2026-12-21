@@ -57,6 +57,7 @@ export const config = {
   feedIntervalMin: int(process.env.FEED_INTERVAL_MIN, 15),
   // Chemin public de l'application derrière le proxy (ex. /solocial). Sert à limiter le cookie de session.
   basePath: '/' + (process.env.BASE_PATH || '').replace(/^\/+|\/+$/g, ''),
+  publicOrigin: process.env.PUBLIC_ORIGIN?.trim() || '',
   // Minutes sans signe de présence (onglet visible + interaction) avant que la bulle ne s'endorme.
   idleMinutes: int(process.env.IDLE_MINUTES, 5),
   maxPostsPerFetch: int(process.env.MAX_POSTS_PER_FETCH, 4),

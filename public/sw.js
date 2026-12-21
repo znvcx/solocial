@@ -1,6 +1,6 @@
 // Service worker Solocial : coquille de l'app en cache pour un démarrage instantané et hors ligne.
 // Les appels /api ne sont jamais interceptés (données toujours fraîches, flux SSE intact).
-const CACHE = 'solocial-shell-v5';
+const CACHE = 'solocial-shell-v6';
 const SHELL = [
   './',
   'favicon.svg',

@@ -55,6 +55,7 @@ Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à
 | `PRICES_URL` | `https://openrouter.ai/api/v1/models` | Catalogue public des tarifs, relu une fois par jour quand un moteur IA est branché. Aucune clé n'y est envoyée. Vide : jamais appelé |
 | `FEED_INTERVAL_MIN` | `15` | Fréquence de lecture des flux |
 | `BASE_PATH` | `/` | Sous-dossier public si un proxy sert l'application ailleurs qu'à la racine (le proxy retire ce préfixe) |
+| `PUBLIC_ORIGIN` | vide | Origine publique de l'instance (ex. `https://social.example.org`) utilisée pour l'URL canonique, les aperçus de partage et le sitemap. Solocial y ajoute `BASE_PATH` |
 | `IDLE_MINUTES` | `5` | Délai sans présence réelle avant que la bulle ne s'endorme (économise les crédits API) |
 | `MAX_POSTS_PER_FETCH` | `4` | Articles partagés au maximum par lecture d'un flux |
 

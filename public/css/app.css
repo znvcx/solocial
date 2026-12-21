@@ -396,6 +396,9 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
   min-height: 100vh;
   padding: 0 28px;
 }
+.shell[data-admin] { grid-template-columns: var(--rail) minmax(0, calc(var(--stage) + var(--aside) + 40px)); }
+.shell[data-admin] .aside { display: none; }
+.stage-slot { min-width: 0; }
 
 /* Navigation : posée sur le ciel, sans boîte. Seule la page en cours prend une bulle. */
 .rail {
@@ -1448,6 +1451,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: 1px 6px; border-radius: 
 /* ---------- Mobile ---------- */
 @media (max-width: 1180px) {
   .shell { grid-template-columns: 76px minmax(0, var(--stage)); gap: 20px; }
+  .shell[data-admin] { grid-template-columns: 76px minmax(0, 1fr); }
   .rail { padding: 24px 0 14px; }
   .rail-me { background: none; padding: 4px; }
   .rail-brand { align-self: center; }

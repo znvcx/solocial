@@ -6,7 +6,7 @@ import { rateLimit } from '../lib/auth.js';
 import { viewerOf } from '../lib/bubble.js';
 import { listArticles, getArticle, articleCounts, scopeWhere, unreadTotal, cachedFullText, cursorRow, markArticle, MARKS_JOIN, READ_AT } from '../services/articles.js';
 import { rankedArticles, articleTopics } from '../services/ranking.js';
-import { bumpInterests, hasAI, getContext } from '../services/settings.js';
+import { bumpInterests, needAI, getContext } from '../services/settings.js';
 import { extractPage, blocksText } from '../services/reader.js';
 import { summarizeArticle, digestArticles } from '../services/brain.js';
 
@@ -124,7 +124,7 @@ router.get('/:id/full', async (req, res) => {
 });
 
 function requireAiContext(bubbleId, msg) {
-  if (!hasAI(bubbleId)) throw new HttpError(400, msg);
+  needAI(bubbleId, msg);
   const ctx = getContext(bubbleId);
   if (!ctx) throw new HttpError(400, 'Aucun moteur IA valide disponible.');
   return ctx;
@@ -137,7 +137,7 @@ const digestCache = new Map();
 router.post('/:id/summary', async (req, res) => {
   const row = bubbleArticle(req, req.params.id);
   if (row.ai_summary) return res.json({ summary: row.ai_summary, cached: true });
-  const ctx = requireAiContext(req.bubbleId, 'Configure un moteur IA dans Réglages pour résumer cet article.');
+  const ctx = requireAiContext(req.bubbleId, 'pour résumer cet article');
   rateLimit(`summary:${req.user.id}`, 30, 3600_000);
 
   let job = summaryInFlight.get(row.id);
@@ -166,7 +166,7 @@ router.post('/:id/summary', async (req, res) => {
 
 /** Synthèse des derniers titres non lus (n'envoie que les titres pour économiser les jetons). */
 router.post('/digest', async (req, res) => {
-  const ctx = requireAiContext(req.bubbleId, 'Configure un moteur IA dans Réglages.');
+  const ctx = requireAiContext(req.bubbleId, 'pour obtenir cette synthèse');
   rateLimit(`digest:${req.user.id}`, 15, 3600_000);
 
   const scope = readScope(req.bubbleId, { ...req.body, view: 'unread' });

@@ -1,12 +1,49 @@
 import { q, tx, now } from '../db/index.js';
 import { apiKeyContext, decrypt, encrypt, isLegacyCipher } from '../lib/crypto.js';
-import { emit } from '../lib/events.js';
+import { emit, emitAll } from '../lib/events.js';
 import { emitBubble } from '../lib/bubble.js';
+import { currentActor } from '../lib/actor.js';
 import { uuidOf } from '../lib/ids.js';
+import { HttpError } from '../lib/util.js';
 import { PROVIDERS } from '../llm/index.js';
 import { priceFor, knownPrice, refreshPrices, vendorOf } from '../llm/pricing.js';
 
-// ---------------------------------------------------------------- moteurs IA (plusieurs par utilisateur)
+// ---------------------------------------------------------------- moteurs IA
+// Une clé appartient à une personne (user_id) ou à l'instance (user_id NULL, gérée par l'administrateur).
+
+const personOf = (id) => q.one('SELECT id, bubble_id, instance_admin, instance_keys FROM users WHERE id = ?', id);
+const hasKeys = (owner) => !!q.one('SELECT 1 FROM ai_keys WHERE user_id IS ? LIMIT 1', owner);
+
+/** Droit d'utiliser les clés de l'instance : l'administrateur toujours, les autres selon son choix. */
+export const hasInstanceAccess = (user) => !!user && (!!user.instance_admin || !!user.instance_keys);
+export const instanceHasKeys = () => hasKeys(null);
+
+/**
+ * Sur quelles clés écrire pour cette bulle, et à qui compter la dépense. Dans l'ordre :
+ * la clé personnelle de la personne qui agit, celle de l'hôte de la bulle, puis celles de l'instance si elle y a droit.
+ * Sans personne derrière (vie autonome de la bulle), c'est l'hôte. owner : propriétaire des clés (null = l'instance).
+ */
+export function engineSource(bubbleId, actorId = currentActor()) {
+  const host = personOf(bubbleId);
+  if (!host) return null;
+  const actor = actorId && actorId !== bubbleId ? personOf(actorId) : null;
+  const who = actor?.bubble_id === bubbleId ? actor : host;
+  if (hasKeys(who.id)) return { payer: who.id, owner: who.id };
+  if (who !== host && hasKeys(host.id)) return { payer: host.id, owner: host.id };
+  if (hasInstanceAccess(who) && instanceHasKeys()) return { payer: who.id, owner: null };
+  return null;
+}
+
+/** Même règle en SQL, pour l'hôte seul (alias : la table users) : quelles bulles peuvent vivre toutes seules. */
+export const hostHasAI = (alias) => `(EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id = ${alias}.id)
+  OR ((${alias}.instance_admin = 1 OR ${alias}.instance_keys = 1) AND EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id IS NULL)))`;
+
+/** Refus clair quand personne ne peut écrire : il manque une clé, ou le droit d'utiliser celles de l'instance. */
+export function needAI(bubbleId, what) {
+  if (hasAI(bubbleId)) return;
+  const who = personOf(currentActor() ?? bubbleId);
+  throw new HttpError(400, instanceHasKeys() && !hasInstanceAccess(who) ? `Ajoute ta clé IA dans Réglages ${what}.` : `Configure un moteur IA dans Réglages ${what}.`);
+}
 
 function toAI(row) {
   let apiKey = null;
@@ -60,8 +97,9 @@ export function keyLabel(row) {
   return `${PROVIDERS[row.provider]?.label || row.provider} · ${row.model}`;
 }
 
-export const hasAI = (userId) => !!q.one('SELECT 1 FROM ai_keys WHERE user_id = ?', userId);
-export const listKeyRows = (userId) => q.all('SELECT * FROM ai_keys WHERE user_id = ? ORDER BY is_default DESC, id', userId);
+export const hasAI = (bubbleId) => !!engineSource(bubbleId);
+/** Moteurs d'une personne, ou de l'instance (owner null). */
+export const listKeyRows = (owner) => q.all('SELECT * FROM ai_keys WHERE user_id IS ? ORDER BY is_default DESC, id', owner);
 
 /** Moteur par défaut, ou à défaut le premier moteur en état de marche. */
 function defaultRow(userId) {
@@ -69,26 +107,32 @@ function defaultRow(userId) {
   return rows.find((r) => r.is_default && r.status === 'ok') || rows.find((r) => r.status === 'ok') || rows[0] || null;
 }
 
-/** Contexte pour parler au LLM au nom d'un utilisateur (moteur par défaut). */
-export function getContext(userId) {
-  const user = q.one('SELECT * FROM users WHERE id = ?', userId);
-  const row = user && defaultRow(userId);
-  return row ? { user, ai: toAI(row) } : null;
+/** Contexte pour parler au LLM au nom d'une bulle (moteur par défaut). user : l'hôte ; payer : à qui compter l'appel. */
+export function getContext(bubbleId) {
+  const user = q.one('SELECT * FROM users WHERE id = ?', bubbleId);
+  const source = user && engineSource(bubbleId);
+  return source ? { user, ...source, ai: toAI(defaultRow(source.owner)) } : null;
 }
 
 /** Chaque persona écrit avec son propre moteur ; si celui-ci est en panne, il emprunte le moteur par défaut. */
 export function contextFor(ctx, persona) {
-  if (!persona?.ai_key_id) return ctx;
+  if (!persona) return ctx;
+  if (ctx.owner !== undefined && ctx.owner !== ctx.user.id) {
+    // Clés d'un proche ou de l'instance : les membres n'y sont pas affectés, on les répartit de façon stable.
+    const rows = listKeyRows(ctx.owner).filter((r) => r.status === 'ok');
+    return rows.length ? { ...ctx, ai: toAI(rows[persona.id % rows.length]) } : ctx;
+  }
+  if (!persona.ai_key_id) return ctx;
   const row = q.one('SELECT * FROM ai_keys WHERE id = ? AND user_id = ?', persona.ai_key_id, ctx.user.id);
   if (!row || row.status !== 'ok') return ctx;
   return { ...ctx, ai: toAI(row) };
 }
 
 /** Contexte qui force un moteur précis, même en erreur (pour le tester). */
-export function contextForKey(userId, keyId) {
+export function contextForKey(userId, keyId, owner = userId) {
   const user = q.one('SELECT * FROM users WHERE id = ?', userId);
-  const row = q.one('SELECT * FROM ai_keys WHERE id = ? AND user_id = ?', keyId, userId);
-  return user && row ? { user, ai: { ...toAI(row), status: 'ok' } } : null;
+  const row = q.one('SELECT * FROM ai_keys WHERE id = ? AND user_id IS ?', keyId, owner);
+  return user && row ? { user, payer: userId, owner, ai: { ...toAI(row), status: 'ok' } } : null;
 }
 
 export function publicKey(row) {
@@ -110,29 +154,48 @@ export function publicKey(row) {
   };
 }
 
-export function publicKeys(userId) {
-  const rows = listKeyRows(userId);
+export function publicKeys(owner) {
+  const rows = listKeyRows(owner);
   // En arrière-plan : un vrai moteur garde un tarif à jour, une bulle en mode démo n'appelle personne.
   if (rows.some((r) => r.provider !== 'demo')) refreshPrices();
   return rows.map(publicKey);
 }
 
-/** Ce qu'un proche voit des moteurs de l'hôte : leur état, jamais leur clé, leur adresse, leur coût ni leur erreur. */
-export const sharedKeys = (bubbleId) =>
-  listKeyRows(bubbleId).map((row) => ({ id: row.uuid, provider: row.provider, label: keyLabel(row), isDefault: !!row.is_default, status: row.status, shared: true }));
+/** Ce qu'on voit des moteurs d'un autre (l'hôte, ou l'instance) : leur état, jamais leur clé, leur adresse, leur coût ni leur erreur. */
+export const sharedKeys = (owner) =>
+  listKeyRows(owner).map((row) => ({ id: row.uuid, provider: row.provider, label: keyLabel(row), isDefault: !!row.is_default, status: row.status, shared: true }));
 
-export function markKeyError(userId, keyId, err) {
-  const r = q.run("UPDATE ai_keys SET status = 'error', last_error = ?, last_error_at = ? WHERE id = ? AND user_id = ?", err.message, now(), keyId, userId);
+const admins = () => q.all('SELECT id FROM users WHERE instance_admin = 1').map((r) => r.id);
+
+/** Le détail de la panne ne va qu'à qui peut la réparer : le propriétaire de la clé, ou l'administrateur pour l'instance. */
+export function markKeyError(owner, keyId, err) {
+  const r = q.run("UPDATE ai_keys SET status = 'error', last_error = ?, last_error_at = ? WHERE id = ? AND user_id IS ?", err.message, now(), keyId, owner);
   if (!r.changes) return;
   const row = q.one('SELECT * FROM ai_keys WHERE id = ?', keyId);
-  emit(userId, 'ai:error', { keyId: row.uuid, label: keyLabel(row), message: err.message });
-  emitBubble(userId, 'ai:error', { keyId: row.uuid, label: keyLabel(row) }, { except: userId });
+  const state = { keyId: row.uuid, label: keyLabel(row) };
+  if (owner === null) emitAll('ai:error', state);
+  else emitBubble(owner, 'ai:error', state, { except: owner });
+  for (const id of owner === null ? admins() : [owner]) emit(id, 'ai:error', { ...state, message: err.message });
 }
 
-export function markKeyOk(userId, keyId) {
-  const r = q.run("UPDATE ai_keys SET status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ? AND user_id = ? AND status <> 'ok'", keyId, userId);
-  if (r.changes) emitBubble(userId, 'ai:ok', { keyId: uuidOf('ai_keys', keyId) });
+export function markKeyOk(owner, keyId) {
+  const r = q.run("UPDATE ai_keys SET status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ? AND user_id IS ? AND status <> 'ok'", keyId, owner);
+  if (!r.changes) return;
+  const state = { keyId: uuidOf('ai_keys', keyId) };
+  if (owner === null) return emitAll('ai:ok', state);
+  emitBubble(owner, 'ai:ok', state, { except: owner });
+  emit(owner, 'ai:ok', state);
 }
+
+const SUSPENDED = 'suspendu : clé refusée';
+
+/** Plus aucun moteur valide pour la personne derrière ces jobs : on les suspend plutôt que d'accumuler les échecs. */
+export const suspendJobs = (bubbleId, actorId) =>
+  q.run("UPDATE jobs SET status = 'failed', last_error = ? WHERE user_id = ? AND actor_id IS ? AND status = 'queued' AND type <> 'persona_like'", SUSPENDED, bubbleId, actorId);
+
+/** Un moteur est de nouveau disponible pour cette personne (null : pour tout le monde) : ses jobs suspendus repartent. */
+export const resumeJobs = (userId) =>
+  q.run("UPDATE jobs SET status = 'queued', attempts = 0, run_at = ? WHERE status = 'failed' AND last_error = ? AND (? IS NULL OR user_id = ? OR actor_id = ?)", now(), SUSPENDED, userId, userId, userId);
 
 /** Le moteur le moins chargé, pour un nouveau persona. */
 export function leastLoadedKey(userId) {

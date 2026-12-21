@@ -3,7 +3,7 @@ import { q, now } from '../db/index.js';
 import { HttpError } from '../lib/util.js';
 import { resolveFeed, fetchFeed, previewFeed } from '../services/rss.js';
 import { assertPublicUrl } from '../lib/net.js';
-import { hasAI } from '../services/settings.js';
+import { hasAI, needAI } from '../services/settings.js';
 import { catalog, search, parseOpml } from '../services/discover.js';
 import { enqueue } from '../engine/jobs.js';
 import { rateLimit } from '../lib/auth.js';
@@ -246,7 +246,7 @@ router.post('/:id/refresh', async (req, res) => {
   rateLimit(`refresh:${req.user.id}`, 30, 10 * 60_000);
   const feed = q.one('SELECT * FROM feeds WHERE id = ? AND user_id = ?', idOf('feeds', req.params.id), req.bubbleId);
   if (!feed) throw new HttpError(404, 'Flux introuvable.');
-  if (!hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA avant de lire tes flux.');
+  needAI(req.bubbleId, 'avant de lire tes flux');
   const result = await fetchFeed(feed, { initial: !feed.last_fetched_at });
   res.json({ result, feed: toFeed(feedOf(req, feed.id), req) });
 });

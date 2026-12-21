@@ -3,9 +3,9 @@ import { state } from '../state.js';
 import { stageHead } from '../components.js';
 import { esc, icon, toast, toastError, fullDate, $, $$ } from '../ui.js';
 import { applyPublicConfig } from '../app.js';
-import { mountEngines } from './aiform.js';
-import { mountUsage } from './usage.js';
-import { mountBudget } from './budget.js';
+import { avatar } from '../avatar.js';
+import { mountEngines, instanceScope } from './aiform.js';
+import { mountUsage, money } from './usage.js';
 
 const REDACTED = '__REDACTED__';
 const ACTION_LABELS = {
@@ -171,13 +171,76 @@ function renderControl(def, val, hasSecretDraft) {
   }
 }
 
+// Onglets réservés à l'administrateur de l'instance (les co-hôtes de sa bulle n'ont que la configuration).
+const ADMIN_TABS = ['ia', 'comptes'];
+
+function accountRow(u) {
+  const keys = u.ownKeys ? `${u.ownKeys} clé${u.ownKeys > 1 ? 's' : ''} personnelle${u.ownKeys > 1 ? 's' : ''}` : 'pas de clé personnelle';
+  const how = u.ownKeys ? 'utilise sa clé' : u.instanceKeys ? 'utilise les clés de l’instance' : u.host ? `dépend de ${esc(u.host)}` : 'doit ajouter sa clé';
+  return `<div class="account" data-account="${esc(u.id)}">
+    ${avatar(u, 40)}
+    <div class="account-info">
+      <strong>${esc(u.name)}${u.self ? ' <span class="chip small">toi</span>' : ''}${u.admin ? ' <span class="chip small">administrateur</span>' : ''}</strong>
+      <span class="note">${esc(u.email)}${u.host ? ` · dans la bulle de ${esc(u.host)}` : ''}</span>
+      <span class="note">${keys}, ${how}${u.month.calls ? ` · ${money(u.month.cost)} ce mois-ci sur l’instance` : ''}</span>
+    </div>
+    <div class="account-acts">
+      <label class="check"><input type="checkbox" data-access${u.instanceKeys ? ' checked' : ''}${u.admin ? ' disabled' : ''}> <span>Clés de l’instance</span></label>
+      <button class="btn btn-ghost btn-small" type="button" data-admin-role>${u.admin ? 'Retirer l’administration' : 'Nommer administrateur'}</button>
+    </div>
+  </div>`;
+}
+
+/** Comptes de l'instance : qui peut utiliser ses clés, qui l'administre. */
+async function mountAccounts(root) {
+  let users = [];
+  const paint = () => (root.innerHTML = `<div class="accounts">${users.map(accountRow).join('')}</div>`);
+  const save = async (id, patch, done) => {
+    try {
+      users = (await api.patch(`/admin/instance/users/${id}`, patch)).users;
+      toast(done);
+    } catch (err) {
+      toastError(err);
+    }
+    paint();
+  };
+  root.addEventListener('change', (e) => {
+    if (!e.target.matches('[data-access]')) return;
+    const u = users.find((x) => x.id === e.target.closest('[data-account]').dataset.account);
+    e.target.disabled = true;
+    save(u.id, { instanceKeys: e.target.checked }, e.target.checked ? `${esc(u.name)} peut utiliser les clés de l’instance.` : `${esc(u.name)} n’utilise plus les clés de l’instance.`);
+  });
+  root.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-admin-role]');
+    if (!b) return;
+    const u = users.find((x) => x.id === b.closest('[data-account]').dataset.account);
+    const ok = await confirmDialog(
+      u.admin ? `Retirer l’administration à ${u.name} ?` : `Nommer ${u.name} administrateur ?`,
+      u.admin ? 'Cette personne n’aura plus accès à la configuration, aux clés de l’instance ni aux comptes.' : 'Cette personne pourra tout régler ici : configuration, clés de l’instance et comptes, y compris le tien.',
+      u.admin ? 'Retirer' : 'Nommer administrateur',
+      { danger: true }
+    );
+    if (!ok) return;
+    b.disabled = true;
+    await save(u.id, { admin: !u.admin }, 'Droits enregistrés');
+    // On vient peut-être de se retirer soi-même : la page se recharge avec les bons droits.
+    if (u.self) location.reload();
+  });
+  try {
+    users = (await api.get('/admin/instance/users')).users;
+    paint();
+  } catch (err) {
+    root.innerHTML = `<p class="form-error">${esc(err.message)}</p>`;
+  }
+}
+
 export async function render(view, initialTab = null) {
-  if (!state.me?.bubble?.isAdmin) {
+  if (!state.me?.canConfigure) {
     view.innerHTML = `${stageHead('Administration', { back: true })}
       <div class="empty"><h2>Accès réservé</h2><p>Ce panneau de configuration est strictement réservé aux administrateurs de l’instance.</p><a class="btn btn-quiet" href="#/reglages">Revenir aux réglages</a></div>`;
     return null;
   }
-  const owner = !!state.me?.bubble?.isOwner;
+  const admin = !!state.me.isInstanceAdmin;
 
   view.innerHTML = `${stageHead('Configuration', { sub: 'Chargement des paramètres…', back: true })}<div class="empty">Chargement…</div>`;
 
@@ -194,7 +257,7 @@ export async function render(view, initialTab = null) {
   let savedValues = Object.fromEntries(Object.entries(payload.values).map(([k, v]) => [k, deepClone(v)]));
   let draft = {}; // { key: newValue }
   let fieldErrors = {};
-  let activeTab = initialTab === 'ia' && owner ? 'ia' : payload.sections[0]?.id || 'all';
+  let activeTab = admin && ADMIN_TABS.includes(initialTab) ? initialTab : payload.sections[0]?.id || 'all';
   let search = '';
   let onlyModified = false;
   let previewMode = false;
@@ -326,7 +389,7 @@ export async function render(view, initialTab = null) {
     if (diffBtn) diffBtn.hidden = dirty.length === 0;
     $$('[data-tab]', view).forEach((btn) => {
       const tid = btn.dataset.tab;
-      const count = tid === 'history' || tid === 'ia' ? 0 : payload.schema.filter((d) => (tid === 'all' || d.section === tid) && isDirty(d.key)).length;
+      const count = tid === 'history' || ADMIN_TABS.includes(tid) ? 0 : payload.schema.filter((d) => (tid === 'all' || d.section === tid) && isDirty(d.key)).length;
       const dot = btn.querySelector('.cfg-tab-count');
       if (dot) {
         dot.textContent = count || '';
@@ -365,7 +428,7 @@ export async function render(view, initialTab = null) {
     };
 
     const visibleSections =
-      activeTab === 'history' || activeTab === 'ia'
+      activeTab === 'history' || ADMIN_TABS.includes(activeTab)
         ? []
         : payload.sections
             .filter((s) => activeTab === 'all' || filtering || s.id === activeTab)
@@ -385,7 +448,7 @@ export async function render(view, initialTab = null) {
         </div>`,
       })}
 
-      <div class="cfg-toolbar"${activeTab === 'ia' ? ' hidden' : ''}>
+      <div class="cfg-toolbar"${ADMIN_TABS.includes(activeTab) ? ' hidden' : ''}>
         <div class="cfg-search">
           ${icon.search}
           <input class="input" type="search" placeholder="Rechercher un paramètre (libellé, clé, aide)…" value="${esc(search)}" data-search aria-label="Rechercher un paramètre">
@@ -401,6 +464,8 @@ export async function render(view, initialTab = null) {
       </div>
 
       <nav class="cfg-tabs" role="tablist" aria-label="Domaines de configuration">
+        ${admin ? `<button type="button" role="tab" class="cfg-tab" data-tab="ia" aria-selected="${activeTab === 'ia'}">${icon.spark}<span>Clés de l’instance</span></button>
+        <button type="button" role="tab" class="cfg-tab" data-tab="comptes" aria-selected="${activeTab === 'comptes'}">${icon.people}<span>Comptes</span></button>` : ''}
         ${payload.sections
           .map(
             (s) => `<button type="button" role="tab" class="cfg-tab" data-tab="${esc(s.id)}" aria-selected="${activeTab === s.id}">
@@ -408,7 +473,6 @@ export async function render(view, initialTab = null) {
             </button>`
           )
           .join('')}
-        ${owner ? `<button type="button" role="tab" class="cfg-tab" data-tab="ia" aria-selected="${activeTab === 'ia'}">${icon.spark}<span>Moteurs IA &amp; budget</span></button>` : ''}
         <button type="button" role="tab" class="cfg-tab" data-tab="all" aria-selected="${activeTab === 'all'}">
           <span>Tout voir</span><span class="cfg-tab-count" hidden></span>
         </button>
@@ -419,20 +483,22 @@ export async function render(view, initialTab = null) {
 
       <div class="cfg-body">
         ${
-          activeTab === 'ia' && owner
+          activeTab === 'ia' && admin
             ? `<section class="section">
-                <h2>Moteurs IA</h2>
-                <p class="lead">Chaque texte de la bulle est écrit avec tes clés. Elles sont chiffrées sur le serveur et jamais renvoyées au navigateur. Branche plusieurs fournisseurs ou modèles pour des membres aux voix plus variées.</p>
+                <h2>Clés de l’instance</h2>
+                <p class="lead">Elles servent aux comptes que tu autorises et qui n’ont pas leur propre clé. Toi seul peux les gérer ; elles sont chiffrées sur le serveur et jamais renvoyées au navigateur. Ta clé personnelle, elle, se règle dans <a href="#/reglages">Réglages</a>.</p>
                 <div data-engines></div>
               </section>
               <section class="section">
-                <h2>Budget</h2>
-                <p class="lead">Un plafond de dépense pour ne jamais avoir de mauvaise surprise sur la facture de ton fournisseur.</p>
-                <div data-budget></div>
-              </section>
-              <section class="section">
-                <h2>Consommation</h2>
+                <h2>Consommation de l’instance</h2>
+                <p class="lead">Tous comptes confondus. Le plafond mensuel se règle dans « Intégrations &amp; API ».</p>
                 <div data-usage></div>
+              </section>`
+            : activeTab === 'comptes' && admin
+              ? `<section class="section">
+                <h2>Comptes</h2>
+                <p class="lead">Choisis qui peut utiliser les clés de l’instance. Une clé personnelle passe toujours en premier.</p>
+                <div data-accounts></div>
               </section>`
             : activeTab === 'history'
               ? renderHistory()
@@ -472,17 +538,14 @@ export async function render(view, initialTab = null) {
     `;
     bindEvents();
     drawChrome();
-    if (activeTab === 'ia' && owner) {
-      const refreshUsage = mountUsage($('[data-usage]', view));
-      const refreshBudget = mountBudget($('[data-budget]', view));
-      // Un tarif corrigé change la dépense estimée, donc les jauges du budget.
-      mountEngines($('[data-engines]', view), {
-        onChange: () => {
-          refreshUsage();
-          refreshBudget();
-        },
-      }).catch((err) => toastError(err));
+    if (activeTab === 'ia' && admin) {
+      const refreshUsage = mountUsage($('[data-usage]', view), { url: '/admin/instance/ai/usage' });
+      const root = $('[data-engines]', view);
+      instanceScope()
+        .then((scope) => mountEngines(root, { scope, optional: true, onChange: refreshUsage }))
+        .catch((err) => toastError(err));
     }
+    if (activeTab === 'comptes' && admin) mountAccounts($('[data-accounts]', view));
   }
 
   function openDiffAndPublish() {

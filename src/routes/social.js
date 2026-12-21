@@ -23,7 +23,7 @@ import { viewerOf, isAdmin, humanByHandle, publicHuman, emitBubble } from '../li
 import { searchAll } from '../services/search.js';
 import { listPosts } from '../services/posts.js';
 import { listNotifications, unreadCount } from '../services/notifications.js';
-import { topInterests, bubbleInterests, hasAI, keyLabel, setInterest, bumpInterests } from '../services/settings.js';
+import { topInterests, bubbleInterests, needAI, keyLabel, setInterest, bumpInterests } from '../services/settings.js';
 import { digest } from '../services/circle.js';
 import { plan as planLife } from '../engine/life.js';
 import { publicRelation, setRelation, stepRelation, resetRelation, notableRelations, hostileAllowed } from '../services/relations.js';
@@ -316,7 +316,7 @@ const lastNudge = new Map();
 router.post('/life/nudge', (req, res) => {
   const t = lastNudge.get(req.bubbleId) || 0;
   if (Date.now() - t < 20_000) throw new HttpError(429, 'Ta bulle se réveille déjà. Patiente quelques secondes.');
-  if (!hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA pour réveiller ta bulle.');
+  needAI(req.bubbleId, 'pour réveiller ta bulle');
   lastNudge.set(req.bubbleId, Date.now());
   planLife(req.bubbleId);
   planLife(req.bubbleId);

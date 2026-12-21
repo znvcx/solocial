@@ -127,7 +127,8 @@ test('bulle partagée : de l’invitation au départ', async () => {
   // Pas de clé exposée à un proche, mais l'état du moteur, oui.
   assert.ok(kidMe.ai, 'le proche voit le moteur de la bulle');
   assert.ok(!('baseUrl' in kidMe.ai) && !('usage' in kidMe.ai));
-  assert.equal((await kid('GET', '/settings/ai/usage')).status, 403);
+  assert.deepEqual((await kid('GET', '/settings/ai/usage')).data.keys, [], 'il ne voit que sa propre consommation');
+  assert.equal((await kid('GET', '/admin/instance/ai/keys')).status, 403);
 
   // Photo de profil du proche : visible dans sa bulle, pas ailleurs.
   const sharp = (await import('sharp')).default;

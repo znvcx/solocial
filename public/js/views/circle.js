@@ -66,7 +66,7 @@ export async function render(view) {
         isAdmin()
           ? `<section class="section" data-invite>
               <h2>Inviter quelqu’un</h2>
-              <p class="lead">Un lien suffit : la personne crée son compte et entre directement dans ta bulle, sans clé API à fournir. Vous verrez les mêmes articles et les mêmes discussions, mais chacun aura son fil <b>Pour toi</b>, ses centres d’intérêt, ses notifications et ses lectures.</p>
+              <p class="lead">Un lien suffit : la personne crée son compte et entre directement dans ta bulle. Vous verrez les mêmes articles et les mêmes discussions, mais chacun aura son fil <b>Pour toi</b>, ses centres d’intérêt, ses notifications et ses lectures.</p>
               <form class="invite-form" data-invite-form>
                 <label class="field"><span>Un mot pour l’accueillir (facultatif)</span><input class="input" name="note" maxlength="200" placeholder="Viens, on y parle de vélo et de cuisine !"></label>
                 <div class="grid-3">

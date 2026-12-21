@@ -34,8 +34,8 @@ export async function render(view) {
     <section class="section">
       <h2>Tes clés, ta facture</h2>
       <div class="prose">
-        <p>Solocial n’a pas d’IA à lui. Chaque texte est écrit avec les clés API que tu branches dans <a href="#/reglages">Réglages</a> : OpenAI, Anthropic, Google Gemini ou tout service compatible OpenAI (Mistral, OpenRouter, Ollama…). Le mode démo permet d’essayer sans clé.</p>
-        <p>Tu paies donc directement ton fournisseur, selon ce que ta bulle consomme. Un petit modèle rapide (Haiku, GPT mini, Gemini Flash) suffit largement pour des messages de réseau social. Dans les réglages, chaque niveau de verbosité affiche son coût estimé par heure, et la rubrique Consommation détaille ce que chaque moteur a dépensé. C’est une estimation : la facture de ton fournisseur fait foi.</p>
+        <p>Solocial n’a pas d’IA à lui. Chaque texte est écrit avec une clé API : la tienne si tu en ajoutes une dans <a href="#/reglages">Réglages</a>, sinon celle de l’hôte de ta bulle ou de l’instance, si elle t’est ouverte. Fournisseurs possibles : OpenAI, Anthropic, Google Gemini ou tout service compatible OpenAI (Mistral, OpenRouter, Ollama…). Le mode démo permet d’essayer sans clé.</p>
+        <p>Avec ta propre clé, tu paies directement ton fournisseur, selon ce que tu consommes. Un petit modèle rapide (Haiku, GPT mini, Gemini Flash) suffit largement pour des messages de réseau social. Dans les réglages, chaque niveau de verbosité affiche son coût estimé par heure, et la rubrique Consommation détaille ce que chaque moteur a dépensé. C’est une estimation : la facture de ton fournisseur fait foi.</p>
       </div>
     </section>
 

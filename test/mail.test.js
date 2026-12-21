@@ -113,6 +113,7 @@ test('API : essai d’envoi réservé aux administrateurs, requête complète, c
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const ownerId = seedUser({ email: 'owner-mail@test.local', username: 'ownermail' });
+    q.run('UPDATE users SET instance_admin = 1 WHERE id = ?', ownerId);
     seedUser({ email: 'member-mail@test.local', username: 'membermail', bubbleId: ownerId });
     const login = async (email) => (await call(base, 'POST', '/api/auth/login', { body: { email, password: 'secret1234' } })).headers.get('set-cookie').split(';')[0];
     const oCookie = await login('owner-mail@test.local');

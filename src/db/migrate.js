@@ -87,6 +87,33 @@ function rebuildUsage(db) {
   }
 }
 
+/**
+ * v0.5.18 : une clé sans propriétaire (user_id NULL) appartient à l'instance. SQLite ne sait pas lever un NOT NULL :
+ * la table est reconstruite, clés étrangères suspendues pour que les membres IA gardent leur moteur.
+ */
+function allowInstanceKeys(db) {
+  if (!db.prepare('PRAGMA table_info(ai_keys)').all().find((c) => c.name === 'user_id').notnull) return;
+  const ddl = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ai_keys'").get().sql;
+  const next = ddl.replace(/^CREATE TABLE\s+"?ai_keys"?/i, 'CREATE TABLE ai_keys_next').replace(/(\buser_id\s+INTEGER)\s+NOT NULL/i, '$1');
+  const cols = columns(db, 'ai_keys').join(', ');
+  const fk = db.prepare('PRAGMA foreign_keys').get().foreign_keys;
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN');
+  try {
+    db.exec(`${next};
+      INSERT INTO ai_keys_next (${cols}) SELECT ${cols} FROM ai_keys;
+      DROP TABLE ai_keys;
+      ALTER TABLE ai_keys_next RENAME TO ai_keys;
+      CREATE INDEX IF NOT EXISTS ai_keys_user ON ai_keys (user_id);`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    if (fk) db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
 export function migrate(db) {
   const add = (table, column, def) => {
     if (!columns(db, table).includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
@@ -118,6 +145,7 @@ export function migrate(db) {
   // v0.3 : suivi des coûts, avec un tarif personnalisable par moteur.
   add('ai_keys', 'price_in', 'REAL');
   add('ai_keys', 'price_out', 'REAL');
+  allowInstanceKeys(db);
   // v0.4 : thème de couleurs choisi par l'utilisateur.
   add('users', 'appearance', 'TEXT');
 
@@ -272,6 +300,20 @@ export function migrate(db) {
   CREATE INDEX IF NOT EXISTS app_settings_history_id ON app_settings_history (id DESC);`);
 
   rebuildUsage(db);
+
+  // v0.5.18 : clés IA de l'instance, partageables compte par compte, et administrateur de l'instance.
+  // instance : consommation faite sur une clé d'instance ; actor_id : la personne dont l'action a créé le job.
+  add('ai_usage', 'instance', 'INTEGER NOT NULL DEFAULT 0');
+  add('jobs', 'actor_id', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  add('users', 'instance_keys', 'INTEGER NOT NULL DEFAULT 1');
+  add('users', 'instance_admin', 'INTEGER NOT NULL DEFAULT 0');
+  // Il y a toujours un administrateur : à défaut, le plus ancien compte.
+  db.exec('UPDATE users SET instance_admin = 1 WHERE id = (SELECT MIN(id) FROM users) AND NOT EXISTS (SELECT 1 FROM users WHERE instance_admin = 1)');
+  // « Inscriptions ouvertes : oui / non » devient un choix à trois modes.
+  db.exec(`INSERT OR IGNORE INTO app_settings (key, value_json, updated_at, updated_by)
+             SELECT 'features.registrationMode', CASE value_json WHEN 'false' THEN '"closed"' ELSE '"open"' END, updated_at, updated_by
+             FROM app_settings WHERE key = 'features.allowRegistration';
+           DELETE FROM app_settings WHERE key = 'features.allowRegistration';`);
 
   // v0.5.14 : résumés e-mail hebdomadaire et mensuel (élargit la contrainte CHECK sur mail_prefs.mode).
   const mailPrefsSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'mail_prefs'").get()?.sql || '';

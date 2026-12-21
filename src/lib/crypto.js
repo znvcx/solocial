@@ -31,8 +31,8 @@ export function decrypt(payload, context) {
 
 export const isLegacyCipher = (payload) => String(payload).startsWith('v1.');
 
-/** Contexte de chiffrement d'une clé API : elle n'est lisible que sur une ligne de son propriétaire. */
-export const apiKeyContext = (userId) => `ai_key:user:${userId}`;
+/** Contexte de chiffrement d'une clé API : elle n'est lisible que sur une ligne de son propriétaire (null : l'instance). */
+export const apiKeyContext = (userId) => (userId == null ? 'ai_key:instance' : `ai_key:user:${userId}`);
 
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16);

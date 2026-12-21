@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { getRuntimeConfig } from '../services/appConfig.js';
 import { work, recover, cleanup, drain } from './jobs.js';
 import { sweep as lifeSweep } from './life.js';
+import { hostHasAI } from '../services/settings.js';
 import { fetchFeed } from '../services/rss.js';
 import { sweepAvatars } from '../services/avatars.js';
 import { officialSweep, announceReleases } from '../services/official.js';
@@ -17,7 +18,7 @@ function feedSweep() {
   const feeds = q.all(
     `SELECT f.* FROM feeds f
      JOIN users u ON u.id = f.user_id
-     WHERE EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id = f.user_id) AND f.active = 1 AND u.active_at >= ? AND (f.last_fetched_at IS NULL OR f.last_fetched_at <= ?)
+     WHERE ${hostHasAI('u')} AND f.active = 1 AND u.active_at >= ? AND (f.last_fetched_at IS NULL OR f.last_fetched_at <= ?)
      ORDER BY f.last_fetched_at LIMIT ?`,
     activeSince(),
     now(-intervalMin * 60_000),

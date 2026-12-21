@@ -3,7 +3,8 @@
 import { q, now } from '../db/index.js';
 import { LLMError } from '../llm/index.js';
 import { refreshPrices } from '../llm/pricing.js';
-import { markKeyError, decayInterests } from '../services/settings.js';
+import { markKeyError, decayInterests, engineSource, listKeyRows, suspendJobs } from '../services/settings.js';
+import { runAs, currentActor } from '../lib/actor.js';
 import { activeSince, purgeSessions } from '../lib/auth.js';
 
 const handlers = new Map();
@@ -20,8 +21,10 @@ export function register(type, fn) {
   handlers.set(type, fn);
 }
 
+/** userId : la bulle. La personne en cours (requête ou job parent) est notée : ses réactions s'écrivent avec sa clé. */
 export function enqueue(userId, type, payload = {}, delayMs = 0) {
-  q.run('INSERT INTO jobs (user_id, type, payload, run_at) VALUES (?, ?, ?, ?)', userId, type, JSON.stringify(payload), now(delayMs));
+  const actor = currentActor();
+  q.run('INSERT INTO jobs (user_id, type, payload, run_at, actor_id) VALUES (?, ?, ?, ?, ?)', userId, type, JSON.stringify(payload), now(delayMs), actor === userId ? null : actor);
 }
 
 export function pendingCount(userId, type) {
@@ -51,7 +54,9 @@ export function work() {
   }
 }
 
-async function run(job) {
+const run = (job) => runAs(job.actor_id, () => perform(job));
+
+async function perform(job) {
   const handler = handlers.get(job.type);
   try {
     if (!handler) throw new Error(`Type de job inconnu : ${job.type}`);
@@ -76,12 +81,14 @@ async function run(job) {
     let retry = !err.fatal && job.attempts < (err.badOutput ? 2 : 3);
     if (err instanceof LLMError && err.keyId && (err.fatal || job.attempts >= 3)) {
       // Le moteur fautif passe en erreur : ses personas empruntent un autre moteur au prochain essai.
-      markKeyError(job.user_id, err.keyId, err);
-      const anyOk = q.one("SELECT 1 FROM ai_keys WHERE user_id = ? AND status = 'ok'", job.user_id);
+      const source = engineSource(job.user_id);
+      const owner = q.one('SELECT user_id FROM ai_keys WHERE id = ?', err.keyId)?.user_id;
+      if (owner !== undefined) markKeyError(owner, err.keyId, err);
+      const anyOk = !!source && listKeyRows(source.owner).some((k) => k.status === 'ok');
       if (anyOk) retry = job.attempts < 4;
       // Plus aucun moteur valide : on suspend les jobs IA plutôt que d'accumuler les échecs.
       else if (err.fatal) {
-        q.run("UPDATE jobs SET status = 'failed', last_error = 'suspendu : clé refusée' WHERE user_id = ? AND status = 'queued' AND type <> 'persona_like'", job.user_id);
+        suspendJobs(job.user_id, job.actor_id);
       }
     } else if (!(err instanceof LLMError)) {
       console.error(`[jobs] ${job.type}#${job.id}`, err.message);

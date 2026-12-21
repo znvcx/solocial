@@ -1,5 +1,5 @@
 // Moteurs IA : plusieurs fournisseurs et modèles, chaque membre de la bulle écrit avec l'un d'eux.
-// Partagé par l'onboarding et les réglages.
+// Partagé par l'accueil, les réglages (clés personnelles) et l'administration (clés de l'instance).
 import { api } from '../api.js';
 import { state } from '../state.js';
 import { esc, icon, toast, toastError, $, $$ } from '../ui.js';
@@ -72,10 +72,38 @@ async function providers() {
   return state.providers;
 }
 
+/** Clés personnelles : celles de Réglages. */
+const PERSONAL = {
+  base: '/settings/ai',
+  instance: false,
+  keys: () => state.me.ownKeys || [],
+  apply: (me) => (state.me = me),
+  reload: async () => (state.me = await api.get('/auth/me')),
+  // La dernière clé ne se retire que si quelque chose d'autre peut faire parler la bulle.
+  canRemove: (total) => total > 1 || !state.me.bubble?.isOwner || (state.me.instanceKeys?.allowed && state.me.instanceKeys?.available),
+};
+
+/** Clés de l'instance : celles d'Admin. Leur état peut changer celui de l'administrateur, qu'on relit donc aussi. */
+export async function instanceScope() {
+  let keys = (await api.get('/admin/instance/ai/keys')).keys;
+  const refreshMe = async () => (state.me = await api.get('/auth/me'));
+  return {
+    base: '/admin/instance/ai',
+    instance: true,
+    keys: () => keys,
+    apply: (r) => {
+      keys = r.keys;
+      return refreshMe().catch(() => {});
+    },
+    reload: async () => (keys = (await api.get('/admin/instance/ai/keys')).keys),
+    canRemove: () => true,
+  };
+}
+
 /** Formulaire d'ajout (key = null) ou de modification d'un moteur. */
-function engineForm(key, provs) {
+function engineForm(key, provs, scope) {
   const editing = !!key;
-  const current = key || { provider: state.me.keys?.length ? 'openai' : 'anthropic', model: '' };
+  const current = key || { provider: scope.keys().length ? 'openai' : 'anthropic', model: '' };
   return `<form class="engine-form" data-engine-form ${editing ? `data-id="${key.id}"` : ''} novalidate>
     ${
       editing
@@ -142,7 +170,7 @@ function priceFields(key) {
 }
 
 /** Liste des modèles demandée au fournisseur, avec le tarif de celui qui est choisi. Renvoie la fonction qui la recharge. */
-function bindModels(form, provs, { key, provider }) {
+function bindModels(form, provs, { key, provider, scope }) {
   const select = $('[data-select]', form);
   const filter = $('[data-filter]', form);
   const typed = $('[data-typed]', form);
@@ -216,7 +244,7 @@ function bindModels(form, provs, { key, provider }) {
     if (provs[p].needsKey && !apiKey && !key) return waiting('Colle d’abord ta clé');
     waiting('Lecture des modèles…');
     try {
-      const r = await api.post('/settings/ai/models', { provider: p, apiKey: apiKey || undefined, baseUrl: custom ? baseUrl : undefined, key: key?.id });
+      const r = await api.post(`${scope.base}/models`, { provider: p, apiKey: apiKey || undefined, baseUrl: custom ? baseUrl : undefined, key: key?.id });
       if (mine !== run) return;
       if (!r.models.length) throw new Error('Aucun modèle utilisable dans la réponse du fournisseur.');
       models = r.models;
@@ -268,11 +296,11 @@ function bindModels(form, provs, { key, provider }) {
   };
 }
 
-function bindEngineForm(form, provs, { onDone }) {
+function bindEngineForm(form, provs, { onDone, scope }) {
   const editing = !!form.dataset.id;
-  const keyRow = editing ? state.me.keys.find((k) => k.id === form.dataset.id) : null;
+  const keyRow = editing ? scope.keys().find((k) => k.id === form.dataset.id) : null;
   const provider = () => (editing ? keyRow.provider : form.provider.value);
-  const picker = bindModels(form, provs, { key: keyRow, provider });
+  const picker = bindModels(form, provs, { key: keyRow, provider, scope });
   const sync = () => {
     const p = provider();
     $$('[data-llm-fields]', form).forEach((el) => (el.hidden = p === 'demo'));
@@ -309,8 +337,8 @@ function bindEngineForm(form, provs, { onDone }) {
     btn.disabled = true;
     try {
       const body = Object.fromEntries(new FormData(form));
-      const me = editing ? await api.patch(`/settings/ai/keys/${keyRow.id}`, body) : await api.post('/settings/ai/keys', body);
-      state.me = me;
+      const me = editing ? await api.patch(`${scope.base}/keys/${keyRow.id}`, body) : await api.post(`${scope.base}/keys`, body);
+      await scope.apply(me);
       onDone(me);
     } catch (ex) {
       err.textContent = ex.message;
@@ -320,7 +348,9 @@ function bindEngineForm(form, provs, { onDone }) {
   form.querySelector('input:not([type=radio])')?.focus();
 }
 
-function engineRow(k, total) {
+const personalNote = (scope) => (!scope.instance && state.me.bubble?.isOwner ? 'Ses membres seront répartis entre tes autres moteurs.' : 'Les autres moteurs prendront le relais.');
+
+function engineRow(k, total, scope) {
   const status = k.status === 'error' ? `<span class="engine-err">${esc(k.lastError || 'Erreur')}</span>` : '';
   return `<div class="engine" data-key="${k.id}">
     <span class="engine-dot ${k.status}" aria-hidden="true"></span>
@@ -329,7 +359,7 @@ function engineRow(k, total) {
       <span class="meta">
         <span>${k.provider === 'demo' ? 'sans clé' : k.keyHint ? `clé …${esc(k.keyHint)}` : 'sans clé'}</span>
         ${k.provider === 'demo' ? '' : `<span>${k.price ? priceText(k.price).replace(/\.$/, '') : 'tarif inconnu'}</span>`}
-        <span>${k.personas} membre${k.personas > 1 ? 's' : ''}</span>
+        ${scope.instance || !state.me.bubble?.isOwner ? '' : `<span>${k.personas} membre${k.personas > 1 ? 's' : ''}</span>`}
       </span>
       ${status}
       <span class="note" data-test-out aria-live="polite"></span>
@@ -338,7 +368,7 @@ function engineRow(k, total) {
       <button class="btn btn-ghost btn-small" type="button" data-act="test">Tester</button>
       <button class="btn btn-ghost btn-small" type="button" data-act="edit">Modifier</button>
       ${total > 1 && !k.isDefault ? '<button class="btn btn-ghost btn-small" type="button" data-act="default">Par défaut</button>' : ''}
-      ${total > 1 ? `<button class="icon-btn" type="button" data-act="delete" aria-label="Retirer ce moteur" title="Retirer">${icon.trash}</button>` : ''}
+      ${scope.canRemove(total) ? `<button class="icon-btn" type="button" data-act="delete" aria-label="Retirer ce moteur" title="Retirer">${icon.trash}</button>` : ''}
     </div>
     <div class="engine-edit" data-edit></div>
   </div>`;
@@ -346,32 +376,35 @@ function engineRow(k, total) {
 
 /**
  * Monte le gestionnaire de moteurs dans root.
- * onChange(me) est appelé après chaque ajout, modification ou suppression.
+ * onChange() est appelé après chaque ajout, modification ou suppression.
+ * optional : sans moteur, on propose d'en ajouter un au lieu d'ouvrir le formulaire d'office.
  */
-export async function mountEngines(root, { onChange, openAdd = false } = {}) {
+export async function mountEngines(root, { onChange, openAdd = false, optional = false, scope = PERSONAL } = {}) {
   const provs = await providers();
 
   function draw(showAdd = false) {
-    const keys = state.me.keys || [];
+    const keys = scope.keys();
+    const personal = !scope.instance && state.me.bubble?.isOwner;
     root.innerHTML = `
-      ${keys.length ? `<div class="engines">${keys.map((k) => engineRow(k, keys.length)).join('')}</div>` : ''}
-      ${keys.length > 1 ? '<p class="note">Chaque membre de ta bulle écrit avec l’un de ces moteurs : des modèles différents donnent des voix différentes. Le moteur par défaut sert aussi à analyser tes posts et à créer les nouveaux membres.</p>' : ''}
+      ${keys.length ? `<div class="engines">${keys.map((k) => engineRow(k, keys.length, scope)).join('')}</div>` : ''}
+      ${keys.length > 1 ? `<p class="note">${personal ? 'Chaque membre de ta bulle écrit avec l’un de ces moteurs' : 'Les membres IA se partagent ces moteurs'} : des modèles différents donnent des voix différentes. Le moteur par défaut sert aussi à analyser ${scope.instance ? 'les' : 'tes'} posts et à créer les nouveaux membres.</p>` : ''}
       <div data-add>${
-        showAdd || !keys.length
-          ? engineForm(null, provs)
+        showAdd || (!keys.length && !optional)
+          ? engineForm(null, provs, scope)
           : `<div class="actions-row">
-               <button class="btn btn-quiet" type="button" data-act="add">${icon.plus}Ajouter un moteur</button>
-               ${keys.length > 1 ? '<button class="btn btn-ghost" type="button" data-act="rebalance">Répartir les membres à parts égales</button>' : ''}
+               <button class="btn btn-quiet" type="button" data-act="add">${icon.plus}${keys.length || scope.instance ? 'Ajouter un moteur' : 'Ajouter ma clé'}</button>
+               ${keys.length > 1 && personal ? '<button class="btn btn-ghost" type="button" data-act="rebalance">Répartir les membres à parts égales</button>' : ''}
              </div>`
       }</div>`;
     const addForm = $('[data-add] [data-engine-form]', root);
     if (addForm) {
-      if (!keys.length) addForm.querySelector('[data-cancel]').hidden = true;
+      if (!keys.length && !optional) addForm.querySelector('[data-cancel]').hidden = true;
       bindEngineForm(addForm, provs, {
+        scope,
         onDone: (me) => {
-          if (me) toast(keys.length ? 'Moteur ajouté. Une partie des membres l’utilise désormais.' : 'Moteur enregistré');
+          if (me) toast(keys.length && personal ? 'Moteur ajouté. Une partie des membres l’utilise désormais.' : 'Moteur enregistré');
           draw();
-          if (me) onChange?.(me);
+          if (me) onChange?.();
         },
       });
     }
@@ -385,7 +418,7 @@ export async function mountEngines(root, { onChange, openAdd = false } = {}) {
     if (act === 'rebalance') {
       b.disabled = true;
       try {
-        state.me = await api.post('/settings/ai/rebalance');
+        await scope.apply(await api.post(`${scope.base}/rebalance`));
         toast('Membres répartis entre tes moteurs');
         draw();
       } catch (err) {
@@ -396,16 +429,16 @@ export async function mountEngines(root, { onChange, openAdd = false } = {}) {
     }
     const row = b.closest('[data-key]');
     const id = row.dataset.key;
-    const k = state.me.keys.find((x) => x.id === id);
+    const k = scope.keys().find((x) => x.id === id);
     try {
       if (act === 'test') {
         const out = $('[data-test-out]', row);
         out.className = 'note';
         out.textContent = 'Test en cours…';
         b.disabled = true;
-        const r = await api.post(`/settings/ai/keys/${id}/test`);
+        const r = await api.post(`${scope.base}/keys/${id}/test`);
         b.disabled = false;
-        state.me = await api.get('/auth/me');
+        await scope.reload();
         draw();
         const out2 = $(`[data-key="${id}"] [data-test-out]`, root);
         out2.className = `note ${r.ok ? 'ok' : 'err'}`;
@@ -417,25 +450,34 @@ export async function mountEngines(root, { onChange, openAdd = false } = {}) {
           return;
         }
         $$('[data-edit]', root).forEach((s) => (s.innerHTML = ''));
-        slot.innerHTML = engineForm(k, provs);
+        slot.innerHTML = engineForm(k, provs, scope);
         bindEngineForm(slot.firstElementChild, provs, {
+          scope,
           onDone: (me) => {
             if (me) toast('Moteur enregistré');
             draw();
-            if (me) onChange?.(me);
+            if (me) onChange?.();
           },
         });
       } else if (act === 'default') {
         b.disabled = true;
-        state.me = await api.patch(`/settings/ai/keys/${id}`, { isDefault: true });
+        await scope.apply(await api.patch(`${scope.base}/keys/${id}`, { isDefault: true }));
         draw();
-        onChange?.(state.me);
+        onChange?.();
       } else if (act === 'delete') {
-        if (!confirm(`Retirer « ${k.label} » ? Ses membres seront répartis entre tes autres moteurs.`)) return;
+        const last = scope.keys().length === 1;
+        const after = last
+          ? scope.instance
+            ? 'Les personnes qui comptent sur les clés de l’instance n’auront plus d’IA tant que tu n’en remets pas une.'
+            : state.me.bubble?.isOwner
+              ? 'Ta bulle utilisera ensuite les clés de l’instance.'
+              : 'Les réponses à tes messages ne passeront plus par ta clé.'
+          : personalNote(scope);
+        if (!confirm(`Retirer « ${k.label} » ? ${after}`)) return;
         b.disabled = true;
-        state.me = await api.del(`/settings/ai/keys/${id}`);
+        await scope.apply(await api.del(`${scope.base}/keys/${id}`));
         draw();
-        onChange?.(state.me);
+        onChange?.();
       }
     } catch (err) {
       b.disabled = false;

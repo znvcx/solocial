@@ -130,11 +130,19 @@ test('appConfig : persistance, secrets chiffrés, repli sur valeur corrompue, au
   resetConfig();
 });
 
-test('API /api/admin/config : contrôle d’accès strict (401/403/200), import/export et allowRegistration en direct', async () => {
+test('API /api/admin/config : contrôle d’accès strict (401/403/200), import/export et mode d’inscription en direct', async () => {
   const { server, base } = await startServer(makeApp());
   try {
     const ownerId = seedUser({ email: 'owner-cfg@test.local', username: 'ownercfg', role: 'member' });
+    q.run('UPDATE users SET instance_admin = 1 WHERE id = ?', ownerId);
     seedUser({ email: 'member-cfg@test.local', username: 'membercfg', role: 'member', bubbleId: ownerId });
+    // Hôte de sa propre bulle, mais pas administrateur de l'instance ; co-hôte de la bulle de l'administrateur.
+    seedUser({ email: 'host-cfg@test.local', username: 'hostcfg' });
+    seedUser({ email: 'cohost-cfg@test.local', username: 'cohostcfg', role: 'admin', bubbleId: ownerId });
+    for (const [email, status] of [['host-cfg@test.local', 403], ['cohost-cfg@test.local', 200]]) {
+      const login = await reqJson(base, 'POST', '/api/auth/login', { body: { email, password: 'secret1234' } });
+      assert.equal((await reqJson(base, 'GET', '/api/admin/config', { cookie: login.headers.get('set-cookie').split(';')[0] })).status, status, email);
+    }
 
     // Non authentifié → 401
     assert.equal((await reqJson(base, 'GET', '/api/admin/config')).status, 401);
@@ -153,7 +161,7 @@ test('API /api/admin/config : contrôle d’accès strict (401/403/200), import/
     // Désactiver les inscriptions publiques à chaud
     const putRes = await reqJson(base, 'PUT', '/api/admin/config', {
       cookie: oCookie,
-      body: { values: { 'features.allowRegistration': false, 'integrations.webhookSecret': 'tok-xyz-9999' }, note: 'Fermeture temporaire' },
+      body: { values: { 'features.registrationMode': 'closed', 'integrations.webhookSecret': 'tok-xyz-9999' }, note: 'Fermeture temporaire' },
     });
     assert.equal(putRes.status, 200);
     assert.equal(putRes.json.values['integrations.webhookSecret'].configured, true);
@@ -171,6 +179,8 @@ test('API /api/admin/config : contrôle d’accès strict (401/403/200), import/
     assert.equal(expRes.json.values['integrations.webhookSecret'], REDACTED);
 
     // Import validation + import (ne doit pas écraser le secret)
+    // Un export d'une version précédente reste importable.
+    delete expRes.json.values['features.registrationMode'];
     expRes.json.values['features.allowRegistration'] = true;
     const valRes = await reqJson(base, 'POST', '/api/admin/config/validate', { cookie: oCookie, body: { config: expRes.json } });
     assert.equal(valRes.status, 200);
@@ -179,7 +189,7 @@ test('API /api/admin/config : contrôle d’accès strict (401/403/200), import/
     const impRes = await reqJson(base, 'POST', '/api/admin/config/import', { cookie: oCookie, body: { config: expRes.json } });
     assert.equal(impRes.status, 200);
     assert.equal(getRuntimeConfig('integrations.webhookSecret'), 'tok-xyz-9999');
-    assert.equal(getRuntimeConfig('features.allowRegistration'), true);
+    assert.equal(getRuntimeConfig('features.registrationMode'), 'open');
   } finally {
     resetConfig();
     server.close();

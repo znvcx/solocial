@@ -40,7 +40,7 @@ const routes = [
   [/^#\/sources(\?.*)?$/, () => import('./views/sources.js'), 'sources'],
   [/^#\/decouvrir$/, () => import('./views/discover.js'), 'decouvrir'],
   [/^#\/reglages$/, () => import('./views/settings.js'), 'reglages'],
-  [/^#\/admin(?:\/(ia))?$/, () => import('./views/adminConfig.js'), 'admin'],
+  [/^#\/admin(?:\/(ia|comptes))?$/, () => import('./views/adminConfig.js'), 'admin'],
   [/^#\/a-propos$/, () => import('./views/about.js'), ''],
 ];
 
@@ -143,7 +143,7 @@ function ensureShell() {
           <a class="nav-wide" href="#/sources" data-nav="sources" title="Sources">${icon.rss}<span class="label">Sources</span></a>
           <a href="#/moi" data-nav="moi" title="Profil">${icon.user}<span class="label">Profil</span></a>
           <a href="#/reglages" data-nav="reglages" title="Réglages">${icon.cog}<span class="label">Réglages</span></a>
-          ${state.me.bubble?.isAdmin ? `<a href="#/admin" data-nav="admin" title="Administration">${icon.filter}<span class="label">Admin</span></a>` : ''}
+          ${state.me.canConfigure ? `<a href="#/admin" data-nav="admin" title="Administration">${icon.filter}<span class="label">Admin</span></a>` : ''}
         </div>
         <a class="rail-me" href="#/moi" data-me>
           ${avatar(u, 40, { halo: true })}
@@ -254,6 +254,20 @@ function clearLiveTimers() {
   streamRetryTimer = null;
   typingTimers.forEach((t) => clearTimeout(t));
   typingTimers.clear();
+}
+
+/** Le même moteur, dans la liste active et dans celle des clés personnelles. */
+const engineRows = (keyId) => [...(state.me.keys || []), ...(state.me.ownKeys || [])].filter((k) => k.id === keyId);
+
+/** Clés ou droits changés ailleurs : on relit l'état sans toucher à la page en cours, sauf si l'on n'a plus d'IA du tout. */
+async function refreshEngines() {
+  try {
+    const had = !!state.me.ai;
+    state.me = await api.get('/auth/me');
+    if (had && !state.me.ai) return route();
+    renderBudgetBanner();
+    if (!state.me.keys.some((k) => k.status === 'error')) $$('[data-ai-banner]').forEach((b) => b.remove());
+  } catch {}
 }
 
 /** Recharge le profil (rôle changé, bulle quittée…) et redessine. */
@@ -412,24 +426,23 @@ function connectStream() {
     if (d.followerCount !== undefined) state.me.user.followerCount = d.followerCount;
   });
   on('ai:error', ({ keyId, label, message }) => {
-    const k = state.me.keys?.find((x) => x.id === keyId);
-    if (message && k?.lastError !== message) toast(`${esc(label)} : ${esc(message)}`, { error: true, timeout: 7000 });
-    if (k) Object.assign(k, { status: 'error', ...(message ? { lastError: message } : {}) });
+    const rows = engineRows(keyId);
+    if (message && rows[0]?.lastError !== message) toast(`${esc(label)} : ${esc(message)}`, { error: true, timeout: 7000 });
+    for (const k of rows) Object.assign(k, { status: 'error', ...(message ? { lastError: message } : {}) });
   });
   on('ai:ok', ({ keyId }) => {
-    const k = state.me.keys?.find((x) => x.id === keyId);
-    if (k) Object.assign(k, { status: 'ok', lastError: null });
+    for (const k of engineRows(keyId)) Object.assign(k, { status: 'ok', lastError: null });
     if (!state.me.keys?.some((x) => x.status === 'error')) $$('[data-ai-banner]').forEach((b) => b.remove());
   });
   // Plafond de dépense : alerte à 80 %, arrêt au plafond, reprise quand l'hôte le relève.
   on('ai:budget', ({ blocked, warn, resetsAt }) => {
     const was = state.me.budget?.blocked;
     state.me.budget = { ...state.me.budget, blocked, warn, resetsAt };
-    const owner = state.me.bubble?.isOwner;
-    const what = (k) => (k === 'daily' ? 'du jour' : 'du mois');
+    const mine = state.me.aiSource !== 'host';
+    const what = (k) => ({ daily: 'du jour', monthly: 'du mois', instance: 'de l’instance' })[k];
     if (blocked && blocked !== was) {
-      toast(owner ? `Budget IA ${what(blocked)} atteint : la bulle se tait ${untilText(resetsAt)}.` : `La bulle se tait ${untilText(resetsAt)} : budget IA atteint.`, { error: true, timeout: 8000 });
-    } else if (warn && !blocked && owner) {
+      toast(mine ? `Budget IA ${what(blocked)} atteint : les membres IA se taisent ${untilText(resetsAt)}.` : `La bulle se tait ${untilText(resetsAt)} : budget IA atteint.`, { error: true, timeout: 8000 });
+    } else if (warn && !blocked && mine) {
       toast(`Plus de 80 % du budget IA ${what(warn)} est dépensé.`, { timeout: 6000 });
     }
     renderBudgetBanner();
@@ -452,6 +465,7 @@ function connectStream() {
     reloadMe();
   });
   on('me:refresh', reloadMe);
+  on('ai:changed', refreshEngines);
   on('bubble', ({ name }) => {
     if (state.me.bubble) state.me.bubble.name = name;
   });

@@ -4,7 +4,7 @@
 import { q } from '../db/index.js';
 import { priceFor, costOf } from '../llm/pricing.js';
 import { INTERVAL_MIN, AVG_LIKES_PER_TICK, DEFAULTS, verbosityOf, lifeShares, ambientCommentChance, lengthOf, LENGTHS } from './tuning.js';
-import { listKeyRows } from './settings.js';
+import { engineSource, listKeyRows } from './settings.js';
 
 // Hypothèse tant qu'il n'y a pas assez d'historique : un prompt de persona + contexte, une réponse courte.
 const FALLBACK_TOKENS = { input: 900, output: 150 };
@@ -38,7 +38,8 @@ export function activityEstimates(userId) {
   // Des messages plus courts ou plus longs changent surtout les jetons écrits (l'historique est supposé « normal »).
   const ratio = lengthOf(prefs).factor / LENGTHS[DEFAULTS.length].factor;
   const tokens = { ...measured, output: Math.round(measured.output * ratio) };
-  const keys = listKeyRows(userId);
+  const source = engineSource(userId);
+  const keys = source ? listKeyRows(source.owner) : [];
   // Les membres sont répartis à parts égales entre les moteurs : on moyenne leurs tarifs.
   const prices = keys.map((k) => priceFor(k)).filter(Boolean);
   const costPerCall = prices.length ? prices.reduce((sum, p) => sum + costOf(p, tokens.input, tokens.output), 0) / prices.length : null;

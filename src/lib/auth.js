@@ -2,6 +2,7 @@ import { q, now, parseTime } from '../db/index.js';
 import { config } from '../config.js';
 import { randomToken, sha256 } from './crypto.js';
 import { HttpError } from './util.js';
+import { runAs } from './actor.js';
 import { getRuntimeConfig } from '../services/appConfig.js';
 
 const COOKIE = 'solocial_sid';
@@ -80,6 +81,8 @@ export function loadUser(req, _res, next) {
       // Une action (POST, PATCH…) prouve la présence ; une simple lecture non :
       // un onglet oublié qui recharge son fil ne doit pas tenir la bulle éveillée.
       if (MUTATING_METHODS.includes(req.method) && Date.now() - parseTime(row.present_at) > 15_000) markActive(row.id);
+      // Ce que la requête déclenche côté IA se fait au nom de cette personne.
+      return runAs(row.id, next);
     }
   }
   next();

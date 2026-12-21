@@ -6,7 +6,7 @@ import { sha256 } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
 import { idOf } from '../lib/ids.js';
 import { rateLimit } from '../lib/auth.js';
-import { isAdmin, isOwner, roleOf, publicHuman, requireAdmin, requireOwner, emitBubble } from '../lib/bubble.js';
+import { isAdmin, isInstanceAdmin, isOwner, roleOf, publicHuman, requireAdmin, requireOwner, emitBubble } from '../lib/bubble.js';
 import { emit } from '../lib/events.js';
 import { listInvites, createInvite, leaveBubble, bubbleName, MAX_HUMANS } from '../services/circle.js';
 import { mePayload } from './auth.js';
@@ -89,6 +89,8 @@ router.delete('/members/:id', requireAdmin, (req, res) => {
 router.post('/members/:id/reset-link', requireOwner, (req, res) => {
   const u = humanOf(req, req.params.id);
   if (isOwner(u)) throw new HttpError(400, 'Change ton mot de passe depuis Réglages.');
+  // Sinon un simple hôte pourrait prendre la main sur toute l'instance.
+  if (isInstanceAdmin(u) && !isInstanceAdmin(req.user)) throw new HttpError(403, 'Le mot de passe de l’administrateur de l’instance ne se réinitialise pas d’ici.');
   const token = crypto.randomBytes(24).toString('base64url');
   const expiresAt = now(24 * 3600_000);
   q.run('DELETE FROM password_resets WHERE user_id = ?', u.id);

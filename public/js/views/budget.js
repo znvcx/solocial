@@ -19,7 +19,8 @@ function meter(label, spent, limit) {
 }
 
 function status(b) {
-  if (b.blocked) return `<p class="budget-status over" role="status">Plafond ${b.blocked === 'daily' ? 'du jour' : 'du mois'} atteint : la bulle se tait ${untilText(b.resetsAt)}.</p>`;
+  if (b.blocked === 'instance') return `<p class="budget-status over" role="status">Le budget des clés de l’instance est épuisé ${untilText(b.resetsAt)}. Ajoute ta propre clé pour continuer sans attendre.</p>`;
+  if (b.blocked) return `<p class="budget-status over" role="status">Plafond ${b.blocked === 'daily' ? 'du jour' : 'du mois'} atteint : les membres IA se taisent ${untilText(b.resetsAt)}.</p>`;
   if (b.warn) return `<p class="budget-status near" role="status">Plus de 80 % du plafond ${b.warn === 'daily' ? 'du jour' : 'du mois'} est dépensé.</p>`;
   return '';
 }

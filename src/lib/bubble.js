@@ -31,6 +31,23 @@ export function emitBubble(bubbleId, type, data = {}, { except = null } = {}) {
 /** Humain de la bulle à partir de son identifiant (@handle), sans tenir compte de la casse. */
 export const humanByHandle = (bubbleId, handle) => q.one('SELECT * FROM users WHERE bubble_id = ? AND username = ?', bubbleId, String(handle || ''));
 
+/** Administre l'instance (à ne pas confondre avec l'hôte d'une bulle : chaque inscrit est l'hôte de la sienne). */
+export const isInstanceAdmin = (user) => !!user?.instance_admin;
+
+/** Panneau de configuration : l'administrateur de l'instance, et les co-hôtes de sa bulle. */
+export const canConfigure = (user) =>
+  isInstanceAdmin(user) || (!isOwner(user) && user.bubble_role === 'admin' && isInstanceAdmin(q.one('SELECT instance_admin FROM users WHERE id = ?', bubbleOf(user))));
+
+export function requireInstanceAdmin(req, _res, next) {
+  if (!isInstanceAdmin(req.user)) throw new HttpError(403, 'Réservé à l’administrateur de l’instance.');
+  next();
+}
+
+export function requireConfigure(req, _res, next) {
+  if (!canConfigure(req.user)) throw new HttpError(403, 'Réservé à l’administrateur de l’instance.');
+  next();
+}
+
 export function requireAdmin(req, _res, next) {
   if (!isAdmin(req.user)) throw new HttpError(403, 'Seuls l’hôte de la bulle et ses co-hôtes peuvent faire ça.');
   next();

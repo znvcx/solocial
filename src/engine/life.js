@@ -7,6 +7,7 @@ import { MIN_CAST, MAX_CAST, activeCount } from '../services/personas.js';
 // Rythme et parts de chaque activité : services/tuning.js, dosés par les réglages fins.
 import { INTERVAL_MIN, verbosityOf, lifeShares } from '../services/tuning.js';
 import { isBlocked } from '../services/budget.js';
+import { hostHasAI } from '../services/settings.js';
 import { dueCheckin } from '../services/memory.js';
 import { closestTo } from '../services/links.js';
 import { getRuntimeConfig } from '../services/appConfig.js';
@@ -14,7 +15,7 @@ import { getRuntimeConfig } from '../services/appConfig.js';
 export function sweep() {
   const users = q.all(
     `SELECT u.id, u.activity_level, u.last_life_at, u.verbosity FROM users u
-     WHERE u.bubble_id = u.id AND u.activity_level > 0 AND u.active_at >= ? AND EXISTS (SELECT 1 FROM ai_keys k WHERE k.user_id = u.id)`,
+     WHERE u.bubble_id = u.id AND u.activity_level > 0 AND u.active_at >= ? AND ${hostHasAI('u')}`,
     activeSince()
   );
   for (const u of users) {

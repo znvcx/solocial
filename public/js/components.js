@@ -229,11 +229,14 @@ export function budgetBanner() {
   const b = state.me?.budget;
   if (!b?.blocked) return '';
   const until = untilText(b.resetsAt);
-  if (!state.me.bubble?.isOwner) {
+  if (b.blocked === 'instance') {
+    return `<div class="banner" role="status" data-budget-banner>${icon.alert}<p>Le budget des clés de l’instance est épuisé ${until}. Pour continuer sans attendre, <a href="#/reglages">ajoute ta propre clé</a>.</p></div>`;
+  }
+  if (state.me.aiSource === 'host') {
     return `<div class="banner" role="status" data-budget-banner>${icon.alert}<p>La bulle se tait ${until} : ${esc(state.me.bubble.host.name)} a atteint le budget IA qu’il ou elle s’était fixé.</p></div>`;
   }
   const what = b.blocked === 'daily' ? 'du jour' : 'du mois';
-  return `<div class="banner" role="status" data-budget-banner>${icon.alert}<p>Budget IA ${what} atteint : ta bulle se tait ${until}. Les likes continuent, les articles attendent. <a href="#/reglages">Changer le plafond</a></p></div>`;
+  return `<div class="banner" role="status" data-budget-banner>${icon.alert}<p>Budget IA ${what} atteint : ${state.me.bubble?.isOwner ? 'ta bulle se tait' : 'les membres ne te répondent plus'} ${until}. Les likes continuent, les articles attendent. <a href="#/reglages">Changer le plafond</a></p></div>`;
 }
 
 export function aiBanner() {
@@ -242,11 +245,19 @@ export function aiBanner() {
 
 function engineBanner() {
   const keys = state.me?.keys || [];
+  if (!keys.length && state.me?.instanceKeys?.available && !state.me.instanceKeys.allowed) {
+    return `<div class="banner" role="status" data-ai-banner>${icon.alert}<p>Pour que les membres IA te répondent, <a href="#/reglages">ajoute ta clé IA dans Réglages</a>.</p></div>`;
+  }
   const bad = keys.filter((k) => k.status === 'error');
   if (!bad.length) return '';
   const k = bad[0];
-  // Un proche n'a pas la main sur les clés : on lui dit qui prévenir.
-  if (!state.me.bubble?.isOwner) {
+  if (state.me.aiSource === 'instance') {
+    if (bad.length < keys.length && !state.me.isInstanceAdmin) return '';
+    const next = state.me.isInstanceAdmin ? '<a href="#/admin/ia">Ouvrir les clés de l’instance</a>' : 'Préviens la personne qui l’administre, ou <a href="#/reglages">ajoute ta propre clé</a>.';
+    return `<div class="banner" role="alert" data-ai-banner>${icon.alert}<p>${bad.length === keys.length ? 'Les membres IA ne peuvent plus parler : les moteurs de l’instance sont en panne.' : `Le moteur « ${esc(k.label)} » de l’instance est en panne.`} ${next}</p></div>`;
+  }
+  // Clés de l'hôte : le proche n'a pas la main dessus, on lui dit qui prévenir.
+  if (state.me.aiSource === 'host') {
     if (bad.length < keys.length) return '';
     return `<div class="banner" role="alert" data-ai-banner>${icon.alert}<p>Ta bulle ne peut plus parler : le moteur de ${esc(state.me.bubble.host.name)} est en panne. Préviens-le ou préviens-la, tout repartira dès qu’il sera réparé.</p></div>`;
   }

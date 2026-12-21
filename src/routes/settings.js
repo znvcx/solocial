@@ -1,36 +1,27 @@
 import express, { Router } from 'express';
 import { q, tx, now } from '../db/index.js';
-import { config } from '../config.js';
-import { apiKeyContext, decrypt, encrypt, hashPassword, verifyPassword } from '../lib/crypto.js';
+import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { HttpError, jsonParse } from '../lib/util.js';
-import { PROVIDERS, LLMError } from '../llm/index.js';
-import { listModels } from '../llm/models.js';
-import { contextForKey, markKeyOk, markKeyError, rebalance } from '../services/settings.js';
-import { assertPublicUrl } from '../lib/net.js';
-import { enqueue, pendingCount, BUDGET_WAIT, BUDGET_SPREAD_SECONDS } from '../engine/jobs.js';
-import * as brain from '../services/brain.js';
+import { PROVIDERS } from '../llm/index.js';
+import { mountKeyRoutes, rescheduleBudgetJobs } from './aiKeys.js';
 import { mePayload } from './auth.js';
-import { usageSummary } from '../services/usage.js';
 import { activityEstimates } from '../services/verbosity.js';
-import { budgetState, sharedBudget, readCap } from '../services/budget.js';
+import { budgetState, emitBudget, readCap } from '../services/budget.js';
 import { verbosityOf, mergeVerbosity } from '../services/tuning.js';
-import { emitBubble } from '../lib/bubble.js';
 import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
-import { idOf, uuidOf } from '../lib/ids.js';
 import { rerollEchoes } from '../services/personas.js';
 import { publicRelation, notableRelations } from '../services/relations.js';
 import { clearSessionCookie, rateLimit, revokeOtherSessions } from '../lib/auth.js';
-import { isOwner, requireOwner } from '../lib/bubble.js';
+import { isInstanceAdmin, isOwner, requireOwner } from '../lib/bubble.js';
 import { dissolveBubble, recountBubble } from '../services/circle.js';
 import { exportMemories } from '../services/memory.js';
 import { exportBrainstorms } from '../services/brainstorm.js';
 import { setAvatar, clearAvatar, dropAvatarFile, AVATAR_TYPES, AVATAR_MAX_BYTES } from '../services/avatars.js';
-import { getRuntimeConfig } from '../services/appConfig.js';
 
 export const router = Router();
 
-// Moteurs IA, consommation, écho et verbosité : la bulle tourne sur les clés de l'hôte, lui seul les règle.
-router.use(['/ai', '/activity'], requireOwner);
+// Écho et verbosité : l'hôte seul les règle pour sa bulle.
+router.use('/activity', requireOwner);
 
 router.get('/providers', (_req, res) => res.json(PROVIDERS));
 
@@ -113,62 +104,8 @@ router.put('/appearance', (req, res) => {
 
 // ---------------------------------------------------------------- moteurs IA
 
-const MAX_KEYS = 8;
-
-/** Valide les champs d'un moteur ; renvoie les colonnes à enregistrer. */
-async function readKeyFields(userId, body, current = null) {
-  const provider = current ? current.provider : String(body.provider || '');
-  const spec = PROVIDERS[provider];
-  if (!spec) throw new HttpError(400, 'Choisis un fournisseur dans la liste.');
-  const model = provider === 'demo' ? 'demo' : String(body.model ?? current?.model ?? '').trim();
-  if (!model) throw new HttpError(400, 'Indique le nom du modèle à utiliser.');
-  let baseUrl = null;
-  const newKey = provider === 'demo' ? '' : String(body.apiKey || '').trim();
-  if (newKey.length > 1000) throw new HttpError(400, 'Cette clé API est anormalement longue.');
-  let keptEnc = current?.api_key_enc || null;
-  if (provider === 'openai_compatible') {
-    baseUrl = String(body.baseUrl ?? current?.base_url ?? '').trim();
-    if (!baseUrl) throw new HttpError(400, "Indique l'URL de base de ton serveur (ex : https://api.mistral.ai/v1).");
-    const url = await assertPublicUrl(baseUrl);
-    // La clé enregistrée ne suit pas un changement d'adresse : sinon une session volée suffirait
-    // à l'envoyer vers un serveur pirate (il n'aurait plus qu'à cliquer sur « Tester »).
-    if (current && keptEnc && baseUrl !== current.base_url && !newKey) {
-      throw new HttpError(400, "L'adresse du serveur a changé : colle à nouveau la clé API à lui confier.");
-    }
-    if (body.clearKey === true && !newKey) keptEnc = null;
-    // Une clé envoyée en HTTP circule en clair. Permis seulement pour un serveur local (ALLOW_PRIVATE_URLS).
-    if (url.protocol !== 'https:' && (newKey || keptEnc) && !config.allowPrivateUrls) {
-      throw new HttpError(400, 'Une clé API ne peut être envoyée qu’en HTTPS : utilise une adresse en https://.');
-    }
-  }
-  const keyEnc = newKey ? encrypt(newKey, apiKeyContext(userId)) : keptEnc;
-  const keyHint = newKey ? (newKey.length >= 12 ? newKey.slice(-4) : null) : keyEnc ? current?.key_hint || null : null;
-  if (spec.needsKey && !keyEnc) throw new HttpError(400, `Colle ta clé API ${spec.label}.`);
-  const label = body.label !== undefined ? String(body.label).trim().slice(0, 40) || null : current?.label ?? null;
-  return { provider, model, baseUrl, keyEnc, keyHint, label };
-}
-
-/** Après un changement de moteur : les jobs suspendus repartent, le casting se complète, les flux en attente sont lus. */
-function afterKeysChanged(userId) {
-  q.run("UPDATE jobs SET status = 'queued', attempts = 0, run_at = ? WHERE user_id = ? AND status = 'failed' AND last_error = 'suspendu : clé refusée'", now(), userId);
-  if (!pendingCount(userId, 'bootstrap_cast')) enqueue(userId, 'bootstrap_cast');
-  for (const f of q.all('SELECT id FROM feeds WHERE user_id = ? AND last_fetched_at IS NULL', userId)) {
-    enqueue(userId, 'fetch_feed', { feedId: f.id, initial: true }, 2_000);
-  }
-}
-
-/** Tarif personnalisé en $ par million de jetons ; deux champs vides reviennent à la grille connue. */
-function readPrice(body) {
-  const parse = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : Number(String(v).replace(',', '.')));
-  const pin = parse(body.priceIn);
-  const pout = parse(body.priceOut);
-  if (pin === null && pout === null) return [null, null];
-  if (pin === null || pout === null) throw new HttpError(400, 'Indique le tarif d’entrée et celui de sortie, ou laisse les deux vides.');
-  if (![pin, pout].every((n) => Number.isFinite(n) && n >= 0 && n <= 10_000)) throw new HttpError(400, 'Un tarif est un nombre de dollars par million de jetons, entre 0 et 10 000.');
-  return [pin, pout];
-}
-
-router.get('/ai/usage', (req, res) => res.json(usageSummary(req.user.id)));
+// Clés personnelles : chacun les siennes, elles passent avant celles de l'hôte et de l'instance.
+mountKeyRoutes(router, { ownerOf: (req) => req.user.id, payload: (req) => mePayload(req.user.id) });
 
 /** Verbosité : volumes et coût estimé par heure de présence, pour chaque niveau, et réglages fins. */
 router.get('/activity', (req, res) => res.json(activityEstimates(req.user.id)));
@@ -186,22 +123,6 @@ router.put('/activity', (req, res) => {
 /** Plafonds de dépense : par jour et par mois civil (UTC), en dollars ; vide = pas de plafond. */
 router.get('/ai/budget', (req, res) => res.json(budgetState(req.user.id)));
 
-/** Après un changement qui bouge le budget (plafond, tarif) : les jobs en attente repartent ou se recalent sur la reprise. */
-function rescheduleBudgetJobs(userId) {
-  const state = budgetState(userId);
-  if (!state.blocked) {
-    q.run("UPDATE jobs SET run_at = ?, last_error = NULL WHERE user_id = ? AND status = 'queued' AND last_error = ?", now(), userId, BUDGET_WAIT);
-  } else {
-    // Si la remise à zéro est avancée, répartit les jobs encore prévus après la nouvelle demi-heure de reprise.
-    q.run(
-      `UPDATE jobs SET run_at = datetime(?, abs(random() % ?) || ' seconds')
-       WHERE user_id = ? AND status = 'queued' AND last_error = ? AND run_at >= datetime(?, ? || ' seconds')`,
-      state.resetsAt, BUDGET_SPREAD_SECONDS, userId, BUDGET_WAIT, state.resetsAt, BUDGET_SPREAD_SECONDS
-    );
-  }
-  return state;
-}
-
 router.put('/ai/budget', (req, res) => {
   const daily = readCap(req.body.daily);
   const monthly = readCap(req.body.monthly);
@@ -210,131 +131,8 @@ router.put('/ai/budget', (req, res) => {
   // Nouveaux plafonds : les alertes repartent de zéro.
   q.run('UPDATE users SET budget_daily = ?, budget_monthly = ?, budget_notice = NULL WHERE id = ?', daily, monthly, userId);
   const state = rescheduleBudgetJobs(userId);
-  emitBubble(userId, 'ai:budget', sharedBudget(state));
+  emitBudget(userId, state);
   res.json(state);
-});
-
-const ownKey = (userId, id) => {
-  const k = q.one('SELECT * FROM ai_keys WHERE id = ? AND user_id = ?', idOf('ai_keys', id), userId);
-  if (!k) throw new HttpError(404, 'Moteur introuvable.');
-  return k;
-};
-
-/**
- * Modèles disponibles pour une clé en cours de saisie, ou pour celle d'un moteur déjà enregistré.
- * La clé enregistrée ne part que vers l'adresse pour laquelle elle a été donnée.
- */
-router.post('/ai/models', async (req, res) => {
-  const userId = req.user.id;
-  rateLimit(`models:${userId}`, 60);
-  const provider = String(req.body.provider || '');
-  if (!PROVIDERS[provider] || provider === 'demo') throw new HttpError(400, 'Choisis un fournisseur dans la liste.');
-  const custom = provider === 'openai_compatible';
-  const baseUrl = custom ? String(req.body.baseUrl || '').trim() : null;
-  if (custom && !baseUrl) throw new HttpError(400, "Indique d'abord l'URL de base de ton serveur.");
-  let apiKey = String(req.body.apiKey || '').trim();
-  if (apiKey.length > 1000) throw new HttpError(400, 'Cette clé API est anormalement longue.');
-  if (!apiKey && req.body.key) {
-    const row = ownKey(userId, req.body.key);
-    if (row.api_key_enc && row.provider === provider && (!custom || row.base_url === baseUrl)) {
-      try {
-        apiKey = decrypt(row.api_key_enc, apiKeyContext(userId));
-      } catch {
-        apiKey = ''; // secret changé : la clé doit être ressaisie
-      }
-    }
-  }
-  if (!apiKey && PROVIDERS[provider].needsKey) throw new HttpError(400, `Colle ta clé API ${PROVIDERS[provider].label}.`);
-  if (custom && apiKey && (await assertPublicUrl(baseUrl)).protocol !== 'https:' && !config.allowPrivateUrls) {
-    throw new HttpError(400, 'Une clé API ne peut être envoyée qu’en HTTPS : utilise une adresse en https://.');
-  }
-  try {
-    res.json({ models: await listModels({ provider, apiKey, baseUrl }) });
-  } catch (err) {
-    throw err instanceof LLMError ? new HttpError(400, err.message) : err;
-  }
-});
-
-router.post('/ai/keys', async (req, res) => {
-  const userId = req.user.id;
-  const maxKeys = getRuntimeConfig('integrations.maxAiKeys', MAX_KEYS);
-  const count = q.one('SELECT COUNT(*) AS n FROM ai_keys WHERE user_id = ?', userId).n;
-  if (count >= maxKeys) throw new HttpError(400, `Tu peux brancher jusqu'à ${maxKeys} moteurs.`);
-  const f = await readKeyFields(userId, req.body);
-  const r = q.run(
-    'INSERT INTO ai_keys (user_id, provider, model, label, api_key_enc, key_hint, base_url, is_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    userId,
-    f.provider,
-    f.model,
-    f.label,
-    f.keyEnc,
-    f.keyHint,
-    f.baseUrl,
-    count === 0 ? 1 : 0
-  );
-  // Un nouveau moteur prend sa part des membres existants : la bulle gagne une voix.
-  if (count > 0 && req.body.rebalance !== false) rebalance(userId);
-  afterKeysChanged(userId);
-  res.status(201).json({ ...mePayload(userId), keyId: uuidOf('ai_keys', r.lastInsertRowid) });
-});
-
-router.patch('/ai/keys/:id', async (req, res) => {
-  const userId = req.user.id;
-  const key = ownKey(userId, req.params.id);
-  const f = await readKeyFields(userId, req.body, key);
-  const wasBlocked = budgetState(userId).blocked;
-  q.run(
-    "UPDATE ai_keys SET model = ?, label = ?, api_key_enc = ?, key_hint = ?, base_url = ?, status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ?",
-    f.model,
-    f.label,
-    f.keyEnc,
-    f.keyHint,
-    f.baseUrl,
-    key.id
-  );
-  if (req.body.isDefault) {
-    q.run('UPDATE ai_keys SET is_default = (id = ?) WHERE user_id = ?', key.id, userId);
-  }
-  if ('priceIn' in req.body || 'priceOut' in req.body) {
-    const [pin, pout] = readPrice(req.body);
-    q.run('UPDATE ai_keys SET price_in = ?, price_out = ? WHERE id = ?', pin, pout, key.id);
-  }
-  // Un tarif ou un modèle changé recalcule la dépense : un budget débloqué libère les jobs qui l'attendaient.
-  const state = rescheduleBudgetJobs(userId);
-  if (state.blocked !== wasBlocked) emitBubble(userId, 'ai:budget', sharedBudget(state));
-  afterKeysChanged(userId);
-  res.json(mePayload(userId));
-});
-
-router.post('/ai/keys/:id/test', async (req, res) => {
-  const userId = req.user.id;
-  const key = ownKey(userId, req.params.id);
-  const started = Date.now();
-  try {
-    const out = await brain.ping(contextForKey(userId, key.id));
-    markKeyOk(userId, key.id);
-    res.json({ ok: out.ok, ms: Date.now() - started });
-  } catch (err) {
-    if (!(err instanceof LLMError)) throw err;
-    markKeyError(userId, key.id, err);
-    res.json({ ok: false, error: err.message });
-  }
-});
-
-router.delete('/ai/keys/:id', (req, res) => {
-  const userId = req.user.id;
-  const key = ownKey(userId, req.params.id);
-  const count = q.one('SELECT COUNT(*) AS n FROM ai_keys WHERE user_id = ?', userId).n;
-  if (count <= 1) throw new HttpError(400, 'Garde au moins un moteur : sans lui, ta bulle se tait.');
-  q.run('DELETE FROM ai_keys WHERE id = ?', key.id);
-  if (key.is_default) q.run('UPDATE ai_keys SET is_default = 1 WHERE id = (SELECT id FROM ai_keys WHERE user_id = ? ORDER BY id LIMIT 1)', userId);
-  rebalance(userId);
-  res.json(mePayload(userId));
-});
-
-router.post('/ai/rebalance', (req, res) => {
-  rebalance(req.user.id);
-  res.json(mePayload(req.user.id));
 });
 
 router.put('/password', (req, res) => {
@@ -509,6 +307,10 @@ router.delete('/account', (req, res) => {
   if (!verifyPassword(String(req.body?.password || ''), req.user.password_hash)) {
     throw new HttpError(403, 'Mot de passe incorrect.');
   }
+  const others = q.one('SELECT COUNT(*) AS n, COALESCE(SUM(instance_admin), 0) AS admins FROM users WHERE id <> ?', req.user.id);
+  if (isInstanceAdmin(req.user) && others.n && !others.admins) throw new HttpError(400, 'Tu es le seul administrateur de l’instance : nomme d’abord quelqu’un d’autre dans Admin, Comptes.');
+  // Dernier compte : les clés de l'instance ne doivent pas revenir à la prochaine personne qui s'inscrit.
+  if (!others.n) q.run('DELETE FROM ai_keys WHERE user_id IS NULL');
   // L'hôte s'en va : ses proches repartent chacun avec leur propre bulle (vide), la sienne disparaît.
   if (isOwner(req.user)) dissolveBubble(req.user.id);
   q.run('DELETE FROM users WHERE id = ?', req.user.id); // sessions, posts, clés… suivent par ON DELETE CASCADE

@@ -1,8 +1,10 @@
 // Routes API d'administration de la configuration dynamique.
-// Accès strictement réservé aux administrateurs authentifiés (hôte et co-hôtes).
+// Accès strictement réservé à l'administrateur de l'instance et aux co-hôtes de sa bulle.
 import { Router } from 'express';
-import { requireAdmin } from '../lib/bubble.js';
+import { requireConfigure } from '../lib/bubble.js';
 import { rateLimit } from '../lib/auth.js';
+import { emitAll } from '../lib/events.js';
+import { releaseBudgetJobs } from './aiKeys.js';
 import { HttpError } from '../lib/util.js';
 import { sendMail, mailSettings } from '../services/mail.js';
 import {
@@ -19,8 +21,17 @@ import {
 
 export const router = Router();
 
+/** Le plafond des clés de l'instance a changé : les jobs qui l'attendaient retentent leur chance. */
+const applied = (result) => {
+  if (result?.diff?.some((d) => d.key === 'integrations.instanceMonthlyBudget')) {
+    releaseBudgetJobs();
+    emitAll('ai:changed');
+  }
+  return result;
+};
+
 // Toutes les routes de ce module exigent le rôle administrateur (en plus de requireAuth en amont).
-router.use(requireAdmin);
+router.use(requireConfigure);
 
 router.get('/', (_req, res) => {
   res.json(getAdminConfigPayload());
@@ -34,7 +45,7 @@ router.put('/', (req, res) => {
   if (!check.ok) {
     return res.status(400).json({ error: 'Certains paramètres sont invalides.', fieldErrors: check.errors });
   }
-  const result = updateConfig(check.values, { actor: req.user, note: req.body.note });
+  const result = applied(updateConfig(check.values, { actor: req.user, note: req.body.note }));
   res.json({ ok: true, changed: result.changed, diff: result.diff || [], ...result.payload });
 });
 
@@ -44,7 +55,7 @@ router.post('/reset', (req, res) => {
   if (section && !CONFIG_SECTIONS.some((s) => s.id === section)) {
     throw new HttpError(400, 'Section de configuration inconnue.');
   }
-  const result = resetConfig({ section, actor: req.user, note: req.body.note });
+  const result = applied(resetConfig({ section, actor: req.user, note: req.body.note }));
   res.json({ ok: true, changed: result.changed, diff: result.diff || [], ...result.payload });
 });
 
@@ -57,7 +68,7 @@ router.post('/rollback/:id', (req, res) => {
   rateLimit(`admin-config:${req.user.id}`, 30, 60_000);
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Identifiant d’historique invalide.');
-  const result = rollbackConfig(id, { actor: req.user });
+  const result = applied(rollbackConfig(id, { actor: req.user }));
   if (!result) throw new HttpError(404, 'Version d’historique introuvable.');
   res.json({ ok: true, changed: result.changed, diff: result.diff || [], ...result.payload });
 });
@@ -120,10 +131,12 @@ router.post('/import', (req, res) => {
   if (!check.ok) {
     return res.status(400).json({ error: check.error || 'Le fichier d’import contient des valeurs invalides.', fieldErrors: check.errors || check.fieldErrors || {} });
   }
-  const result = updateConfig(check.values, {
-    actor: req.user,
-    action: 'import',
-    note: req.body.note || `Import JSON (${Object.keys(check.values).length} paramètre(s))`,
-  });
+  const result = applied(
+    updateConfig(check.values, {
+      actor: req.user,
+      action: 'import',
+      note: req.body.note || `Import JSON (${Object.keys(check.values).length} paramètre(s))`,
+    })
+  );
   res.json({ ok: true, changed: result.changed, skippedSecrets: check.skippedSecrets, diff: result.diff || [], ...result.payload });
 });

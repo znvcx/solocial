@@ -61,6 +61,12 @@ export async function render(root) {
     }
   }
 
+  const about = await api.get('/about').catch(() => null);
+  const signup = about?.config?.['features.registrationMode'] || 'open';
+  // Inscriptions fermées : sans invitation valable, on ne propose que la connexion.
+  const closed = signup === 'closed' && !invite;
+  if (closed) mode = 'login';
+
   root.innerHTML = `<main class="auth">
     <section class="auth-hero">
       ${
@@ -82,7 +88,7 @@ export async function render(root) {
     card.innerHTML = `
       ${inviteError ? `<div class="banner" role="alert">${icon.alert}<p>${esc(inviteError)}</p></div>` : ''}
       <h2>${joining ? 'Crée ton compte' : reg ? 'Crée ta bulle' : 'Content de te revoir'}</h2>
-      <p class="switch">${reg ? 'Déjà inscrit·e ?' : 'Pas encore de compte ?'} <button type="button" data-switch>${reg ? 'Se connecter' : 'Créer un compte'}</button></p>
+      <p class="switch">${closed ? 'Les inscriptions sont fermées. Pour rejoindre une bulle, demande un lien d’invitation.' : `${reg ? 'Déjà inscrit·e ?' : 'Pas encore de compte ?'} <button type="button" data-switch>${reg ? 'Se connecter' : 'Créer un compte'}</button>`}</p>
       <form novalidate>
         ${
           reg
@@ -97,9 +103,11 @@ export async function render(root) {
       </form>
       ${
         joining
-          ? `<p class="fine">Pas de clé API à fournir : la bulle tourne sur le moteur de ${esc(invite.host.name)}. Ensuite, tu choisiras quelques sujets qui te plaisent pour que ton fil te ressemble dès le départ.</p>`
+          ? `<p class="fine">La bulle de ${esc(invite.host.name)} a déjà ses membres IA. Ensuite, tu choisiras quelques sujets qui te plaisent pour que ton fil te ressemble dès le départ.</p>`
           : reg
-            ? '<p class="fine">Ensuite, tu choisiras ton fournisseur d’IA (OpenAI, Anthropic, Gemini…) et ta clé. Elle est chiffrée sur le serveur et sert uniquement à animer ta bulle. Un mode démo sans clé existe pour essayer.</p>'
+            ? signup === 'open' && about?.instanceKeys
+              ? '<p class="fine">Cette instance fournit l’IA : tu peux commencer tout de suite. Tu pourras aussi ajouter ta propre clé, chiffrée sur le serveur.</p>'
+              : '<p class="fine">Ensuite, tu choisiras ton fournisseur d’IA (OpenAI, Anthropic, Gemini…) et ta clé. Elle est chiffrée sur le serveur et sert uniquement à animer ta bulle. Un mode démo sans clé existe pour essayer.</p>'
             : ''
       }`;
     card.querySelector('input')?.focus();

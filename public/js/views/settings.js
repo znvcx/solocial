@@ -2,6 +2,9 @@ import { api } from '../api.js';
 import { state } from '../state.js';
 import { stageHead } from '../components.js';
 import { esc, icon, toast, toastError, $, $$ } from '../ui.js';
+import { mountEngines } from './aiform.js';
+import { mountUsage } from './usage.js';
+import { mountBudget } from './budget.js';
 import { signedOut } from '../app.js';
 import { avatar, avatarInner } from '../avatar.js';
 import { THEMES, MODES, ACCENTS, COLORS, appearance, applyAppearance, schemeOf, customColors, currentPalette, paletteReport } from '../theme.js';
@@ -52,7 +55,7 @@ function describeVerbosity(est, v) {
   const volume = `Par heure de présence : ~${fr(l.posts)} posts, ~${fr(l.comments)} commentaires, ~${fr(l.replies)} réponses entre membres, ~${fr(l.likes)} likes.`;
   const cost =
     l.costPerHour == null
-      ? 'Coût inconnu : indique le tarif de tes moteurs (Administration → Moteurs IA) pour l’estimer.'
+      ? 'Coût inconnu : indique le tarif de tes moteurs (Tes clés IA) pour l’estimer.'
       : `Soit ~${fr(l.llmCalls)} appels IA, environ ${usd(l.costPerHour)} par heure.`;
   return `${volume} ${cost}`;
 }
@@ -331,6 +334,16 @@ function mountRelations(view) {
   loadList();
 }
 
+/** Avec quelles clés les membres IA répondent à cette personne, en ce moment. */
+function engineStatus() {
+  const { aiSource, instanceKeys, bubble } = state.me;
+  const host = esc(bubble?.host?.name || '');
+  if (aiSource === 'own') return bubble.isOwner ? 'Ta bulle écrit avec tes clés.' : `Les réactions à ce que tu fais sont écrites avec tes clés. Le reste de la bulle tourne sur celles de ${host}, ou de l’instance.`;
+  if (aiSource === 'host') return `Pour l’instant, tout est écrit avec les clés de ${host}. Si tu ajoutes la tienne, elle servira aux réactions à ce que tu fais.`;
+  if (aiSource === 'instance') return 'Pour l’instant, tu utilises les clés de l’instance. Si tu ajoutes la tienne, c’est elle qui servira.';
+  return instanceKeys?.available && !instanceKeys.allowed ? 'Ton compte n’a pas accès aux clés de l’instance : ajoute la tienne pour que les membres IA te répondent.' : 'Aucune clé n’est disponible : ajoute la tienne pour que les membres IA te répondent.';
+}
+
 export async function render(view) {
   const u = state.me.user;
   const b = state.me.bubble;
@@ -385,7 +398,7 @@ export async function render(view) {
         ? ''
         : `<section class="section">
       <h2>Ta bulle</h2>
-      <p class="lead">Tu fais partie de <b>${esc(b.name)}</b>, la bulle de ${esc(b.host.name)}. Ses membres IA écrivent avec son moteur : l’écho, la verbosité et les clés API se règlent de son côté. Ton fil, tes centres d’intérêt, tes notifications et tes lectures restent à toi.</p>
+      <p class="lead">Tu fais partie de <b>${esc(b.name)}</b>, la bulle de ${esc(b.host.name)}. L’écho et la verbosité se règlent de son côté. Ton fil, tes centres d’intérêt, tes notifications et tes lectures restent à toi.</p>
       <div class="actions-row"><a class="btn btn-quiet" href="#/proches">${icon.people}Voir les proches</a><a class="btn btn-ghost" href="#/moi">Régler mes centres d’intérêt</a></div>
     </section>`
     }
@@ -405,9 +418,26 @@ export async function render(view) {
         </div>
         <p class="verbosity-detail" data-verbosity-detail></p>
         <small class="note" data-verbosity-basis>${basisNote(est)}</small>
-        <small class="note">Plus la bulle est bavarde, plus elle consomme de jetons sur tes clés API. Pour une limite ferme, fixe un budget plus bas.</small>
+        <small class="note">Plus la bulle est bavarde, plus elle consomme de jetons. Pour une limite ferme, fixe un budget plus bas.</small>
       </div>
       ${fineTuning(est?.prefs)}
+    </section>
+
+    <section class="section" id="cles">
+      <h2>Tes clés IA</h2>
+      <p class="lead"><span data-engine-status>${engineStatus()}</span> Ta clé passe toujours en premier. Elle est chiffrée sur le serveur et jamais renvoyée à ton navigateur.</p>
+      <div data-engines></div>
+    </section>
+
+    <section class="section">
+      <h2>Budget</h2>
+      <p class="lead">Un plafond de dépense pour ne jamais avoir de mauvaise surprise.</p>
+      <div data-budget></div>
+    </section>
+
+    <section class="section">
+      <h2>Consommation</h2>
+      <div data-usage></div>
     </section>
 
     <section class="section" data-mail hidden>
@@ -484,17 +514,17 @@ export async function render(view) {
     </section>
 
     ${
-      b?.isAdmin
+      state.me.canConfigure
         ? `<section class="section">
       <h2>Administration de l’instance</h2>
       <p class="lead">${
-        owner
-          ? 'Pilote en temps réel les paramètres globaux de l’instance ainsi que tes moteurs IA, ton budget et ta consommation.'
+        state.me.isInstanceAdmin
+          ? 'Pilote en temps réel les paramètres globaux de l’instance, ses clés IA et les comptes qui peuvent s’en servir.'
           : 'Pilote en temps réel l’ensemble des paramètres globaux (apparence, contenus, fonctionnalités, règles métier, intégrations et performances) avec prévisualisation, historique et import/export JSON.'
       }</p>
       <div class="actions-row">
         <a class="btn btn-quiet" href="#/admin">${icon.filter}Ouvrir le panneau de configuration</a>
-        ${owner ? `<a class="btn btn-ghost" href="#/admin/ia">${icon.spark}Moteurs IA, budget et consommation</a>` : ''}
+        ${state.me.isInstanceAdmin ? `<a class="btn btn-ghost" href="#/admin/ia">${icon.spark}Clés de l’instance</a><a class="btn btn-ghost" href="#/admin/comptes">${icon.people}Comptes</a>` : ''}
       </div>
     </section>`
         : ''
@@ -507,6 +537,18 @@ export async function render(view) {
     </section>`;
 
   mountAppearance($('[data-appearance]', view));
+
+  const refreshUsage = mountUsage($('[data-usage]', view));
+  const refreshBudget = mountBudget($('[data-budget]', view));
+  // Un tarif corrigé change la dépense estimée, donc les jauges du budget.
+  mountEngines($('[data-engines]', view), {
+    optional: true,
+    onChange: () => {
+      $('[data-engine-status]', view).innerHTML = engineStatus();
+      refreshUsage();
+      refreshBudget();
+    },
+  }).catch((err) => toastError(err));
 
   bindAvatarEditor(view);
 

@@ -1040,6 +1040,13 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 .file-btn:focus-within { outline: 2px solid var(--focus-c); outline-offset: 2px; }
 .file-btn[aria-busy="true"] { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
 
+/* ---------- Comptes de l'instance (Admin) ---------- */
+.accounts { display: grid; border: 1px solid var(--filet); border-radius: var(--r-m); }
+.account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border-top: 1px solid var(--filet); }
+.account:first-child { border-top: 0; }
+.account-info { flex: 1; min-width: 200px; display: grid; gap: 2px; line-height: 1.35; overflow-wrap: anywhere; }
+.account-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+
 /* ---------- Moteurs IA ---------- */
 .engines { display: grid; border: 1px solid var(--filet); border-radius: var(--r-m); }
 .engine { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; padding: 12px 14px; border-top: 1px solid var(--filet); }

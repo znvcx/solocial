@@ -4,7 +4,7 @@ import { q, tx } from '../db/index.js';
 import { HttpError } from '../lib/util.js';
 import { idOf } from '../lib/ids.js';
 import { rateLimit } from '../lib/auth.js';
-import { hasAI, getContext } from '../services/settings.js';
+import { needAI, getContext } from '../services/settings.js';
 import { ensureCast, pickDiverse } from '../services/personas.js';
 import { extractTopics } from '../llm/demo.js';
 import { FORMATS, MIN_SEATS, MAX_SEATS, MAX_ROUNDS, publicSession, changed } from '../services/brainstorm.js';
@@ -19,9 +19,7 @@ const mine = (req) => {
 };
 const reload = (id) => q.one('SELECT * FROM brainstorms WHERE id = ?', id);
 const answer = (res, id, status = 200) => res.status(status).json({ session: publicSession(reload(id), { turns: true }) });
-const needAI = (req) => {
-  if (!hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA pour ouvrir un atelier.');
-};
+const requireAI = (req) => needAI(req.bubbleId, 'pour ouvrir un atelier');
 /** Un tour de plus : la synthèse sera refaite. */
 const reopen = (s) => {
   if (s.rounds >= MAX_ROUNDS) throw new HttpError(400, 'Cette séance a assez duré : ouvres-en une nouvelle.');
@@ -38,7 +36,7 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  needAI(req);
+  requireAI(req);
   const format = String(req.body.format || 'atelier');
   if (!Object.hasOwn(FORMATS, format)) throw new HttpError(400, 'Format inconnu.');
   const topic = String(req.body.topic || '').trim();
@@ -64,7 +62,7 @@ router.get('/:id', (req, res) => answer(res, mine(req).id));
 
 /** Intervenir : une précision ou une objection. Si la séance est finie, elle repart pour un tour. */
 router.post('/:id/say', (req, res) => {
-  needAI(req);
+  requireAI(req);
   const s = mine(req);
   const content = String(req.body.content || '').trim();
   if (!content || content.length > 800) throw new HttpError(400, 'Ton intervention fait 1 à 800 caractères.');
@@ -79,7 +77,7 @@ router.post('/:id/say', (req, res) => {
 });
 
 router.post('/:id/more', (req, res) => {
-  needAI(req);
+  requireAI(req);
   const s = mine(req);
   if (s.status === 'running') throw new HttpError(400, 'La séance est déjà en cours.');
   limitTalk(req);
@@ -96,7 +94,7 @@ router.post('/:id/stop', (req, res) => {
 
 /** Reprendre une séance en pause (ou arrêtée) là où elle en était. */
 router.post('/:id/resume', (req, res) => {
-  needAI(req);
+  requireAI(req);
   const s = mine(req);
   if (s.status === 'done') throw new HttpError(400, 'Cette séance est terminée.');
   limitTalk(req);

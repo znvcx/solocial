@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS users (
   joined_at       TEXT,                         -- arrivée dans la bulle actuelle
   present_at      TEXT,                         -- présence réelle de la personne (active_at : celle de sa bulle)
   prev_seen_at    TEXT,                         -- visite précédente, pour le résumé « pendant ton absence »
+  instance_admin  INTEGER NOT NULL DEFAULT 0,   -- administre l'instance (configuration, clés d'instance, comptes) ; le premier compte l'est
+  instance_keys   INTEGER NOT NULL DEFAULT 1,   -- a le droit d'utiliser les clés IA de l'instance
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -42,11 +44,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Plusieurs moteurs par utilisateur : chaque persona écrit avec l'un d'eux.
+-- Plusieurs moteurs par utilisateur : chaque persona écrit avec l'un d'eux. user_id NULL : clé de l'instance.
 CREATE TABLE IF NOT EXISTS ai_keys (
   id             INTEGER PRIMARY KEY,
   uuid           TEXT,              -- identifiant public (UUID v4), rempli par déclencheur
-  user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id        INTEGER REFERENCES users(id) ON DELETE CASCADE,
   provider       TEXT NOT NULL CHECK (provider IN ('openai','anthropic','gemini','openai_compatible','demo')),
   model          TEXT NOT NULL,
   label          TEXT,

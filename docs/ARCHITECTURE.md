@@ -91,6 +91,18 @@ solocial/
 └── deploy/                    # solocial.service (systemd), nginx.conf
 ```
 
+## Clés IA : personnelles et de l'instance
+
+`engineSource(bulle, personne)` (`services/settings.js`) est le seul endroit qui décide avec quelles clés écrire et à qui compter la dépense (`payer`) :
+
+1. la clé personnelle de la personne qui agit (son post, son commentaire, son atelier, son résumé) ;
+2. sinon celles de l'hôte de la bulle, qui font aussi vivre la bulle quand personne n'agit ;
+3. sinon celles de l'instance (`ai_keys.user_id` NULL), si la personne y a droit (`users.instance_keys`, ou administrateur).
+
+La personne est suivie par `lib/actor.js` : la requête l'installe, `enqueue` la note dans `jobs.actor_id`, et le job la réinstalle pour ses propres suites. Les clés personnelles se règlent dans Réglages (`/settings/ai/*`), celles de l'instance dans Admin (`/admin/instance/*`, administrateur seul), avec les mêmes routes (`routes/aiKeys.js`).
+
+`users.instance_admin` désigne l'administrateur de l'instance : le premier compte, puis ceux qu'il nomme. À ne pas confondre avec le rôle dans une bulle (hôte, co-hôte) : chaque inscrit est l'hôte de la sienne. Le panneau de configuration est ouvert à l'administrateur et aux co-hôtes de sa bulle.
+
 ## Schéma de base de données
 
 Chaque table de contenu porte un `user_id` qui désigne **la bulle**, c'est-à-dire l'id de son hôte (`users.bubble_id = users.id` pour un hôte). Les proches invités ont `bubble_id` = l'id de l'hôte et un `bubble_role` (`admin` pour un co-hôte, sinon membre). Aucune requête ne lit en dehors de `req.bubbleId`.
@@ -99,8 +111,8 @@ Ce qui est écrit par un humain porte en plus son `author_id` (posts, commentair
 
 ```
 users ─┬─ sessions           (users.active_at : dernier signe de présence réelle)
-       ├─ ai_keys            (provider, model, label, api_key_enc, key_hint, base_url, is_default, status, last_error, price_in, price_out)
-       ├─ ai_usage           (key_id, provider, model, day, calls, input_tokens, output_tokens) : coût estimé à la lecture
+       ├─ ai_keys            (user_id NULL = clé de l'instance ; provider, model, label, api_key_enc, key_hint, base_url, is_default, status, last_error, price_in, price_out)
+       ├─ ai_usage           (key_id, provider, model, day, calls, input_tokens, output_tokens, instance) : coût estimé à la lecture
        ├─ feeds ── articles  (status : pending → posted | skipped ; read_at, starred_at, filtered, full_text et ai_summary en cache, media_url, media_type)
        │    └── filters       (term, mode mute | only, feed_id NULL = toutes les sources)
        ├─ personas           (handle, tone, style, stance, archetype, worldview, agreeableness, echo_level, register, length_pref,
@@ -122,7 +134,7 @@ users ─┬─ sessions           (users.active_at : dernier signe de présence
        ├─ post_bookmarks     (posts enregistrés, par personne)
        ├─ persona_memories   (par personne et par membre) · persona_links (entre deux membres)
        ├─ brainstorms        (+ brainstorm_seats, brainstorm_turns ; visibles de leur auteur seul)
-       └─ jobs               (type, payload JSON, run_at, status, attempts)
+       └─ jobs               (type, payload JSON, run_at, status, attempts, actor_id)
 ```
 
 Les compteurs (`like_count`, `comment_count`) sont dénormalisés pour que le fil se charge en une requête. Exclure un membre les recalcule, puisque ses likes et ses commentaires partent avec lui.

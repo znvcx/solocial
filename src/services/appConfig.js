@@ -187,12 +187,17 @@ export const CONFIG_SCHEMA = [
 
   // ---- Fonctionnalités (Feature Flags) ----
   {
-    key: 'features.allowRegistration',
+    key: 'features.registrationMode',
     section: 'features',
-    type: 'boolean',
-    label: 'Inscriptions publiques ouvertes',
-    help: 'Si désactivé, seul un lien d’invitation permet de créer un compte sur ce serveur.',
-    default: envConfig.allowRegistration,
+    type: 'select',
+    label: 'Inscriptions',
+    help: 'Ouvertes : chacun peut créer un compte et utiliser les clés IA de l’instance. Ouvertes, clé IA personnelle : chacun peut créer un compte, mais doit ajouter sa propre clé (tu peux ensuite ouvrir l’accès compte par compte). Fermées : seul un lien d’invitation permet de créer un compte.',
+    default: envConfig.allowRegistration ? 'open' : 'closed',
+    options: [
+      { value: 'open', label: 'Ouvertes' },
+      { value: 'own_keys', label: 'Ouvertes, clé IA personnelle' },
+      { value: 'closed', label: 'Fermées' },
+    ],
     public: true,
   },
   {
@@ -349,13 +354,26 @@ export const CONFIG_SCHEMA = [
     key: 'integrations.maxAiKeys',
     section: 'integrations',
     type: 'number',
-    label: 'Moteurs IA max par bulle',
-    help: 'Nombre maximal de clés/fournisseurs connectables simultanément.',
+    label: 'Moteurs IA max par personne',
+    help: 'Nombre maximal de clés/fournisseurs connectables simultanément, par personne et pour l’instance.',
     default: 8,
     min: 1,
     max: 16,
     step: 1,
     unit: 'moteurs',
+    public: false,
+  },
+  {
+    key: 'integrations.instanceMonthlyBudget',
+    section: 'integrations',
+    type: 'number',
+    label: 'Budget mensuel des clés de l’instance',
+    help: 'Dépense estimée par mois civil, tous comptes confondus, au-delà de laquelle les clés de l’instance ne répondent plus aux membres (0 : aucun plafond). L’administrateur et les personnes qui ont leur propre clé ne sont pas concernés.',
+    default: 0,
+    min: 0,
+    max: 1000,
+    step: 1,
+    unit: '$',
     public: false,
   },
   {
@@ -668,13 +686,20 @@ function validateOne(def, raw) {
 }
 
 /** Valide un dictionnaire de paramètres (partiel ou complet). */
+/** Anciens fichiers d'export et anciennes versions de l'historique : « allowRegistration » (oui / non) devient un mode. */
+function modernize(input) {
+  if (!('features.allowRegistration' in input)) return input;
+  const { 'features.allowRegistration': open, ...rest } = input;
+  return typeof open === 'boolean' ? { 'features.registrationMode': open ? 'open' : 'closed', ...rest } : rest;
+}
+
 export function validateConfigPatch(input, { rejectUnknown = true } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return { ok: false, values: {}, errors: { _root: 'Format JSON attendu : un objet clé/valeur.' } };
   }
   const values = {};
   const errors = {};
-  for (const [key, raw] of Object.entries(input)) {
+  for (const [key, raw] of Object.entries(modernize(input))) {
     const def = SCHEMA_BY_KEY.get(key);
     if (!def) {
       if (rejectUnknown) errors[key] = 'Paramètre inconnu.';

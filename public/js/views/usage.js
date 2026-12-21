@@ -65,12 +65,12 @@ function keyRow(k) {
     </div>`;
 }
 
-/** Monte le bloc « Consommation » ; renvoie une fonction pour le rafraîchir. */
-export function mountUsage(root) {
+/** Monte le bloc « Consommation » (la sienne, ou celle de l'instance selon url) ; renvoie une fonction pour le rafraîchir. */
+export function mountUsage(root, { url = '/settings/ai/usage' } = {}) {
   async function refresh() {
     let u;
     try {
-      u = await api.get('/settings/ai/usage');
+      u = await api.get(url);
     } catch (err) {
       root.innerHTML = `<p class="form-error">${esc(err.message)}</p>`;
       return;

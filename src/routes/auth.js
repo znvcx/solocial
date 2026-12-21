@@ -1,15 +1,14 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { q, tx } from '../db/index.js';
-import { config } from '../config.js';
 import { hashPassword, verifyPassword, sha256 } from '../lib/crypto.js';
 import { createSession, destroySession, rateLimit, requireAuth } from '../lib/auth.js';
 import { HttpError, jsonParse, slugHandle } from '../lib/util.js';
-import { publicKeys, sharedKeys, topInterests } from '../services/settings.js';
+import { engineSource, hasInstanceAccess, instanceHasKeys, publicKeys, sharedKeys, topInterests } from '../services/settings.js';
 import { budgetState, sharedBudget } from '../services/budget.js';
 import { unreadCount } from '../services/notifications.js';
 import { unreadTotal } from '../services/articles.js';
-import { bubbleOf, isAdmin, isOwner, roleOf, publicHuman } from '../lib/bubble.js';
+import { bubbleOf, canConfigure, isAdmin, isInstanceAdmin, isOwner, roleOf, publicHuman } from '../lib/bubble.js';
 import { findInvite, invitePreview, joinBubble, announceArrival, bubbleName } from '../services/circle.js';
 import { enqueue } from '../engine/jobs.js';
 import { avatarUrl } from '../services/avatars.js';
@@ -26,9 +25,12 @@ export function mePayload(userId) {
   const u = q.one('SELECT * FROM users WHERE id = ?', userId);
   const bubbleId = bubbleOf(u);
   const host = bubbleId === u.id ? u : q.one('SELECT * FROM users WHERE id = ?', bubbleId);
-  // Les clés, leurs adresses et leurs coûts ne regardent que l'hôte ; ses proches ne voient que l'état des moteurs.
-  const keys = isOwner(u) ? publicKeys(bubbleId) : sharedKeys(bubbleId);
-  const budget = budgetState(bubbleId);
+  // Une clé, son adresse et son coût ne regardent que son propriétaire ; les autres ne voient que l'état des moteurs.
+  const source = engineSource(bubbleId, u.id);
+  const ownKeys = publicKeys(u.id);
+  const keys = !source ? [] : source.owner === u.id ? ownKeys : sharedKeys(source.owner);
+  const payer = source?.payer ?? u.id;
+  const budget = budgetState(payer);
   const viewer = { id: u.id, bubble: bubbleId };
   const humans = q.all('SELECT * FROM users WHERE bubble_id = ? ORDER BY joined_at, id', bubbleId).map(publicHuman);
   return {
@@ -49,11 +51,18 @@ export function mePayload(userId) {
       createdAt: u.created_at,
       appearance: u.appearance ? jsonParse(u.appearance, null) : null,
     },
-    // ai : moteur par défaut (null tant qu'aucun n'est configuré) ; keys : tous les moteurs.
+    // ai : moteur par défaut (null tant qu'aucun n'est utilisable) ; keys : tous les moteurs qui écrivent pour cette personne.
     ai: keys.find((k) => k.isDefault) || keys[0] || null,
     keys,
-    // Plafonds de dépense : les montants pour l'hôte, seulement « à l'arrêt jusqu'à… » pour ses proches.
-    budget: isOwner(u) ? budget : sharedBudget(budget),
+    // D'où viennent ces moteurs : own (ses clés), host (celles de l'hôte), instance, ou null.
+    aiSource: !source ? null : source.owner === null ? 'instance' : source.owner === u.id ? 'own' : 'host',
+    // Ses clés personnelles, réglées dans Réglages, et son droit d'utiliser celles de l'instance.
+    ownKeys,
+    instanceKeys: { allowed: hasInstanceAccess(u), available: instanceHasKeys() },
+    isInstanceAdmin: isInstanceAdmin(u),
+    canConfigure: canConfigure(u),
+    // Plafonds de dépense : les montants pour qui paie, seulement « à l'arrêt jusqu'à… » pour les autres.
+    budget: payer === u.id ? budget : sharedBudget(budget),
     // La bulle : son nom, son hôte, ses humains, et la place de la personne (owner, admin, member).
     bubble: {
       name: bubbleName(host),
@@ -102,7 +111,8 @@ router.post('/register', (req, res) => {
   // Une invitation ouvre la porte même quand les inscriptions sont fermées : une instance peut être réservée aux invités.
   rateLimit(`register:${req.ip}`, 10, 3600_000);
   const invite = req.body.invite ? findInvite(String(req.body.invite)) : null;
-  if (!getRuntimeConfig('features.allowRegistration', config.allowRegistration) && !invite) throw new HttpError(403, 'Les inscriptions sont fermées sur ce serveur. Il faut un lien d’invitation.');
+  const mode = getRuntimeConfig('features.registrationMode', 'open');
+  if (mode === 'closed' && !invite) throw new HttpError(403, 'Les inscriptions sont fermées sur ce serveur. Il faut un lien d’invitation.');
   const email = String(req.body.email || '').trim();
   const name = String(req.body.name || '').trim();
   const password = String(req.body.password || '');
@@ -114,12 +124,15 @@ router.post('/register', (req, res) => {
   const userId = tx(() => {
     const username = handleFor(name, invite?.bubble_id);
     const r = q.run(
-      "INSERT INTO users (email, username, display_name, password_hash, avatar_seed, last_seen_at) VALUES (?, ?, ?, ?, ?, datetime('now'))",
+      // Le premier compte administre l'instance. En mode « clé personnelle », les suivants n'ont pas accès aux clés de l'instance.
+      `INSERT INTO users (email, username, display_name, password_hash, avatar_seed, last_seen_at, instance_keys, instance_admin)
+       VALUES (?, ?, ?, ?, ?, datetime('now'), ?, NOT EXISTS (SELECT 1 FROM users WHERE instance_admin = 1))`,
       email,
       username,
       name,
       passwordHash,
-      crypto.randomBytes(6).toString('hex')
+      crypto.randomBytes(6).toString('hex'),
+      mode === 'own_keys' ? 0 : 1
     );
     if (invite) joinBubble(r.lastInsertRowid, invite);
     return r.lastInsertRowid;

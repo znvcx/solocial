@@ -98,11 +98,16 @@ export async function render(root, step) {
   if (step > 1 && !state.me.ai) return go('#/bienvenue/1');
 
   if (step === 1) {
+    const { allowed, available } = state.me.instanceKeys || {};
+    const shared = allowed && available;
+    const intro = shared
+      ? 'Cette instance te prête ses clés IA : tu peux continuer tout de suite. Si tu préfères utiliser la tienne, ajoute-la ici, elle passera toujours en premier.'
+      : `Les membres de ton réseau écrivent avec le modèle d’IA de ton choix, et ta propre clé API.${available ? ' Sur cette instance, chaque nouveau compte apporte la sienne.' : ''}`;
     root.innerHTML = frame(
       1,
       `<header>
         <h1>Qui fera parler ta bulle ?</h1>
-        <p>Les membres de ton réseau écrivent avec le modèle d’IA de ton choix, et ta propre clé API. Tu peux brancher plusieurs moteurs : chaque membre en utilisera un, ce qui donne des voix vraiment différentes.</p>
+        <p>${intro} Tu peux brancher plusieurs moteurs : chaque membre en utilisera un, ce qui donne des voix vraiment différentes.</p>
       </header>
       <div class="section" data-engines></div>
       <footer>
@@ -112,11 +117,11 @@ export async function render(root, step) {
     );
     const next = $('[data-next]', root);
     const sync = () => {
-      const n = state.me.keys?.length || 0;
-      next.disabled = !n;
-      $('[data-engines-note]', root).textContent = n ? `${n} moteur${n > 1 ? 's' : ''} branché${n > 1 ? 's' : ''}` : 'Ajoute au moins un moteur pour continuer.';
+      const n = state.me.ownKeys?.length || 0;
+      next.disabled = !state.me.ai;
+      $('[data-engines-note]', root).textContent = n ? `${n} moteur${n > 1 ? 's' : ''} branché${n > 1 ? 's' : ''}` : shared ? 'Tu utiliseras les clés de l’instance.' : 'Ajoute au moins un moteur pour continuer.';
     };
-    await mountEngines($('[data-engines]', root), { onChange: sync });
+    await mountEngines($('[data-engines]', root), { onChange: sync, optional: shared });
     sync();
     next.addEventListener('click', () => go('#/bienvenue/2'));
     return null;

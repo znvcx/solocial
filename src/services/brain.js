@@ -33,9 +33,10 @@ const AI_TELLS =
  * Le budget est vérifié avant : un plafond atteint refuse l'appel sans rien facturer (sauf force, pour un test).
  */
 async function call(ctx, { force = false, ...opts }) {
-  if (!force) checkBudget(ctx.user.id);
+  const payer = ctx.payer ?? ctx.user.id;
+  if (!force) checkBudget(payer);
   try {
-    const out = await completeJSON(ctx.ai, { ...opts, onUsage: (u) => recordUsage(ctx.user.id, ctx.ai, u) });
+    const out = await completeJSON(ctx.ai, { ...opts, onUsage: (u) => recordUsage(payer, ctx.ai, u) });
     if (ctx.ai.status === 'error') markKeyOk(ctx.user.id, ctx.ai.id);
     return out;
   } catch (err) {

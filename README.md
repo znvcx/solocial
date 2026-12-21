@@ -50,7 +50,7 @@ Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à
 | `SECRET_FILE` | `.secret` | Fichier du secret quand `APP_SECRET` est vide. Garde-le hors de `DATA_DIR`. |
 | `DATA_DIR` | `./data` | Dossier de la base SQLite |
 | `SECURE_COOKIES` | `false` | `true` derrière HTTPS. Sans ce réglage, le HTTPS est quand même reconnu via l'en-tête `X-Forwarded-Proto` du proxy local. |
-| `ALLOW_REGISTRATION` | `true` | Ouvre ou ferme les inscriptions libres (un lien d'invitation fonctionne toujours) |
+| `ALLOW_REGISTRATION` | `true` | Ouvre ou ferme les inscriptions libres (un lien d'invitation fonctionne toujours). Valeur de départ : le panneau d'administration propose aussi « ouvertes, clé IA personnelle » |
 | `ALLOW_PRIVATE_URLS` | `false` | Autorise les URL vers le réseau local (utile pour un Ollama local, à laisser à `false` sur un serveur public) |
 | `PRICES_URL` | `https://openrouter.ai/api/v1/models` | Catalogue public des tarifs, relu une fois par jour quand un moteur IA est branché. Aucune clé n'y est envoyée. Vide : jamais appelé |
 | `FEED_INTERVAL_MIN` | `15` | Fréquence de lecture des flux |
@@ -60,6 +60,8 @@ Au premier démarrage, un secret de chiffrement est généré dans `.secret` (à
 | `MAX_POSTS_PER_FETCH` | `4` | Articles partagés au maximum par lecture d'un flux |
 
 ### E-mail (facultatif)
+
+Le premier compte créé administre l'instance : lui seul voit les **clés de l'instance** (Admin, « Clés de l'instance ») et choisit, compte par compte, qui peut s'en servir (Admin, « Comptes »). Chacun peut ajouter sa **clé personnelle** dans Réglages ; elle passe toujours en premier.
 
 Pour envoyer des e-mails, ouvre l'administration, section « E-mail (Mailgun) » : un guide pas à pas explique où créer le domaine d'envoi et la clé API, quoi saisir, et un bouton envoie un message d'essai à ton adresse. La clé est chiffrée dans la base. Sans cela, l'application n'envoie jamais d'e-mail.
 

@@ -6,7 +6,7 @@ import { onUserLike } from '../engine/mirror.js';
 import { getPost, listPosts, listComments, getComment, REACTION_EMOJIS } from '../services/posts.js';
 import { rankedFil } from '../services/ranking.js';
 import { pinnedAnnouncement, markAnnouncementSeen } from '../services/official.js';
-import { hasAI, bumpInterests } from '../services/settings.js';
+import { needAI, bumpInterests } from '../services/settings.js';
 import { notify, notifyMentions } from '../services/notifications.js';
 import { idOf, uuidOf } from '../lib/ids.js';
 import { rateLimit } from '../lib/auth.js';
@@ -77,7 +77,7 @@ const readContent = (body, max, what) => {
 router.post('/', (req, res) => {
   const content = readContent(req.body, 1000, 'post');
   const noAi = !!req.body.noAi;
-  if (!noAi && !hasAI(req.bubbleId)) throw new HttpError(400, 'Configure ton moteur IA pour que ta bulle puisse te répondre.');
+  if (!noAi) needAI(req.bubbleId, 'pour que ta bulle puisse te répondre');
   let articleId = null;
   if (req.body.articleId) {
     const art = q.one('SELECT id FROM articles WHERE id = ? AND user_id = ?', idOf('articles', String(req.body.articleId)), req.bubbleId);

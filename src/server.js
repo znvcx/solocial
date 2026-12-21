@@ -15,6 +15,8 @@ import { router as streamRoutes } from './routes/stream.js';
 import { router as bubbleRoutes } from './routes/bubble.js';
 import { router as brainstormRoutes } from './routes/brainstorms.js';
 import { router as adminConfigRoutes } from './routes/adminConfig.js';
+import { instanceHasKeys } from './services/settings.js';
+import { router as instanceRoutes } from './routes/instance.js';
 import { startScheduler, stopScheduler } from './engine/scheduler.js';
 import { checkKeyEncryption } from './services/settings.js';
 import { getPublicConfig } from './services/appConfig.js';
@@ -73,7 +75,7 @@ api.use((req, res, next) => {
 // Le chargement de la session peut écrire en base : vérifier l’en-tête CSRF d’abord.
 api.use(requireJson);
 api.use(loadUser);
-api.get('/about', (_req, res) => res.json({ version: pkg.version, config: getPublicConfig() }));
+api.get('/about', (_req, res) => res.json({ version: pkg.version, config: getPublicConfig(), instanceKeys: instanceHasKeys() }));
 api.use('/auth', authRoutes);
 // Liens des e-mails (confirmation, désinscription) : ouverts sans connexion.
 api.use('/mail', mailPublicRouter);
@@ -81,6 +83,7 @@ api.use(requireAuth);
 api.use('/settings/mail', mailMeRouter);
 api.use('/settings', settingsRoutes);
 api.use('/admin/config', adminConfigRoutes);
+api.use('/admin/instance', instanceRoutes);
 api.use('/feeds', feedRoutes);
 api.use('/posts', postRoutes);
 api.use('/articles', articleRoutes);

@@ -239,6 +239,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Ton fil se met en place plus vite quand tu reviens, et l’administration a un peu plus de place pour respirer.`,
   },
+  {
+    version: '0.5.18-atelier',
+    topics: ['solocial', 'nouveautés'],
+    content: `Dans l’atelier, tu peux envoyer une intervention au clavier sans la répéter si tu appuies plusieurs fois avant la réponse.`,
+  },
 ];
 
 /**

@@ -172,8 +172,8 @@ async function renderSession(view, id) {
   };
   const onSubmit = async (e) => {
     e.preventDefault();
-    if (!input.value.trim()) return;
     const btn = e.target.querySelector('[type=submit]');
+    if (btn.disabled || !input.value.trim()) return;
     btn.disabled = true;
     try {
       update(await api.post(`/brainstorms/${id}/say`, { content: input.value }));

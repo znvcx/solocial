@@ -244,6 +244,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Dans l’atelier, tu peux envoyer une intervention au clavier sans la répéter si tu appuies plusieurs fois avant la réponse.`,
   },
+  {
+    version: '0.5.18-atelier-sourdine',
+    topics: ['solocial', 'nouveautés'],
+    content: `Dans l’atelier, l’aperçu tient compte des membres en sourdine et annonce la synthèse si personne ne peut prendre la parole.`,
+  },
 ];
 
 /**

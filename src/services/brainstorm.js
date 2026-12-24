@@ -129,7 +129,9 @@ export function publicSession(s, { turns = false } = {}) {
       content: t.content,
       round: t.round,
     })),
-    // Entre deux tours, c'est le premier siège qui reprend ; sinon (null), le modérateur conclut.
-    speaking: s.status === 'running' ? (nextSpeaker(s) || (s.round < s.rounds ? seats[0] : null))?.display_name || null : null,
+    // Entre deux tours, on cherche qui peut reprendre ; sans intervenant, le modérateur conclut.
+    speaking: s.status === 'running'
+      ? (nextSpeaker(s) || (s.round < s.rounds ? nextSpeaker({ ...s, round: s.round + 1 }) : null))?.display_name || null
+      : null,
   };
 }

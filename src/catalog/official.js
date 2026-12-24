@@ -259,6 +259,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'rss'],
     content: `Ta bulle respecte désormais la limite de 150 sources même quand plusieurs ajouts se font en même temps.`,
   },
+  {
+    version: '0.5.18-articles-pour-toi',
+    topics: ['solocial', 'rss'],
+    content: `On a rendu la lecture de tes articles « Pour toi » plus fluide quand tu parcours la liste.`,
+  },
 ];
 
 /**

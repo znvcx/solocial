@@ -89,6 +89,7 @@ export async function render(view, query = '') {
   let done = false;
   let loading = false;
   let loadedAt = null; // heure du serveur au premier chargement de la liste
+  let rankingPage = '';
 
   const scopeUnread = () => (scope.feed ? counts.feeds[scope.feed] : scope.category ? counts.categories[scope.category] : counts.unread) || 0;
   const setSub = () => {
@@ -115,16 +116,21 @@ export async function render(view, query = '') {
     try {
       const last = items[items.length - 1];
       // « Pour toi » se pagine par rang (offset), les autres vues par curseur (before).
-      const page = scope.view === 'foryou' ? (items.length ? `&offset=${items.length}` : '') : last ? `&before=${last.id}` : '';
-      const { articles, at, next } = await api.get(`/articles?${apiQuery(scope)}${page}`);
+      const page = scope.view === 'foryou' ? rankingPage : last ? `&before=${last.id}` : '';
+      const { articles, at, next, snapshot } = await api.get(`/articles?${apiQuery(scope)}${page}`);
       if (!last) loadedAt = at;
       if (!last && !articles.length) empty();
       items.push(...articles);
       list.insertAdjacentHTML('beforeend', articles.map(articleRow).join(''));
       done = scope.view === 'foryou' ? next == null : articles.length < 30;
+      if (scope.view === 'foryou' && !done) rankingPage = `&snapshot=${encodeURIComponent(snapshot)}&offset=${next}`;
       sentinel.hidden = done;
       state.readerList = items.map((a) => a.id);
     } catch (err) {
+      if (scope.view === 'foryou' && err.status === 409) {
+        done = true;
+        sentinel.hidden = true;
+      }
       toastError(err);
     } finally {
       loading = false;
@@ -222,7 +228,8 @@ export async function render(view, query = '') {
       Object.assign(counts, r);
       setArticlesBadge(r.unread);
       toast(`${r.marked} article${r.marked > 1 ? 's' : ''} marqué${r.marked > 1 ? 's' : ''} comme lu${r.marked > 1 ? 's' : ''}.`);
-      if (scope.view === 'unread' || scope.view === 'foryou') {
+      if (scope.view === 'foryou') return go(scopeHref(scope));
+      if (scope.view === 'unread') {
         items = [];
         list.innerHTML = '';
         done = false;

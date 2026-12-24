@@ -1,11 +1,12 @@
 // Le fil « Pour toi » : les mêmes posts pour toute la bulle, dans un ordre propre à chaque personne.
 // Pas de boîte noire : chaque post classé porte la raison principale de sa place (reason), affichée dans le fil.
+import { randomUUID } from 'node:crypto';
 import { q, now, parseTime } from '../db/index.js';
-import { norm, jsonParse } from '../lib/util.js';
+import { HttpError, norm, jsonParse } from '../lib/util.js';
 import { extractTopics as quickTopics } from '../llm/demo.js';
 import { interestMap } from './settings.js';
 import { recentFilRows, hydratePosts } from './posts.js';
-import { articleRows, toArticle } from './articles.js';
+import { ARTICLE_SELECT, articleRows, scopeWhere, toArticle } from './articles.js';
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -133,13 +134,16 @@ function feedShare(userId) {
   return new Map(rows.map((r) => [r.feed_id, r.n / total]));
 }
 
+const articleSnapshots = new Map();
+const MAX_ARTICLE_SNAPSHOTS = 256;
+
 /** Articles non lus, classés pour une personne : ses sujets, ses sources de prédilection, la fraîcheur. */
-export function rankedArticles(viewer, scope, { offset = 0, limit = 30 } = {}) {
+function scoreArticles(viewer, scope) {
   const rows = articleRows(viewer, { ...scope, view: 'unread' });
   const profile = profileOf(viewer.id);
   const share = feedShare(viewer.id);
   const t = Date.now();
-  const scored = rows
+  return rows
     .map((row) => {
       const topics = jsonParse(row.post_topics, null) || quickTopics(`${row.title} ${row.summary || ''}`).map((x) => x.topic);
       const aff = affinity(profile, topics, `${row.title} ${row.summary || ''}`);
@@ -150,9 +154,43 @@ export function rankedArticles(viewer, scope, { offset = 0, limit = 30 } = {}) {
       return { row, s, reason };
     })
     .sort((a, b) => b.s - a.s);
+}
+
+export function rankedArticles(viewer, scope, { snapshot = null, offset = 0, limit = 30 } = {}) {
+  const scopeKey = JSON.stringify([viewer.id, viewer.bubble, scope.feedId, scope.category]);
+  if (snapshot === null && offset === 0) {
+    const scored = scoreArticles(viewer, scope);
+    const next = limit < scored.length ? limit : null;
+    if (next !== null) {
+      snapshot = randomUUID();
+      const ranking = scored.map(({ row, reason }) => ({ uuid: row.uuid, reason }));
+      if (articleSnapshots.size >= MAX_ARTICLE_SNAPSHOTS) articleSnapshots.delete(articleSnapshots.keys().next().value);
+      articleSnapshots.set(snapshot, { scopeKey, ranking });
+    }
+    return {
+      articles: scored.slice(0, limit).map(({ row, reason }) => ({ ...toArticle(row), reason })),
+      snapshot,
+      next,
+    };
+  }
+
+  const saved = articleSnapshots.get(snapshot);
+  if (!saved || saved.scopeKey !== scopeKey) throw new HttpError(409, 'Recharge « Pour toi » pour reprendre le classement.');
+  // Les lectures et suppressions laissent leur place dans le classement. La requête
+  // remplit la page avec les articles encore non lus, dans leur ordre initial.
+  const remaining = saved.ranking.slice(offset);
+  const uuids = remaining.map(({ uuid }) => uuid);
+  const { where, params } = scopeWhere(viewer.bubble, { ...scope, view: 'unread' });
+  const rows = q.all(
+    `${ARTICLE_SELECT} JOIN json_each(?) AS rang ON a.uuid = rang.value
+     WHERE ${where.join(' AND ')} ORDER BY rang.key LIMIT ?`,
+    viewer.id, JSON.stringify(uuids), ...params, limit + 1,
+  );
+  const page = rows.slice(0, limit);
   return {
-    articles: scored.slice(offset, offset + limit).map((x) => ({ ...toArticle(x.row), reason: x.reason })),
-    next: offset + limit < scored.length ? offset + limit : null,
+    articles: page.map((row) => ({ ...toArticle(row), reason: remaining[uuids.indexOf(row.uuid)].reason })),
+    snapshot,
+    next: rows.length > limit ? offset + uuids.indexOf(page[page.length - 1].uuid) + 1 : null,
   };
 }
 

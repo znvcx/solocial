@@ -77,7 +77,7 @@ export async function render(view, query = '') {
 
   function draw() {
     const cats = [...new Set(feeds.map((f) => f.category))];
-    const groups = feeds.reduce((acc, f) => ((acc[f.category] ||= []).push(f), acc), {});
+    const groups = feeds.reduce((acc, f) => ((acc[f.category] ||= []).push(f), acc), Object.create(null));
     root.innerHTML = `
       ${stageHead('Sources', { sub: `${feeds.length} flux suivi${feeds.length > 1 ? 's' : ''}`, right: `<a class="btn btn-quiet btn-small" href="#/decouvrir">${icon.compass}Découvrir des sources</a>` })}
       <section class="section">

@@ -110,7 +110,7 @@ export function articleCounts(viewer) {
     viewer.bubble
   );
   const feeds = {};
-  const categories = {};
+  const categories = Object.create(null);
   let total = 0;
   for (const r of rows) {
     feeds[r.uuid] = r.n;

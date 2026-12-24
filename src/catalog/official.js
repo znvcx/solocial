@@ -249,6 +249,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Dans l’atelier, l’aperçu tient compte des membres en sourdine et annonce la synthèse si personne ne peut prendre la parole.`,
   },
+  {
+    version: '0.5.18-categories-sources',
+    topics: ['solocial', 'rss'],
+    content: `Toutes tes catégories de sources s’affichent dans la liste et dans les exports OPML, avec le bon nombre d’articles non lus.`,
+  },
 ];
 
 /**

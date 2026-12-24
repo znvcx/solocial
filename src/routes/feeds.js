@@ -168,7 +168,7 @@ const xmlEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;'
 /** Les abonnements au format OPML, lisible par tous les lecteurs RSS, rangés par catégorie. */
 router.get('/opml', (req, res) => {
   const feeds = q.all('SELECT * FROM feeds WHERE user_id = ? ORDER BY category, title', req.bubbleId);
-  const groups = feeds.reduce((acc, f) => ((acc[f.category] ||= []).push(f), acc), {});
+  const groups = feeds.reduce((acc, f) => ((acc[f.category] ||= []).push(f), acc), Object.create(null));
   const outline = (f) =>
     `      <outline type="rss" text="${xmlEsc(f.title)}" title="${xmlEsc(f.title)}" xmlUrl="${xmlEsc(f.url)}"${f.site_url ? ` htmlUrl="${xmlEsc(f.site_url)}"` : ''}/>`;
   const body = Object.entries(groups)

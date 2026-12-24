@@ -254,6 +254,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'rss'],
     content: `Toutes tes catégories de sources s’affichent dans la liste et dans les exports OPML, avec le bon nombre d’articles non lus.`,
   },
+  {
+    version: '0.5.18-plafond-sources',
+    topics: ['solocial', 'rss'],
+    content: `Ta bulle respecte désormais la limite de 150 sources même quand plusieurs ajouts se font en même temps.`,
+  },
 ];
 
 /**

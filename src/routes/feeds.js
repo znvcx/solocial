@@ -51,14 +51,19 @@ async function addFeed(userId, { url, category, title }, { validate = true, adde
   const found = validate ? await resolveFeed(withScheme(raw)) : { url: (await assertPublicUrl(withScheme(raw))).toString(), title: null, siteUrl: null };
   if (q.one('SELECT 1 FROM feeds WHERE user_id = ? AND url = ?', userId, found.url)) throw new HttpError(409, 'Ta bulle suit déjà ce flux.');
   const r = q.run(
-    'INSERT INTO feeds (user_id, added_by, url, title, site_url, category) VALUES (?, ?, ?, ?, ?, ?)',
+    `INSERT INTO feeds (user_id, added_by, url, title, site_url, category)
+      SELECT ?, ?, ?, ?, ?, ?
+      WHERE (SELECT COUNT(*) FROM feeds WHERE user_id = ?) < ?`,
     userId,
     addedBy,
     found.url,
     String(title || found.title || new URL(found.url).hostname).slice(0, 120),
     found.siteUrl,
-    cleanCategory(category)
+    cleanCategory(category),
+    userId,
+    MAX_FEEDS
   );
+  if (!r.changes) throw new HttpError(400, `Limite de ${MAX_FEEDS} flux atteinte.`);
   const feed = q.one('SELECT * FROM feeds WHERE id = ?', r.lastInsertRowid);
   // Première lecture tout de suite (sans bloquer la réponse) si un moteur IA est configuré.
   if (validate && hasAI(userId)) fetchFeed(feed, { initial: true }).catch((err) => console.error('[feeds] première lecture', err));

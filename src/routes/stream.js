@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { subscribe } from '../lib/events.js';
+import { sessionValid } from '../lib/auth.js';
+import { parseTime } from '../db/index.js';
 
 export const router = Router();
 
@@ -13,7 +15,9 @@ router.get('/', (req, res) => {
   });
   res.flushHeaders();
   res.write('retry: 4000\n\n');
-  const unsubscribe = subscribe(req.user.id, res);
+  const sessionHash = req.sessionHash || null;
+  const sessionExpiresAt = req.sessionExpiresAt ? parseTime(req.sessionExpiresAt) : null;
+  const unsubscribe = subscribe(req.user.id, res, { sessionHash });
   let closed = false;
   const cleanup = () => {
     if (closed) return;
@@ -21,8 +25,22 @@ router.get('/', (req, res) => {
     clearInterval(heartbeat);
     unsubscribe();
   };
+  const closeIfInvalid = () => {
+    if (sessionExpiresAt && Date.now() >= sessionExpiresAt) {
+      if (!res.writableEnded && !res.destroyed) res.end();
+      cleanup();
+      return true;
+    }
+    if (sessionHash && !sessionValid(sessionHash)) {
+      if (!res.writableEnded && !res.destroyed) res.end();
+      cleanup();
+      return true;
+    }
+    return false;
+  };
   const heartbeat = setInterval(() => {
     if (res.writableEnded || res.destroyed) return cleanup();
+    if (closeIfInvalid()) return;
     res.write(': ping\n\n');
   }, 25_000);
   req.on('close', cleanup);

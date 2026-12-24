@@ -450,3 +450,36 @@ test('sondage : le vote diffusé en SSE ne fuit pas myVote aux autres membres', 
     ac.abort();
   }
 });
+
+test('révoquer les autres sessions ferme leurs flux SSE immédiatement', async () => {
+  const host = client();
+  const reg = await host('POST', '/auth/register', { email: 'sse-revoke@example.com', name: 'Révoc', password: 'motdepasse1' });
+  assert.equal(reg.status, 201);
+
+  const second = client();
+  const login = await second('POST', '/auth/login', { email: 'sse-revoke@example.com', password: 'motdepasse1' });
+  assert.equal(login.status, 200);
+
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 3000);
+  const sseRes = await fetch(`${base}/stream`, { headers: { cookie: second.cookie() }, signal: ac.signal });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const dec = new TextDecoder();
+  try {
+    // Attendre l'ouverture effective du flux (retry: 4000).
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.match(dec.decode(first.value), /retry: 4000/);
+
+    const revoked = await host('POST', '/settings/sessions/revoke-others');
+    assert.equal(revoked.status, 200);
+    assert.ok(revoked.data.revoked >= 1);
+
+    const next = await reader.read();
+    assert.equal(next.done, true);
+  } finally {
+    clearTimeout(timer);
+    ac.abort();
+  }
+});

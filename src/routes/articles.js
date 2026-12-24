@@ -54,11 +54,23 @@ router.get('/counts', (req, res) => res.json(articleCounts(viewerOf(req))));
  * Tout marquer comme lu dans une portée. until : horodatage de chargement de la liste,
  * pour ne pas marquer les articles arrivés entre-temps et que la personne n'a pas vus.
  */
+function parseUntil(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string' || !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(raw)) {
+    throw new HttpError(400, 'La borne temporelle est invalide.');
+  }
+  const date = new Date(`${raw.replace(' ', 'T')}Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 19).replace('T', ' ') !== raw) {
+    throw new HttpError(400, 'La borne temporelle est invalide.');
+  }
+  return raw;
+}
+
 router.post('/read-all', (req, res) => {
   const viewer = viewerOf(req);
   const scope = readScope(req.bubbleId, { ...req.body, view: 'unread' });
   const { where, params } = scopeWhere(req.bubbleId, scope);
-  const until = typeof req.body.until === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(req.body.until) ? req.body.until : null;
+  const until = parseUntil(req.body.until);
   if (until) {
     where.push('a.created_at <= ?');
     params.push(until);

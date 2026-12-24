@@ -12,6 +12,7 @@ import { ECHO_MIN, ECHO_MAX } from '../services/traits.js';
 import { rerollEchoes } from '../services/personas.js';
 import { publicRelation, notableRelations } from '../services/relations.js';
 import { clearSessionCookie, rateLimit, revokeOtherSessions } from '../lib/auth.js';
+import { closeUser } from '../lib/events.js';
 import { isInstanceAdmin, isOwner, requireOwner } from '../lib/bubble.js';
 import { dissolveBubble, recountBubble } from '../services/circle.js';
 import { exportMemories } from '../services/memory.js';
@@ -314,6 +315,7 @@ router.delete('/account', (req, res) => {
   // L'hôte s'en va : ses proches repartent chacun avec leur propre bulle (vide), la sienne disparaît.
   if (isOwner(req.user)) dissolveBubble(req.user.id);
   q.run('DELETE FROM users WHERE id = ?', req.user.id); // sessions, posts, clés… suivent par ON DELETE CASCADE
+  closeUser(req.user.id);
   dropAvatarFile(req.user.avatar_file);
   // Un proche s'en va : ses likes et commentaires partent avec lui, les compteurs de la bulle suivent.
   if (!isOwner(req.user)) recountBubble(req.bubbleId);

@@ -180,7 +180,14 @@ test('lecteur RSS : non lus, lu, enregistré, texte intégral, filtres, lecture 
   for (const f of only.data.filters) assert.equal((await call('DELETE', `/feeds/filters/${f.id}`)).status, 200);
   assert.equal((await call('GET', '/articles/counts')).data.filtered, 0);
 
-  // Tout marquer comme lu, borné à la source.
+  // Une borne temporelle fournie mais invalide est refusée sans rien marquer.
+  for (const bad of ['hier', '2026-12-24', '2026-02-30 12:00:00', 12345, {}]) {
+    const rej = await call('POST', '/articles/read-all', { feed: feedId, until: bad });
+    assert.equal(rej.status, 400, `until invalide doit renvoyer 400 : ${JSON.stringify(bad)}`);
+  }
+  assert.ok((await call('GET', '/articles/counts')).data.unread > 0);
+
+  // Tout marquer comme lu, borné à la source (sans borne).
   r = await call('POST', '/articles/read-all', { feed: feedId });
   assert.equal(r.data.unread, 0);
 

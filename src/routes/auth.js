@@ -2,7 +2,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { q, tx } from '../db/index.js';
 import { hashPassword, verifyPassword, sha256 } from '../lib/crypto.js';
-import { createSession, destroySession, rateLimit, requireAuth } from '../lib/auth.js';
+import { createSession, destroySession, rateLimit, requireAuth, revokeUserSessions } from '../lib/auth.js';
 import { HttpError, jsonParse, slugHandle } from '../lib/util.js';
 import { engineSource, hasInstanceAccess, instanceHasKeys, publicKeys, sharedKeys, topInterests } from '../services/settings.js';
 import { budgetState, sharedBudget } from '../services/budget.js';
@@ -196,7 +196,7 @@ router.post('/reset/:token', (req, res) => {
   tx(() => {
     q.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), r.user_id);
     q.run("UPDATE password_resets SET used_at = datetime('now') WHERE token_hash = ?", r.token_hash);
-    q.run('DELETE FROM sessions WHERE user_id = ?', r.user_id);
+    revokeUserSessions(r.user_id);
   });
   createSession(res, r.user_id);
   res.json(mePayload(r.user_id));

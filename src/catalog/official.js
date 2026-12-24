@@ -264,6 +264,16 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'rss'],
     content: `On a rendu la lecture de tes articles « Pour toi » plus fluide quand tu parcours la liste.`,
   },
+  {
+    version: '0.5.18-marquer-lu',
+    topics: ['solocial', 'rss'],
+    content: `On a renforcé « Tout marquer comme lu » pour qu’il respecte toujours la période affichée quand tu cliques.`,
+  },
+  {
+    version: '0.5.18-sessions-temps-reel',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a consolidé la fermeture des connexions en direct quand tu te déconnectes ou révoques un appareil.`,
+  },
 ];
 
 /**

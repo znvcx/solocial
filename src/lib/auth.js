@@ -4,6 +4,7 @@ import { randomToken, sha256 } from './crypto.js';
 import { HttpError } from './util.js';
 import { runAs } from './actor.js';
 import { getRuntimeConfig } from '../services/appConfig.js';
+import { closeSession, closeUser } from './events.js';
 
 const COOKIE = 'solocial_sid';
 const TTL_MS = 30 * 24 * 3600 * 1000;
@@ -36,15 +37,33 @@ export function createSession(res, userId) {
 
 export function destroySession(req, res) {
   const token = readCookie(req, COOKIE);
-  if (token) q.run('DELETE FROM sessions WHERE token_hash = ?', sha256(token));
+  if (token) {
+    const hash = sha256(token);
+    q.run('DELETE FROM sessions WHERE token_hash = ?', hash);
+    closeSession(hash);
+  }
   clearSessionCookie(res);
 }
 
 /** Supprime toutes les sessions de l'utilisateur sauf celle de la requête ; renvoie leur nombre. */
 export function revokeOtherSessions(req, userId) {
   const token = readCookie(req, COOKIE);
-  return q.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', userId, token ? sha256(token) : '').changes;
+  const keepHash = token ? sha256(token) : null;
+  const changes = q.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', userId, keepHash || '').changes;
+  closeUser(userId, { exceptSessionHash: keepHash });
+  return changes;
 }
+
+/** Supprime toutes les sessions d'un utilisateur et ferme ses flux SSE ouverts. */
+export function revokeUserSessions(userId) {
+  const changes = q.run('DELETE FROM sessions WHERE user_id = ?', userId).changes;
+  closeUser(userId);
+  return changes;
+}
+
+/** Vrai si la session existe toujours et n'a pas expiré. */
+export const sessionValid = (sessionHash) =>
+  !!q.one('SELECT 1 FROM sessions WHERE token_hash = ? AND expires_at > ?', sessionHash, now());
 
 /** Signe de présence : la personne est là, et sa bulle se réveille (elle vit tant qu'un de ses humains est là). */
 export function markActive(userId) {
@@ -63,26 +82,30 @@ export const activeSince = () => now(-getRuntimeConfig('behavior.idleMinutes', c
 export function loadUser(req, _res, next) {
   const token = readCookie(req, COOKIE);
   if (token) {
+    const tokenHash = sha256(token);
     const row = q.one(
-      `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.*, s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`,
-      sha256(token),
+      tokenHash,
       now()
     );
     if (row) {
-      req.user = row;
-      req.bubbleId = row.bubble_id || row.id;
+      const { session_expires_at: sessionExpiresAt, ...user } = row;
+      req.user = user;
+      req.sessionHash = tokenHash;
+      req.sessionExpiresAt = sessionExpiresAt;
+      req.bubbleId = user.bubble_id || user.id;
       // Throttle : on ne réécrit last_seen qu'une fois par minute.
-      const gap = Date.now() - parseTime(row.last_seen_at);
+      const gap = Date.now() - parseTime(user.last_seen_at);
       if (gap > 60_000) {
-        if (gap > VISIT_GAP_MS && row.last_seen_at) q.run('UPDATE users SET prev_seen_at = ? WHERE id = ?', row.last_seen_at, row.id);
-        q.run('UPDATE users SET last_seen_at = ? WHERE id = ?', now(), row.id);
+        if (gap > VISIT_GAP_MS && user.last_seen_at) q.run('UPDATE users SET prev_seen_at = ? WHERE id = ?', user.last_seen_at, user.id);
+        q.run('UPDATE users SET last_seen_at = ? WHERE id = ?', now(), user.id);
       }
       // Une action (POST, PATCH…) prouve la présence ; une simple lecture non :
       // un onglet oublié qui recharge son fil ne doit pas tenir la bulle éveillée.
-      if (MUTATING_METHODS.includes(req.method) && Date.now() - parseTime(row.present_at) > 15_000) markActive(row.id);
+      if (MUTATING_METHODS.includes(req.method) && Date.now() - parseTime(user.present_at) > 15_000) markActive(user.id);
       // Ce que la requête déclenche côté IA se fait au nom de cette personne.
-      return runAs(row.id, next);
+      return runAs(user.id, next);
     }
   }
   next();
@@ -119,5 +142,11 @@ setInterval(() => {
   for (const [k, e] of attempts) if (t > e.until) attempts.delete(k);
 }, 10 * 60_000).unref();
 
-/** Sessions expirées : supprimées par le nettoyage horaire du moteur. */
-export const purgeSessions = () => q.run('DELETE FROM sessions WHERE expires_at <= ?', now());
+/** Sessions expirées : supprimées par le nettoyage horaire du moteur, avec fermeture des flux liés. */
+export function purgeSessions() {
+  const t = now();
+  const expired = q.all('SELECT token_hash FROM sessions WHERE expires_at <= ?', t);
+  const r = q.run('DELETE FROM sessions WHERE expires_at <= ?', t);
+  for (const row of expired) closeSession(row.token_hash);
+  return r;
+}

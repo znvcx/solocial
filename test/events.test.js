@@ -1,7 +1,7 @@
 // Bus SSE : diffusion, limite par utilisateur, nettoyage des flux fermés ou en erreur.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { subscribe, emit, isOnline, closeAll } from '../src/lib/events.js';
+import { subscribe, emit, isOnline, closeAll, closeSession, closeUser } from '../src/lib/events.js';
 
 function fakeRes(opts = {}) {
   return {
@@ -71,4 +71,32 @@ test('subscribe ferme le plus ancien flux au-delà du plafond par utilisateur', 
   closeAll();
   assert.equal(streams[8].ended, true);
   assert.equal(isOnline(3), false);
+});
+
+test('closeSession et closeUser ferment uniquement les flux concernés', () => {
+  closeAll();
+  const s1 = fakeRes();
+  const s2 = fakeRes();
+  const otherUser = fakeRes();
+
+  subscribe(10, s1, { sessionHash: 'hash-a' });
+  subscribe(10, s2, { sessionHash: 'hash-b' });
+  subscribe(11, otherUser, { sessionHash: 'hash-c' });
+
+  assert.equal(closeSession('hash-a'), 1);
+  assert.equal(s1.ended, true);
+  assert.equal(s2.ended, false);
+  assert.equal(otherUser.ended, false);
+  assert.equal(isOnline(10), true);
+
+  const s3 = fakeRes();
+  subscribe(10, s3, { sessionHash: 'hash-d' });
+  assert.equal(closeUser(10, { exceptSessionHash: 'hash-d' }), 1);
+  assert.equal(s2.ended, true);
+  assert.equal(s3.ended, false);
+  assert.equal(closeUser(10), 1);
+  assert.equal(s3.ended, true);
+  assert.equal(isOnline(10), false);
+  assert.equal(isOnline(11), true);
+  closeAll();
 });

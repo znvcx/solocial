@@ -9,7 +9,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-parse-'))
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 
 const { parseOpml } = await import('../src/services/discover.js');
-const { htmlToBlocks, blocksText } = await import('../src/services/reader.js');
+const { htmlToBlocks, blocksText, blocksLength } = await import('../src/services/reader.js');
 const { db } = await import('../src/db/index.js');
 
 after(() => {
@@ -86,4 +86,34 @@ test('blocksText : extrait le texte des liens, listes, code et légendes sans [o
   const text = blocksText(blocks);
   assert.equal(text, 'Titre Voir ce lien ici. Un élément Deux x = 1; Légende');
   assert.ok(!text.includes('[object Object]'));
+  assert.ok(blocksLength(blocks) > text.length);
+});
+
+test('parseOpml : retour au dossier parent après imbrication', () => {
+  const opml = `<opml><body>
+    <outline text="Parent">
+      <outline text="Enfant"><outline xmlUrl="https://a.test/rss" /></outline>
+      <outline xmlUrl="https://b.test/rss" />
+    </outline>
+    <outline xmlUrl="https://c.test/rss" />
+  </body></opml>`;
+  assert.deepEqual(parseOpml(opml), [
+    { url: 'https://a.test/rss', title: null, category: 'Enfant' },
+    { url: 'https://b.test/rss', title: null, category: 'Parent' },
+    { url: 'https://c.test/rss', title: null, category: null },
+  ]);
+});
+
+test('htmlToBlocks : listes ordonnées, icônes filtrées par largeur et plafond de blocs', () => {
+  const html = `
+    <ol><li>Premier</li><li>Second</li></ol>
+    <img src="/icone.png" width="32" alt="icone">
+    <img src="/banniere.png" width="40" alt="banniere">`;
+  assert.deepEqual(htmlToBlocks(html, 'https://exemple.test'), [
+    { t: 'ol', items: [['Premier'], ['Second']] },
+    { t: 'img', src: 'https://exemple.test/banniere.png', alt: 'banniere' },
+  ]);
+
+  const many = Array.from({ length: 420 }, (_, i) => `<p>Paragraphe ${i}</p>`).join('');
+  assert.equal(htmlToBlocks(many, 'https://exemple.test').length, 400);
 });

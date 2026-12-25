@@ -8,7 +8,7 @@ import path from 'node:path';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'solocial-sec-'));
 process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 
-const { requireAuth, requireJson, rateLimit, loadUser, purgeSessions } = await import('../src/lib/auth.js');
+const { requireAuth, requireJson, rateLimit, loadUser, purgeSessions, sessionValid, revokeOtherSessions, revokeUserSessions } = await import('../src/lib/auth.js');
 const { isUuid, uuidOf, idOf } = await import('../src/lib/ids.js');
 const { sha256 } = await import('../src/lib/crypto.js');
 const { q, db, now } = await import('../src/db/index.js');
@@ -67,6 +67,33 @@ test('loadUser et purgeSessions : expiration de session et mise à jour de la pr
 
   assert.equal(purgeSessions().changes, 1);
   assert.equal(q.one('SELECT COUNT(*) AS n FROM sessions').n, 1);
+});
+
+test('loadUser : cookie malformé toléré sans erreur 500', () => {
+  const req = { method: 'GET', headers: { cookie: 'solocial_sid=%E0%A4%A' } };
+  let called = 0;
+  loadUser(req, {}, () => { called++; });
+  assert.equal(called, 1);
+  assert.equal(req.user, undefined);
+});
+
+test('sessionValid, revokeOtherSessions et revokeUserSessions', () => {
+  const uid = q.run("INSERT INTO users (email, username, display_name, password_hash, avatar_seed) VALUES ('rev@t.t', 'revu', 'R', 'x', 's')").lastInsertRowid;
+  q.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256('t1'), uid, now(60_000));
+  q.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256('t2'), uid, now(60_000));
+  q.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha256('texp'), uid, now(-1000));
+
+  assert.equal(sessionValid(sha256('t1')), true);
+  assert.equal(sessionValid(sha256('texp')), false);
+  assert.equal(sessionValid(sha256('inconnue')), false);
+
+  const revokedOthers = revokeOtherSessions({ headers: { cookie: 'solocial_sid=t1' } }, uid);
+  assert.equal(revokedOthers, 2);
+  assert.equal(sessionValid(sha256('t1')), true);
+  assert.equal(sessionValid(sha256('t2')), false);
+
+  assert.equal(revokeUserSessions(uid), 1);
+  assert.equal(sessionValid(sha256('t1')), false);
 });
 
 test('isUuid, uuidOf et idOf : validation du format, tables autorisées et résolution', () => {

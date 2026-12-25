@@ -55,6 +55,14 @@ test('searchAll : requête trop courte, caractères spéciaux, filtrés exclus e
   // Ponctuation / caractères spéciaux FTS5 ou LIKE ne font pas planter.
   assert.doesNotThrow(() => searchAll(v1, 'C++ "test" (100%) _?'));
   assert.deepEqual(searchAll(v1, '"""()').articles, []);
+
+  // Requête multi-mots (ET logique) et correspondance dans le résumé.
+  const multi = searchAll(v1, 'debat lyon');
+  assert.deepEqual(multi.articles.map((a) => a.title), ['Élections municipales 2026']);
+  assert.equal(searchAll(v1, 'debat marseille').articles.length, 0);
+
+  // Aucune fuite de posts ou commentaires d'une autre bulle.
+  assert.equal(res.posts.every((p) => p.content !== 'Élections dans bulle 2'), true);
 });
 
 test('profileOf et affinity : normalisation, correspondance texte, sujets écartés et bornes', () => {

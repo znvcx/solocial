@@ -5,7 +5,7 @@ import { esc, icon, wordmark, toast, toastError, timeAgo, nf, parseTime, $, $$ }
 import { typingHtml, isMe, editInPlace, postCard, topicHref, budgetBanner, untilText, pollBlock, reactionsBar } from './components.js';
 import { startPresence, stopPresence, onPresence } from './presence.js';
 import { drawBubble } from './bubble.js';
-import { applyAppearance } from './theme.js';
+import { applyAppearance, DEFAULT as DEFAULT_APPEARANCE } from './theme.js';
 import * as authView from './views/auth.js';
 import { startKeyboard } from './keyboard.js';
 import { clearOfflineArticles } from './offline.js';
@@ -731,7 +731,7 @@ setInterval(() => $$('[data-time]').forEach((t) => (t.textContent = timeAgo(t.ge
 
 // ---------------------------------------------------------------- démarrage
 // Le thème enregistré sur le compte l'emporte sur celui mémorisé par ce navigateur.
-const syncAppearance = () => state.me?.user.appearance && applyAppearance(state.me.user.appearance);
+const syncAppearance = () => state.me?.user && applyAppearance(state.me.user.appearance || DEFAULT_APPEARANCE);
 
 /** Applique la configuration publique dynamique sans rechargement de page (utilisé aussi par la prévisualisation admin). */
 export function applyPublicConfig(cfg) {
@@ -791,6 +791,7 @@ export function signedOut() {
   state.personas = [];
   state.providers = null;
   app.innerHTML = '';
+  applyAppearance(DEFAULT_APPEARANCE);
   go('#/');
 }
 

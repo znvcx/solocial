@@ -289,12 +289,17 @@ test('bulle : modifier et supprimer ses écrits, gérer les membres, sujets, exp
   assert.ok(topic.some((p) => p.id === post.id));
   assert.equal((await call('GET', `/posts?topic=${encodeURIComponent('astrophysique')}`)).data.posts.length, 0);
 
+  // Apparence : validation et présence dans l'export.
+  assert.equal((await call('PUT', '/settings/appearance', { theme: 'lagune', mode: 'dark', accent: '#12867A', colors: { dark: { brume: '#0A1A1A' } } })).status, 200);
+  assert.equal((await call('PUT', '/settings/appearance', { theme: 'lagune', mode: 'auto', colors: { light: { encre: 'bleu' } } })).status, 400);
+
   // Export : tout le compte, sans clé API.
   const exp = await call('GET', '/settings/export');
   assert.equal(exp.status, 200);
   assert.match(exp.headers.get('content-disposition'), new RegExp(`solocial-${name}`));
   assert.equal(exp.data.format, 'solocial-export');
   assert.equal(exp.data.profile.handle, name);
+  assert.deepEqual(exp.data.profile.appearance, { theme: 'lagune', mode: 'dark', accent: '#12867a', colors: { dark: { brume: '#0a1a1a' } } });
   assert.ok(exp.data.members.some((m) => m.handle === 'zoe_martin'));
   assert.ok(exp.data.posts.some((p) => p.content === 'Premier essai de potager sur mon balcon.'));
   assert.doesNotMatch(JSON.stringify(exp.data), /api_key|apiKey|password/i);

@@ -380,9 +380,11 @@ test('relations : chacun règle la sienne avec un membre, et le ton employé la 
   await guest('PUT', '/settings/profile', { echoSelf: null });
   await guest('PUT', `/personas/${lea.id}/relation`, { reset: true });
 
-  // L'export personnel garde ses réglages.
+  // L'export personnel garde ses réglages (y compris l'apparence).
+  await guest('PUT', '/settings/appearance', { theme: 'prune', mode: 'light', accent: null, colors: {} });
   const exp = (await guest('GET', '/settings/export')).data;
   assert.equal(exp.profile.relationsEvolve, true);
+  assert.deepEqual(exp.profile.appearance, { theme: 'prune', mode: 'light', accent: null, colors: {} });
 });
 
 test('sondage : le vote diffusé en SSE ne fuit pas myVote aux autres membres', async () => {

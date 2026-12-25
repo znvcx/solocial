@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { state } from '../state.js';
+import { state, go } from '../state.js';
 import { stageHead } from '../components.js';
 import { esc, icon, toast, toastError, $, $$ } from '../ui.js';
 import { mountEngines } from './aiform.js';
@@ -162,6 +162,7 @@ function mountAppearance(root) {
   const save = () => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
+      if (!state.me) return;
       try {
         state.me = await api.put('/settings/appearance', appearance());
       } catch (err) {
@@ -169,8 +170,7 @@ function mountAppearance(root) {
       }
     }, 400);
   };
-  const update = (patch) => {
-    applyAppearance({ ...appearance(), ...patch });
+  const refreshUI = () => {
     const a = appearance();
     const scheme = schemeOf(a.mode);
     $$('.theme-preview', root).forEach((p) => (p.dataset.scheme = scheme));
@@ -178,6 +178,10 @@ function mountAppearance(root) {
     $$('[data-accent]', root).forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.accent || null) === a.accent)));
     $('.color-pick', root).classList.toggle('on', !!a.accent && !ACCENTS.some(([c]) => c === a.accent));
     syncColors(root);
+  };
+  const update = (patch) => {
+    applyAppearance({ ...appearance(), ...patch });
+    refreshUI();
     save();
   };
   const setColor = (key, value) => {
@@ -191,6 +195,7 @@ function mountAppearance(root) {
     update({ colors });
   };
   syncColors(root);
+  document.addEventListener('appearance', refreshUI);
   $$('[data-color]', root).forEach((input) => input.addEventListener('input', () => setColor(input.dataset.color, input.value.toLowerCase())));
   $('[data-colors-reset]', root).addEventListener('click', () => {
     const a = appearance();
@@ -210,6 +215,7 @@ function mountAppearance(root) {
     if (b) update({ accent: b.dataset.accent || null });
   });
   $('[data-accent-custom]', root).addEventListener('input', (e) => update({ accent: e.target.value.toLowerCase() }));
+  return () => document.removeEventListener('appearance', refreshUI);
 }
 
 // ---------------------------------------------------------------- photo de profil
@@ -302,7 +308,7 @@ function mountRelations(view) {
   $('[data-drift]', box).addEventListener('change', (e) => save({ relationDrift: e.target.checked }));
   $('[data-allow-hostile]', box)?.addEventListener('change', async (e) => {
     await save({ allowHostile: e.target.checked });
-    render(view);
+    if (view.isConnected) go('#/reglages');
   });
   async function loadList() {
     try {
@@ -536,7 +542,7 @@ export async function render(view) {
       <div class="actions-row"><a class="btn btn-quiet" href="#/a-propos">Lire la page À propos</a></div>
     </section>`;
 
-  mountAppearance($('[data-appearance]', view));
+  const cleanupAppearance = mountAppearance($('[data-appearance]', view));
 
   const refreshUsage = mountUsage($('[data-usage]', view));
   const refreshBudget = mountBudget($('[data-budget]', view));
@@ -739,5 +745,5 @@ export async function render(view) {
       submit.disabled = false;
     }
   });
-  return null;
+  return cleanupAppearance;
 }

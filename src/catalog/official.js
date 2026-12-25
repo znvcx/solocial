@@ -265,6 +265,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     content: `On a rendu la lecture de tes articles « Pour toi » plus fluide quand tu parcours la liste.`,
   },
   {
+    version: '0.5.18-apparence-reglages',
+    topics: ['solocial', 'nouveautés'],
+    content: `Tes choix de thème et de couleurs restent bien à toi d’une session à l’autre, suivent le passage clair/sombre dans les Réglages et t’accompagnent jusque dans l’export de ton compte.`,
+  },
+  {
     version: '0.5.18-marquer-lu',
     topics: ['solocial', 'rss'],
     content: `On a renforcé « Tout marquer comme lu » pour qu’il respecte toujours la période affichée quand tu cliques.`,

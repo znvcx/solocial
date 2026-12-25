@@ -9,7 +9,7 @@ process.env.APP_SECRET = 'test-secret-assez-long-pour-ne-pas-avertir';
 
 const { db, q } = await import('../src/db/index.js');
 const { markArticle } = await import('../src/services/articles.js');
-const { rankedArticles } = await import('../src/services/ranking.js');
+const { rankedArticles, bestAudience } = await import('../src/services/ranking.js');
 
 after(() => {
   db.close();
@@ -46,4 +46,24 @@ test('« Pour toi » conserve son ordre après une lecture et le renouvelle au r
   assert.deepEqual(refreshed.articles.map((a) => a.title), ['Article 2', 'Article 1']);
   assert.throws(() => rankedArticles({ ...viewer, id: user('proche') }, scope, cursor), { status: 409 });
   assert.throws(() => rankedArticles(viewer, { view: 'foryou' }, cursor), { status: 409 });
+});
+
+test('bestAudience : choisit le proche le plus concerné et respecte exclude', () => {
+  const mk = (name, bubbleId = null) => {
+    const id = q.run(
+      'INSERT INTO users (email, username, display_name, password_hash, avatar_seed) VALUES (?, ?, ?, ?, ?)',
+      `${name}@test.local`, name, name, 'x', name,
+    ).lastInsertRowid;
+    q.run('UPDATE users SET bubble_id = ? WHERE id = ?', bubbleId ?? id, id);
+    return id;
+  };
+  const host = mk('hote');
+  const alice = mk('alice', host);
+  const bob = mk('bob', host);
+  q.run('INSERT INTO interests (user_id, topic, weight) VALUES (?, ?, ?)', alice, 'astronomie', 3);
+  q.run('INSERT INTO interests (user_id, topic, weight) VALUES (?, ?, ?)', bob, 'cuisine', 4);
+
+  const picked = bestAudience(host, ['astronomie'], 'Observation des étoiles');
+  assert.equal(picked?.id, alice);
+  assert.equal(bestAudience(host, ['astronomie'], 'Observation des étoiles', { exclude: [alice] }), null);
 });

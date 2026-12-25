@@ -14,12 +14,15 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * Profil d'affinité d'une personne : ses sujets, poids ramenés entre -1 et 1 (1 = son sujet le plus fort).
  * Chaque sujet sait se reconnaître dans un texte (en début de mot, sans accents ni casse).
  */
-export function profileOf(userId) {
-  const map = interestMap(userId);
+function profileFromMap(map) {
   const max = Math.max(1, ...[...map.values()].filter((w) => w > 0));
   return [...map]
     .filter(([t]) => norm(t).length >= 2)
     .map(([topic, w]) => ({ topic, key: norm(topic), w: Math.max(-1, w / max), re: new RegExp(`(^|[^a-z0-9])${escapeRe(norm(topic))}`) }));
+}
+
+export function profileOf(userId) {
+  return profileFromMap(interestMap(userId));
 }
 
 /**
@@ -199,10 +202,23 @@ export function rankedArticles(viewer, scope, { snapshot = null, offset = 0, lim
  * exclude : les humains à ne pas désigner.
  */
 export function bestAudience(bubbleId, topics, text, { exclude = [], min = 0.6 } = {}) {
+  const humans = q
+    .all('SELECT id, username, display_name FROM users WHERE bubble_id = ?', bubbleId)
+    .filter((u) => !exclude.includes(u.id));
+  if (!humans.length) return null;
+  const maps = new Map();
+  const rows = q.all(
+    `SELECT user_id, topic, weight FROM interests WHERE user_id IN (${humans.map(() => '?').join(',')})`,
+    ...humans.map((u) => u.id)
+  );
+  for (const r of rows) {
+    let m = maps.get(r.user_id);
+    if (!m) maps.set(r.user_id, (m = new Map()));
+    m.set(r.topic, r.weight);
+  }
   let best = null;
-  for (const u of q.all('SELECT id, username, display_name FROM users WHERE bubble_id = ?', bubbleId)) {
-    if (exclude.includes(u.id)) continue;
-    const aff = affinity(profileOf(u.id), topics, text);
+  for (const u of humans) {
+    const aff = affinity(profileFromMap(maps.get(u.id) || new Map()), topics, text);
     if (aff.score >= min && aff.topics.length && (!best || aff.score > best.score)) best = { id: u.id, handle: u.username, name: u.display_name, topics: aff.topics, score: aff.score };
   }
   return best;

@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { q, tx, now } from '../db/index.js';
+import { q, tx } from '../db/index.js';
 import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { HttpError, jsonParse } from '../lib/util.js';
 import { PROVIDERS } from '../llm/index.js';

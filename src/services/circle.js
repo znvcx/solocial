@@ -124,6 +124,7 @@ export function leaveBubble(userId) {
   if (old === userId) throw new HttpError(400, 'Tu es l’hôte de cette bulle : tu ne peux pas la quitter.');
   tx(() => {
     q.run("UPDATE users SET bubble_id = id, bubble_role = 'member', joined_at = ?, activity_level = 2 WHERE id = ?", now(), userId);
+    q.run('DELETE FROM password_resets WHERE user_id = ?', userId);
     q.run('DELETE FROM article_marks WHERE user_id = ?', userId);
     q.run('DELETE FROM notifications WHERE user_id = ?', userId);
     q.run('DELETE FROM persona_follows WHERE user_id = ?', userId);

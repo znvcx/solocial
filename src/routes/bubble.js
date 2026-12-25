@@ -80,7 +80,6 @@ router.delete('/members/:id', requireAdmin, (req, res) => {
   if (isOwner(u)) throw new HttpError(400, 'L’hôte ne peut pas être retiré de sa propre bulle.');
   if (u.id === req.user.id) throw new HttpError(400, 'Pour partir, utilise « Quitter la bulle ».');
   if (!isOwner(req.user) && u.bubble_role === 'admin') throw new HttpError(403, 'Seul l’hôte peut retirer un co-hôte.');
-  q.run('DELETE FROM password_resets WHERE user_id = ?', u.id);
   leaveBubble(u.id);
   res.json(payload(req));
 });

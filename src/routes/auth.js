@@ -175,7 +175,9 @@ function validReset(token) {
   const raw = String(token || '').trim();
   if (!raw || raw.length > 100) throw new HttpError(404, 'Ce lien de réinitialisation est invalide ou expiré.');
   const row = q.one(
-    "SELECT pr.*, u.display_name, u.username, u.email FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE pr.token_hash = ? AND pr.used_at IS NULL AND pr.expires_at > datetime('now')",
+    `SELECT pr.*, u.display_name, u.username, u.email FROM password_resets pr JOIN users u ON u.id = pr.user_id
+     WHERE pr.token_hash = ? AND pr.used_at IS NULL AND pr.expires_at > datetime('now')
+       AND pr.created_by = u.bubble_id AND u.bubble_id <> u.id`,
     sha256(raw)
   );
   if (!row) throw new HttpError(404, 'Ce lien de réinitialisation est invalide ou expiré.');

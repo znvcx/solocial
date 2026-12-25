@@ -284,6 +284,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Quand le test d’un moteur IA en panne réussit, les tâches qui attendaient peuvent reprendre automatiquement.`,
   },
+  {
+    version: '0.5.19-liens-depart',
+    topics: ['solocial', 'nouveautés'],
+    content: `Quand tu quittes une bulle, les liens de réinitialisation de mot de passe créés par son hôte cessent de fonctionner.`,
+  },
 ];
 
 /**

@@ -279,6 +279,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a consolidé la fermeture des connexions en direct quand tu te déconnectes ou révoques un appareil.`,
   },
+  {
+    version: '0.5.19-reprise-moteurs',
+    topics: ['solocial', 'nouveautés'],
+    content: `Quand le test d’un moteur IA en panne réussit, les tâches qui attendaient peuvent reprendre automatiquement.`,
+  },
 ];
 
 /**

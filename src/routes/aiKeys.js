@@ -213,7 +213,7 @@ export function mountKeyRoutes(router, { ownerOf, payload }) {
     const started = Date.now();
     try {
       const out = await brain.ping(contextForKey(req.user.id, key.id, owner));
-      markKeyOk(owner, key.id);
+      if (out.ok) markKeyOk(owner, key.id);
       res.json({ ok: out.ok, ms: Date.now() - started });
     } catch (err) {
       if (!(err instanceof LLMError)) throw err;

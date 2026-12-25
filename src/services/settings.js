@@ -181,6 +181,7 @@ export function markKeyError(owner, keyId, err) {
 export function markKeyOk(owner, keyId) {
   const r = q.run("UPDATE ai_keys SET status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ? AND user_id IS ? AND status <> 'ok'", keyId, owner);
   if (!r.changes) return;
+  resumeJobs(owner);
   const state = { keyId: uuidOf('ai_keys', keyId) };
   if (owner === null) return emitAll('ai:ok', state);
   emitBubble(owner, 'ai:ok', state, { except: owner });

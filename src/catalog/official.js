@@ -289,6 +289,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Quand tu quittes une bulle, les liens de réinitialisation de mot de passe créés par son hôte cessent de fonctionner.`,
   },
+  {
+    version: '0.5.19-moteurs-repartition',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a pris soin des coulisses de tes moteurs pour garder une répartition juste et des réglages toujours fidèles.`,
+  },
 ];
 
 /**

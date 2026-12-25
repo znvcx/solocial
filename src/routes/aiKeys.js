@@ -182,6 +182,13 @@ export function mountKeyRoutes(router, { ownerOf, payload }) {
   router.patch('/ai/keys/:id', async (req, res) => {
     const owner = ownerOf(req);
     const key = ownKey(owner, req.params.id);
+    const bodyKeys = Object.keys(req.body || {});
+    if (bodyKeys.length === 1 && bodyKeys[0] === 'isDefault') {
+      if (req.body.isDefault) {
+        q.run('UPDATE ai_keys SET is_default = (id = ?) WHERE user_id IS ?', key.id, owner);
+      }
+      return res.json(payload(req));
+    }
     const f = await readKeyFields(owner, req.body, key);
     const wasBlocked = owner !== null && budgetState(owner).blocked;
     q.run(

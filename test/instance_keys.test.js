@@ -217,3 +217,31 @@ test('migration : clés et moteurs des membres conservés, premier compte admini
   assert.equal(d.prepare('SELECT COUNT(*) AS n FROM ai_keys').get().n, 1, 'la cascade fonctionne encore');
   d.close();
 });
+
+test('choisir un moteur par défaut seul conserve son état de panne', async () => {
+  const user = await register('default-err');
+  const first = await user.call('POST', '/settings/ai/keys', { provider: 'openai', model: 'gpt-1', apiKey: 'sk-first-1234' });
+  const second = await user.call('POST', '/settings/ai/keys', { provider: 'openai', model: 'gpt-2', apiKey: 'sk-second-5678' });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+
+  const secondRow = q.one('SELECT id, uuid FROM ai_keys WHERE uuid = ?', second.data.keyId);
+  markKeyError(user.id, secondRow.id, new Error('Clé refusée (401)'));
+
+  const patched = await user.call('PATCH', `/settings/ai/keys/${secondRow.uuid}`, { isDefault: true });
+  assert.equal(patched.status, 200);
+  const afterKey = patched.data.keys.find((k) => k.id === secondRow.uuid);
+  assert.equal(afterKey.isDefault, true);
+  assert.equal(afterKey.status, 'error');
+  assert.equal(afterKey.lastError, 'Clé refusée (401)');
+  assert.ok(afterKey.lastErrorAt);
+  const otherKey = patched.data.keys.find((k) => k.id === first.data.keyId);
+  assert.equal(otherKey.isDefault, false);
+
+  // Une modification réelle d'un champ remet toujours le moteur en état ok.
+  const repaired = await user.call('PATCH', `/settings/ai/keys/${secondRow.uuid}`, { model: 'gpt-2-fixed' });
+  assert.equal(repaired.status, 200);
+  const fixedKey = repaired.data.keys.find((k) => k.id === secondRow.uuid);
+  assert.equal(fixedKey.status, 'ok');
+  assert.equal(fixedKey.lastError, null);
+});

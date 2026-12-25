@@ -190,6 +190,25 @@ test('service officiel : idempotence, intervalle des astuces « Saviez-vous que�
     // En sourdine : aucune astuce publiée.
     q.run('UPDATE personas SET muted = 1 WHERE id = ?', p1.id);
     assert.equal(maybePostOfficialTip(uid, { nowMs: future + 100 * 3600_000, emit: false }), null);
+
+    // Le compte officiel est exclu de la répartition des moteurs et de leur comptage.
+    const { publicKeys, leastLoadedKey, rebalance } = await import('../src/services/settings.js');
+    const k1 = q.run("INSERT INTO ai_keys (user_id, provider, model, is_default) VALUES (?, 'demo', 'demo', 1)", uid).lastInsertRowid;
+    const k2 = q.run("INSERT INTO ai_keys (user_id, provider, model, is_default) VALUES (?, 'demo', 'demo', 0)", uid).lastInsertRowid;
+    // Même si @solocial avait déjà un moteur affecté en base, il est ignoré et détaché au rééquilibrage.
+    q.run('UPDATE personas SET ai_key_id = ? WHERE id = ?', k1, p1.id);
+    const pRegular = q.run(
+      `INSERT INTO personas (user_id, handle, display_name, avatar_seed, archetype, ai_key_id, official)
+       VALUES (?, 'regulier', 'Régulier', 's', 'curieux', ?, 0)`,
+      uid,
+      k2
+    ).lastInsertRowid;
+    assert.equal(publicKeys(uid).find((k) => k.isDefault).personas, 0);
+    assert.equal(leastLoadedKey(uid), k1);
+    rebalance(uid);
+    assert.equal(q.one('SELECT ai_key_id FROM personas WHERE id = ?', p1.id).ai_key_id, null);
+    assert.ok([k1, k2].includes(q.one('SELECT ai_key_id FROM personas WHERE id = ?', pRegular).ai_key_id));
+    assert.equal(publicKeys(uid).reduce((n, k) => n + k.personas, 0), 1);
   } finally {
     try {
       fs.rmSync(tmp, { recursive: true, force: true });

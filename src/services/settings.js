@@ -148,7 +148,7 @@ export function publicKey(row) {
     status: row.status,
     lastError: row.last_error,
     lastErrorAt: row.last_error_at,
-    personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE ai_key_id = ?', row.id).n,
+    personas: q.one('SELECT COUNT(*) AS n FROM personas WHERE ai_key_id = ? AND official = 0', row.id).n,
     price: priceFor(row),
     knownPrice: knownPrice(vendorOf(row.provider, row.base_url), row.model),
   };
@@ -202,7 +202,7 @@ export const resumeJobs = (userId) =>
 export function leastLoadedKey(userId) {
   return q.one(
     `SELECT k.id FROM ai_keys k WHERE k.user_id = ? AND k.status = 'ok'
-     ORDER BY (SELECT COUNT(*) FROM personas p WHERE p.ai_key_id = k.id), k.id LIMIT 1`,
+     ORDER BY (SELECT COUNT(*) FROM personas p WHERE p.ai_key_id = k.id AND p.official = 0), k.id LIMIT 1`,
     userId
   )?.id ?? null;
 }
@@ -211,8 +211,11 @@ export function leastLoadedKey(userId) {
 export function rebalance(userId) {
   const keys = listKeyRows(userId).filter((k) => k.status === 'ok');
   if (!keys.length) return;
-  const personas = q.all('SELECT id FROM personas WHERE user_id = ? ORDER BY RANDOM()', userId);
-  tx(() => personas.forEach((p, i) => q.run('UPDATE personas SET ai_key_id = ? WHERE id = ?', keys[i % keys.length].id, p.id)));
+  const personas = q.all('SELECT id FROM personas WHERE user_id = ? AND official = 0 ORDER BY RANDOM()', userId);
+  tx(() => {
+    q.run('UPDATE personas SET ai_key_id = NULL WHERE user_id = ? AND official = 1 AND ai_key_id IS NOT NULL', userId);
+    personas.forEach((p, i) => q.run('UPDATE personas SET ai_key_id = ? WHERE id = ?', keys[i % keys.length].id, p.id));
+  });
 }
 
 // ---------------------------------------------------------------- intérêts (propres à chaque humain)

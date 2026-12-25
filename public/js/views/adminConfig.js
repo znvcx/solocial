@@ -71,8 +71,9 @@ function confirmDialog(title, message, confirmLabel = 'Confirmer', { danger = fa
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'cfg-dialog';
+    dlg.setAttribute('aria-labelledby', 'cfg-confirm-title');
     dlg.innerHTML = `<form method="dialog" class="cfg-dialog-body">
-      <h3>${esc(title)}</h3>
+      <h3 id="cfg-confirm-title">${esc(title)}</h3>
       <p class="lead">${esc(message)}</p>
       <div class="actions-row">
         <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" value="ok" type="submit">${esc(confirmLabel)}</button>
@@ -151,7 +152,7 @@ function renderControl(def, val, hasSecretDraft) {
           ${items.map((item, i) => `<span class="cfg-chip">${esc(item)}<button type="button" data-list-del="${i}" aria-label="Retirer ${esc(item)}">${icon.close}</button></span>`).join('') || '<span class="cfg-empty-list">Aucun élément</span>'}
         </div>
         <div class="cfg-list-add">
-          <input class="input" type="text" maxlength="${def.itemMaxLength || 32}" placeholder="Ajouter un élément…" data-list-input>
+          <input class="input" type="text" id="${id}" maxlength="${def.itemMaxLength || 32}" placeholder="Ajouter un élément…" data-list-input>
           <button class="btn btn-quiet btn-small" type="button" data-list-add>${icon.plus}Ajouter</button>
         </div>
       </div>`;
@@ -553,8 +554,9 @@ export async function render(view, initialTab = null) {
     if (!keys.length) return;
     const dlg = document.createElement('dialog');
     dlg.className = 'cfg-dialog cfg-dialog-wide';
+    dlg.setAttribute('aria-labelledby', 'cfg-diff-title');
     dlg.innerHTML = `<form method="dialog" class="cfg-dialog-body">
-      <h3>Résumé avant publication (Avant / Après)</h3>
+      <h3 id="cfg-diff-title">Résumé avant publication (Avant / Après)</h3>
       <ul class="cfg-diff-list is-modal">
         ${keys
           .map((k) => {
@@ -573,6 +575,7 @@ export async function render(view, initialTab = null) {
       </div>
     </form>`;
     document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
     dlg.querySelector('[data-dlg-cancel]').addEventListener('click', () => {
       dlg.close();
       dlg.remove();

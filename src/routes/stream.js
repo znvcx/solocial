@@ -41,7 +41,12 @@ router.get('/', (req, res) => {
   const heartbeat = setInterval(() => {
     if (res.writableEnded || res.destroyed) return cleanup();
     if (closeIfInvalid()) return;
-    res.write(': ping\n\n');
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      res.destroy();
+      cleanup();
+    }
   }, 25_000);
   req.on('close', cleanup);
   res.on('close', cleanup);

@@ -63,7 +63,7 @@ async function perform(job) {
     await handler(job.user_id, JSON.parse(job.payload));
     q.run("UPDATE jobs SET status = 'done' WHERE id = ?", job.id);
   } catch (err) {
-    if (err.budget) {
+    if (err?.budget) {
       // Rien n'a été facturé : l'essai ne compte pas.
       const wait = WAITS_FOR_BUDGET.has(job.type) && err.resetsAt;
       // Étalés sur la demi-heure qui suit la remise à zéro, pour ne pas repartir d'un bloc.
@@ -78,7 +78,7 @@ async function perform(job) {
       return;
     }
     // Réponse inutilisable : un seul nouvel essai, chaque essai étant un appel facturé en entier.
-    let retry = !err.fatal && job.attempts < (err.badOutput ? 2 : 3);
+    let retry = !err?.fatal && job.attempts < (err?.badOutput ? 2 : 3);
     if (err instanceof LLMError && err.keyId && (err.fatal || job.attempts >= 3)) {
       // Le moteur fautif passe en erreur : ses personas empruntent un autre moteur au prochain essai.
       const source = engineSource(job.user_id);
@@ -91,10 +91,10 @@ async function perform(job) {
         suspendJobs(job.user_id, job.actor_id);
       }
     } else if (!(err instanceof LLMError)) {
-      console.error(`[jobs] ${job.type}#${job.id}`, err.message);
+      console.error(`[jobs] ${job.type}#${job.id}`, err?.message ?? err);
     }
-    const delay = retry && err.fatal ? 2_000 : job.attempts * 45_000;
-    q.run('UPDATE jobs SET status = ?, run_at = ?, last_error = ? WHERE id = ?', retry ? 'queued' : 'failed', now(delay), String(err.message).slice(0, 500), job.id);
+    const delay = retry && err?.fatal ? 2_000 : job.attempts * 45_000;
+    q.run('UPDATE jobs SET status = ?, run_at = ?, last_error = ? WHERE id = ?', retry ? 'queued' : 'failed', now(delay), String(err?.message ?? err).slice(0, 500), job.id);
   }
 }
 

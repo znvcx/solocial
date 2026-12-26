@@ -71,6 +71,13 @@ register('article_post', async (userId, { articleId }) => {
   const audience = chance(0.3) ? bestAudience(userId, hint, `${art.title} ${art.summary || ''}`) : null;
   // Chaque persona écrit avec son propre moteur : des voix vraiment différentes.
   const out = await brain.writeArticlePost(contextFor(ctx, persona), persona, art, audience);
+  if (!q.one("SELECT 1 FROM articles WHERE id = ? AND status = 'pending'", art.id)) {
+    return false;
+  }
+  if (!q.one('SELECT 1 FROM personas WHERE id = ? AND muted = 0', persona.id)) {
+    q.run("UPDATE articles SET status = 'skipped' WHERE id = ? AND status = 'pending'", art.id);
+    return false;
+  }
   const postId = tx(() => {
     const id = insertPost(userId, persona.id, out.text, out.topics?.length ? out.topics : hint.slice(0, 2), art.id);
     q.run("UPDATE articles SET status = 'posted' WHERE id = ?", art.id);
@@ -102,6 +109,7 @@ register('persona_post', async (userId, { personaId } = {}) => {
   const lifeDays = persona.life_at ? Math.floor((Date.now() - parseTime(persona.life_at)) / (24 * 3600_000)) : 0;
   const ownPosts = q.all('SELECT content FROM posts WHERE persona_id = ? ORDER BY id DESC LIMIT 3', persona.id).map((p) => p.content);
   const out = await brain.writeSpontaneousPost(contextFor(ctx, persona), persona, { topic, headlines, ownPosts, aboutLife, lifeDays });
+  if (!q.one('SELECT 1 FROM personas WHERE id = ? AND muted = 0', persona.id)) return false;
   // life_at date le début de l'histoire : une affaire qui traîne finit par être conclue.
   if (out.life) q.run('UPDATE personas SET life = ?, life_at = ? WHERE id = ?', out.life, persona.life && lifeDays <= 10 ? persona.life_at || now() : now(), persona.id);
   const postId = insertPost(userId, persona.id, out.text, out.topics);
@@ -175,8 +183,11 @@ register('persona_comment', async (userId, { postId, personaId, parentId = null,
     angle = chooseAngle(voice, { aboutUser: !post.persona_id, used });
     ({ text, memo: note } = await brain.writeComment(pctx, voice, ctxPost, angle, { memories, memo }));
   }
-  // Le message peut avoir été supprimé pendant l'appel : le souvenir n'aurait plus d'origine.
-  if (memo && note && q.one('SELECT 1 FROM posts WHERE id = ?', postId) && (!parent || q.one('SELECT 1 FROM comments WHERE id = ?', parent.id))) {
+  // Le message ou le membre peut avoir été supprimé pendant l'appel : on évite une erreur FK et un souvenir orphelin.
+  if (!q.one('SELECT 1 FROM posts WHERE id = ?', postId) || (parent && !q.one('SELECT 1 FROM comments WHERE id = ?', parent.id)) || !q.one('SELECT 1 FROM personas WHERE id = ? AND muted = 0', persona.id)) {
+    return false;
+  }
+  if (memo && note) {
     remember(targetId, persona.id, note, { postId, commentId: parent?.id ?? null });
   }
   if (other) bond(persona.id, other.id, deltaFor(angle), full.topics?.[0]);
@@ -276,6 +287,9 @@ register('welcome_human', async (userId, { humanId }) => {
   if (!persona) return false;
   const host = human.id === userId ? null : ctx.user.display_name;
   const out = await brain.writeWelcome(contextFor(ctx, persona), towards(persona, human), { name: human.display_name, handle: human.username, host });
+  if (!q.one('SELECT 1 FROM personas WHERE id = ? AND muted = 0', persona.id) || !q.one('SELECT 1 FROM users WHERE id = ? AND bubble_id = ?', humanId, userId)) {
+    return false;
+  }
   const postId = insertPost(userId, persona.id, out.text, out.topics);
   emitBubble(userId, 'post:new', { post: getPost(userId, postId) });
   notifyMentions(userId, out.text, { personaId: persona.id, postId });

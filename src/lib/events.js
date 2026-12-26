@@ -76,6 +76,7 @@ export function emit(userId, type, data = {}) {
       res.write(frame);
     } catch {
       set.delete(res);
+      endStream(res);
     }
   }
   if (set.size === 0) clients.delete(userId);
@@ -96,6 +97,7 @@ export function emitAll(type, data = {}) {
         res.write(frame);
       } catch {
         set.delete(res);
+        endStream(res);
       }
     }
     if (set.size === 0) clients.delete(userId);

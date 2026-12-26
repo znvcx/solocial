@@ -46,6 +46,7 @@ test('emit ignore et retire les flux terminés, détruits ou en erreur sans bloq
 
   emit(2, 'ping', { ok: true });
   assert.equal(ended.chunks.length, 0);
+  assert.equal(broken.ended, true);
   assert.equal(healthy.chunks.length, 1);
   assert.equal(isOnline(2), true);
 

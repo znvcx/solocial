@@ -102,28 +102,43 @@ test('relever le plafond mensuel avance les jobs si seul le plafond du jour rest
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T18:00:00Z') });
   const u = host();
   const other = host();
+  q.run('UPDATE users SET bubble_id = ? WHERE id = ?', other.id, u.id);
+  const noKeyMemberId = q.run(
+    "INSERT INTO users (email, username, display_name, password_hash, avatar_seed, bubble_id) VALUES (?, ?, 'SansCle', 'x', 'seed', ?)",
+    'nokey@example.com', 'nokey', other.id
+  ).lastInsertRowid;
+  const noKeyMember = { id: noKeyMemberId };
   spend(u, '2026-12-20');
   q.run('UPDATE users SET budget_daily = 5, budget_monthly = 10 WHERE id = ?', u.id);
   const initial = '2027-01-01 00:10:00';
-  const queue = (id, reason) => q.run(
-    "INSERT INTO jobs (user_id, type, run_at, last_error) VALUES (?, 'article_post', ?, ?)",
-    id, initial, reason
+  const queue = (id, reason, actorId = null) => q.run(
+    "INSERT INTO jobs (user_id, actor_id, type, run_at, last_error) VALUES (?, ?, 'article_post', ?, ?)",
+    id, actorId, initial, reason
   ).lastInsertRowid;
   const waiting = queue(u.id, BUDGET_WAIT);
+  const asMember = queue(other.id, BUDGET_WAIT, u.id);
+  const asNoKeyMember = queue(other.id, BUDGET_WAIT, noKeyMember.id);
   const ordinary = queue(u.id, null);
   const foreign = queue(other.id, BUDGET_WAIT);
   const job = (id) => q.one('SELECT run_at, last_error FROM jobs WHERE id = ?', id);
   assert.equal(budgetState(u.id).blocked, 'monthly');
 
-  const update = (body) => new Promise((resolve, reject) => {
-    router({ method: 'PUT', url: '/ai/budget', user: u, body }, { json: resolve }, reject);
+  const update = (body, user = u) => new Promise((resolve, reject) => {
+    router({ method: 'PUT', url: '/ai/budget', user, body }, { json: resolve }, reject);
   });
   assert.equal((await update({ daily: 5, monthly: 20 })).blocked, 'daily');
   const rescheduled = job(waiting);
   assert.ok(rescheduled.run_at >= '2026-12-21 00:00:00' && rescheduled.run_at < '2026-12-21 00:30:00', rescheduled.run_at);
   assert.equal(rescheduled.last_error, BUDGET_WAIT);
+  const rescheduledMember = job(asMember);
+  assert.ok(rescheduledMember.run_at >= '2026-12-21 00:00:00' && rescheduledMember.run_at < '2026-12-21 00:30:00', rescheduledMember.run_at);
+  assert.equal(rescheduledMember.last_error, BUDGET_WAIT);
   assert.equal(job(ordinary).run_at, initial);
   assert.equal(job(foreign).run_at, initial);
+
+  // Un membre sans clé qui utilise le moteur de l'hôte ne doit pas pouvoir avancer ses jobs en modifiant son propre budget.
+  await update({ daily: 0 }, noKeyMember);
+  assert.equal(job(asNoKeyMember).run_at, initial);
 
   await update({ daily: 5, monthly: 20 });
   assert.deepEqual(job(waiting), rescheduled);
@@ -308,4 +323,36 @@ test('onUserPost et onUserComment : budget bloqué garde les réactions à 0 jet
   const comments = q.one("SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND type = 'persona_comment'", u.id).n;
   assert.ok(likes >= 2);
   assert.equal(comments, 0);
+});
+
+test('supprimer la dernière clé d’un membre recale ses jobs en attente sur le budget de l’hôte', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T18:00:00Z') });
+  const h = host();
+  const member = host();
+  q.run('UPDATE users SET bubble_id = ? WHERE id = ?', h.id, member.id);
+  spend(member, '2026-12-20');
+  q.run('UPDATE users SET budget_daily = 5 WHERE id = ?', member.id);
+  assert.equal(budgetState(member.id).blocked, 'daily');
+  assert.equal(budgetState(h.id).blocked, null);
+
+  const initial = '2027-01-01 00:10:00';
+  const memberJob = q.run(
+    "INSERT INTO jobs (user_id, actor_id, type, run_at, last_error) VALUES (?, ?, 'article_post', ?, ?)",
+    h.id, member.id, initial, BUDGET_WAIT
+  ).lastInsertRowid;
+  const hostJob = q.run(
+    "INSERT INTO jobs (user_id, actor_id, type, run_at, last_error) VALUES (?, NULL, 'article_post', ?, ?)",
+    h.id, initial, BUDGET_WAIT
+  ).lastInsertRowid;
+
+  const user = { id: member.id, bubble_id: h.id };
+  await new Promise((resolve, reject) => {
+    router({ method: 'DELETE', url: `/ai/keys/${uuidOf(member.keyId)}`, user, body: {} }, { json: resolve }, reject);
+  });
+
+  const job = (id) => q.one('SELECT run_at, last_error FROM jobs WHERE id = ?', id);
+  assert.equal(job(memberJob).run_at, '2026-12-20 18:00:00');
+  assert.equal(job(memberJob).last_error, null);
+  assert.equal(job(hostJob).run_at, initial);
+  assert.equal(job(hostJob).last_error, BUDGET_WAIT);
 });

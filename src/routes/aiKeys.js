@@ -6,7 +6,7 @@ import { apiKeyContext, decrypt, encrypt } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
 import { PROVIDERS, LLMError } from '../llm/index.js';
 import { listModels } from '../llm/models.js';
-import { contextForKey, hasInstanceAccess, instanceHasKeys, markKeyOk, markKeyError, rebalance, resumeJobs } from '../services/settings.js';
+import { contextForKey, engineSource, hasInstanceAccess, instanceHasKeys, markKeyOk, markKeyError, rebalance, resumeJobs } from '../services/settings.js';
 import { assertPublicUrl } from '../lib/net.js';
 import { enqueue, pendingCount, BUDGET_WAIT, BUDGET_SPREAD_SECONDS } from '../engine/jobs.js';
 import * as brain from '../services/brain.js';
@@ -77,19 +77,31 @@ function readPrice(body) {
   return [pin, pout];
 }
 
-/** Après un changement qui bouge le budget (plafond, tarif) : les jobs en attente repartent ou se recalent sur la reprise. */
-export function rescheduleBudgetJobs(userId) {
-  const state = budgetState(userId);
+function waitingPaidBy(userId) {
+  return q
+    .all("SELECT id, user_id, actor_id FROM jobs WHERE (user_id = ? OR actor_id = ?) AND status = 'queued' AND last_error = ?", userId, userId, BUDGET_WAIT)
+    .filter((job) => engineSource(job.user_id, job.actor_id)?.payer === userId);
+}
+
+function applyBudgetSchedule(ids, state) {
+  if (!ids.length) return;
+  const placeholders = ids.map(() => '?').join(',');
   if (!state.blocked) {
-    q.run("UPDATE jobs SET run_at = ?, last_error = NULL WHERE (user_id = ? OR actor_id = ?) AND status = 'queued' AND last_error = ?", now(), userId, userId, BUDGET_WAIT);
+    q.run(`UPDATE jobs SET run_at = ?, last_error = NULL WHERE id IN (${placeholders})`, now(), ...ids);
   } else {
     // Si la remise à zéro est avancée, répartit les jobs encore prévus après la nouvelle demi-heure de reprise.
     q.run(
       `UPDATE jobs SET run_at = datetime(?, abs(random() % ?) || ' seconds')
-       WHERE user_id = ? AND status = 'queued' AND last_error = ? AND run_at >= datetime(?, ? || ' seconds')`,
-      state.resetsAt, BUDGET_SPREAD_SECONDS, userId, BUDGET_WAIT, state.resetsAt, BUDGET_SPREAD_SECONDS
+       WHERE id IN (${placeholders}) AND run_at >= datetime(?, ? || ' seconds')`,
+      state.resetsAt, BUDGET_SPREAD_SECONDS, ...ids, state.resetsAt, BUDGET_SPREAD_SECONDS
     );
   }
+}
+
+/** Après un changement qui bouge le budget (plafond, tarif) : les jobs en attente repartent ou se recalent sur la reprise. */
+export function rescheduleBudgetJobs(userId) {
+  const state = budgetState(userId);
+  applyBudgetSchedule(waitingPaidBy(userId).map((job) => job.id), state);
   return state;
 }
 
@@ -236,10 +248,21 @@ export function mountKeyRoutes(router, { ownerOf, payload }) {
     if (count <= 1 && owner !== null && isOwner(req.user) && !(hasInstanceAccess(req.user) && instanceHasKeys())) {
       throw new HttpError(400, 'Garde au moins un moteur : sans lui, ta bulle se tait.');
     }
+    const formerJobs = owner !== null && count <= 1 ? waitingPaidBy(owner) : [];
     q.run('DELETE FROM ai_keys WHERE id = ?', key.id);
     if (key.is_default) q.run('UPDATE ai_keys SET is_default = 1 WHERE id = (SELECT id FROM ai_keys WHERE user_id IS ? ORDER BY id LIMIT 1)', owner);
     rebalance(owner);
     budgetMoved(owner);
+    if (formerJobs.length) {
+      const byPayer = new Map();
+      for (const job of formerJobs) {
+        const payer = engineSource(job.user_id, job.actor_id)?.payer;
+        if (!payer || payer === owner) continue;
+        if (!byPayer.has(payer)) byPayer.set(payer, []);
+        byPayer.get(payer).push(job.id);
+      }
+      for (const [payer, ids] of byPayer) applyBudgetSchedule(ids, budgetState(payer));
+    }
     if (count <= 1) enginesMoved(owner, req.user.id);
     res.json(payload(req));
   });

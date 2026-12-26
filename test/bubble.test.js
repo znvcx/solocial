@@ -171,6 +171,24 @@ test('bulle partagée : de l’invitation au départ', async () => {
   const hostPost = await host('POST', '/posts', { content: 'Un post de l’hôte sur la cuisine.' });
   assert.equal((await kid('PATCH', `/posts/${hostPost.data.post.id}`, { content: 'piraté' })).status, 403);
   assert.equal((await kid('DELETE', `/posts/${hostPost.data.post.id}`)).status, 403);
+
+  // Modifier un commentaire pour y mentionner un proche le notifie (une seule fois), et droits refusés en 403.
+  const kidComment = await kid('POST', `/posts/${hostPost.data.post.id}/comments`, { content: 'Premier jet.' });
+  assert.equal(kidComment.status, 201);
+  const mentionsBefore = (await host('GET', '/notifications')).data.notifications.filter((x) => x.type === 'mention').length;
+  const patchedComment = await kid('PATCH', `/posts/comments/${kidComment.data.comment.id}`, { content: 'Premier jet pour @hote.' });
+  assert.equal(patchedComment.status, 200);
+  assert.equal((await host('GET', '/notifications')).data.notifications.filter((x) => x.type === 'mention').length, mentionsBefore + 1);
+  await kid('PATCH', `/posts/comments/${kidComment.data.comment.id}`, { content: 'Deuxième jet pour @hote.' });
+  assert.equal((await host('GET', '/notifications')).data.notifications.filter((x) => x.type === 'mention').length, mentionsBefore + 1);
+  const kidMentionComment = await kid('POST', `/posts/${hostPost.data.post.id}/comments`, { content: 'Mot pour @hote.' });
+  assert.equal(kidMentionComment.status, 201);
+  await kid('PATCH', `/posts/comments/${kidMentionComment.data.comment.id}`, { content: 'Mot retouché pour @hote.' });
+  assert.equal((await host('GET', '/notifications')).data.notifications.filter((x) => x.type === 'mention').length, mentionsBefore + 1);
+  const hostComment = await host('POST', `/posts/${hostPost.data.post.id}/comments`, { content: 'Réponse hôte.' });
+  assert.equal(hostComment.status, 201);
+  assert.equal((await kid('PATCH', `/posts/comments/${hostComment.data.comment.id}`, { content: 'piraté' })).status, 403);
+  assert.equal((await kid('DELETE', `/posts/comments/${hostComment.data.comment.id}`)).status, 403);
   // Réglages de la bulle réservés.
   assert.equal((await kid('POST', '/bubble/invites', {})).status, 403);
   assert.equal((await kid('PATCH', '/bubble', { name: 'Chez moi' })).status, 403);

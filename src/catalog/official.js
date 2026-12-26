@@ -309,6 +309,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a amélioré la remise en route automatique des moteurs IA lorsqu’ils sont partagés ou personnels dans une bulle.`,
   },
+  {
+    version: '0.5.21-mentions-commentaires',
+    topics: ['solocial', 'nouveautés'],
+    content: `Quand tu modifies un commentaire pour y appeler un proche, il reçoit désormais bien sa notification.`,
+  },
 ];
 
 /**

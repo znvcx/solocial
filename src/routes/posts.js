@@ -7,7 +7,7 @@ import { getPost, listPosts, listComments, getComment, REACTION_EMOJIS } from '.
 import { rankedFil } from '../services/ranking.js';
 import { pinnedAnnouncement, markAnnouncementSeen } from '../services/official.js';
 import { needAI, bumpInterests } from '../services/settings.js';
-import { notify, notifyMentions } from '../services/notifications.js';
+import { notify, notifyMentions, mentionedHumans } from '../services/notifications.js';
 import { idOf, uuidOf } from '../lib/ids.js';
 import { rateLimit } from '../lib/auth.js';
 import { feel } from '../services/relations.js';
@@ -298,16 +298,20 @@ const bubbleComment = (req, uuid) => {
 
 router.patch('/comments/:id', (req, res) => {
   const c = bubbleComment(req, req.params.id);
-  if (!isAuthor(req, c)) throw new HttpError(404, 'Tu ne peux modifier que tes propres commentaires.');
+  if (!isAuthor(req, c)) throw new HttpError(403, 'Tu ne peux modifier que tes propres commentaires.');
   const content = readContent(req.body, 600, 'comment');
-  if (content !== c.content) q.run('UPDATE comments SET content = ?, edited_at = ? WHERE id = ?', content, now(), c.id);
+  if (content !== c.content) {
+    const previousMentions = mentionedHumans(req.bubbleId, c.content).map((h) => h.id);
+    q.run('UPDATE comments SET content = ?, edited_at = ? WHERE id = ?', content, now(), c.id);
+    notifyMentions(req.bubbleId, content, { actorId: req.user.id, postId: c.post_id, commentId: c.id, skip: previousMentions });
+  }
   res.json({ comment: getComment(req.bubbleId, c.id, viewerOf(req)) });
 });
 
 /** Supprimer son commentaire emporte les réponses qui lui sont adressées ; le compteur du post suit. */
 router.delete('/comments/:id', (req, res) => {
   const c = bubbleComment(req, req.params.id);
-  if (!isAuthor(req, c) && !isAdmin(req.user)) throw new HttpError(404, 'Tu ne peux supprimer que tes propres commentaires.');
+  if (!isAuthor(req, c) && !isAdmin(req.user)) throw new HttpError(403, 'Tu ne peux supprimer que tes propres commentaires.');
   const removed = tx(() => {
     const ids = q
       .all(

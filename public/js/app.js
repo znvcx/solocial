@@ -822,8 +822,9 @@ window.addEventListener('hashchange', route);
     connectStream();
     // Session déjà ouverte (rechargement de la page) : la présence doit repartir, sinon la bulle dort.
     startPresence();
-  } catch {
+  } catch (err) {
     state.me = null;
+    if (err?.status === 401) clearOfflineArticles();
   }
   route();
 })();

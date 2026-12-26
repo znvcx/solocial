@@ -73,7 +73,7 @@ function confirmDialog(title, message, confirmLabel = 'Confirmer', { danger = fa
     dlg.className = 'cfg-dialog';
     dlg.setAttribute('aria-labelledby', 'cfg-confirm-title');
     dlg.innerHTML = `<form method="dialog" class="cfg-dialog-body">
-      <h3 id="cfg-confirm-title">${esc(title)}</h3>
+      <h2 id="cfg-confirm-title">${esc(title)}</h2>
       <p class="lead">${esc(message)}</p>
       <div class="actions-row">
         <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" value="ok" type="submit">${esc(confirmLabel)}</button>
@@ -556,7 +556,7 @@ export async function render(view, initialTab = null) {
     dlg.className = 'cfg-dialog cfg-dialog-wide';
     dlg.setAttribute('aria-labelledby', 'cfg-diff-title');
     dlg.innerHTML = `<form method="dialog" class="cfg-dialog-body">
-      <h3 id="cfg-diff-title">Résumé avant publication (Avant / Après)</h3>
+      <h2 id="cfg-diff-title">Résumé avant publication (Avant / Après)</h2>
       <ul class="cfg-diff-list is-modal">
         ${keys
           .map((k) => {

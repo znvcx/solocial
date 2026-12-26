@@ -1891,7 +1891,7 @@ html[data-no-anim] *, html[data-no-anim] *::before, html[data-no-anim] *::after 
 .cfg-dialog-wide { max-width: 580px; }
 .cfg-dialog::backdrop { background: rgba(15, 12, 32, 0.45); backdrop-filter: blur(4px); }
 .cfg-dialog-body { display: grid; gap: 12px; padding: 20px; }
-.cfg-dialog-body h3 { margin: 0; font-size: var(--t-l); }
+.cfg-dialog-body h2 { margin: 0; font-size: var(--t-l); }
 .cfg-dialog-body .lead { margin: 0; font-size: var(--t-s); color: var(--ardoise); }
 
 @media (max-width: 720px) {

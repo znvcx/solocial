@@ -129,12 +129,23 @@ export async function render(view) {
   }
   draw();
 
+  const setCreateOpen = (open) => {
+    const sec = $('[data-create]', root);
+    const addBtn = $('[data-add]', root);
+    if (!sec) return;
+    sec.hidden = !open;
+    if (addBtn) {
+      addBtn.classList.toggle('btn-primary', !open);
+      addBtn.classList.toggle('btn-quiet', open);
+    }
+  };
+
   // Échap referme le formulaire de création, comme le bouton Annuler.
   root.addEventListener('keydown', (e) => {
     const sec = $('[data-create]', root);
     if (e.key === 'Escape' && sec && !sec.hidden && sec.contains(e.target)) {
       e.stopPropagation();
-      sec.hidden = true;
+      setCreateOpen(false);
       // Le champ qui avait le focus est masqué : on rend le focus au bouton qui ouvre le formulaire.
       $('[data-add]', root)?.focus();
     }
@@ -142,12 +153,13 @@ export async function render(view) {
   root.addEventListener('click', async (e) => {
     if (e.target.closest('[data-add]')) {
       const sec = $('[data-create]', root);
-      sec.hidden = !sec.hidden;
-      if (!sec.hidden) $('input[name=name]', sec).focus();
+      const open = sec.hidden;
+      setCreateOpen(open);
+      if (open) $('input[name=name]', sec).focus();
       return;
     }
     if (e.target.closest('[data-form-cancel]')) {
-      $('[data-create]', root).hidden = true;
+      setCreateOpen(false);
       $('[data-add]', root)?.focus();
       return;
     }

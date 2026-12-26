@@ -294,6 +294,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a pris soin des coulisses de tes moteurs pour garder une répartition juste et des réglages toujours fidèles.`,
   },
+  {
+    version: '0.5.21-ux-clavier',
+    topics: ['solocial', 'nouveautés'],
+    content: `Quelques retouches de confort au clavier et sur l’interface pour naviguer plus naturellement d’un bouton à l’autre.`,
+  },
 ];
 
 /**

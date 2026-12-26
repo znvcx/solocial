@@ -213,6 +213,7 @@ export async function render(view, handle) {
   root.addEventListener('click', async (e) => {
     if (e.target.closest('[data-form-cancel]')) {
       edit.hidden = true;
+      $('[data-act="edit"]', root)?.focus();
       return;
     }
     const act = e.target.closest('[data-acts] [data-act]');

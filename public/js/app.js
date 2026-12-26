@@ -513,15 +513,23 @@ async function toggleLike(btn, path) {
   }
 }
 
-// Échap referme un menu de réactions ouvert sans déclencher le retour arrière de keyboard.js.
+// Échap referme un menu de réactions ou un sélecteur de ton ouvert sans déclencher le retour arrière de keyboard.js.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || $('dialog[open]')) return;
   const openMenus = $$('[data-react-menu]:not([hidden])');
-  if (!openMenus.length) return;
+  const openTones = $$('.tone-pick');
+  if (!openMenus.length && !openTones.length) return;
   e.preventDefault();
   const activeMenu = openMenus.find((m) => m.contains(document.activeElement));
   openMenus.forEach((m) => (m.hidden = true));
   activeMenu?.parentElement?.querySelector('[data-action="react-menu"]')?.focus();
+  openTones.forEach((picker) => {
+    const hadFocus = picker.contains(document.activeElement);
+    const btn = picker.closest('.comment-body')?.querySelector('[data-action="tone"]');
+    picker.remove();
+    btn?.setAttribute('aria-expanded', 'false');
+    if (hadFocus) btn?.focus();
+  });
 });
 
 app.addEventListener('click', async (e) => {

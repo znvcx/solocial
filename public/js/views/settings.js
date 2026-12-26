@@ -592,7 +592,7 @@ export async function render(view) {
       const r = await api.put('/settings/mail', { mode: mailForm.mode.value });
       if (r.pending) {
         mailForm.mode.value = r.mode;
-        toast(`Un e-mail de confirmation vient de partir à ${r.email}. Ouvre son lien pour activer les notifications.`);
+        toast(`Un e-mail de confirmation vient de partir à ${esc(r.email)}. Ouvre son lien pour activer les notifications.`);
       } else toast('Enregistré');
     } catch (err) {
       toastError(err);

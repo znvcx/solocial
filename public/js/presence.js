@@ -38,7 +38,7 @@ function onInput() {
   lastInput = Date.now();
   // De retour après une absence : on réveille la bulle tout de suite (au plus toutes les 15 s).
   if (wasAway && Date.now() - lastSent > 15_000) beat(true);
-  else setAwake(true);
+  else if (visible()) setAwake(true);
 }
 
 export function startPresence() {
@@ -60,6 +60,7 @@ export function stopPresence() {
   clearInterval(timer);
   timer = null;
   started = false;
+  awake = true;
 }
 
 /** fn(awake) est appelé quand la bulle s'endort ou se réveille côté navigateur. */

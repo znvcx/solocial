@@ -5,6 +5,21 @@ export class ApiError extends Error {
   }
 }
 
+async function parseResponse(res) {
+  if (res.status === 204) {
+    if (!res.ok) throw new ApiError(res.status, `Erreur ${res.status}`);
+    return {};
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new ApiError(res.status, res.ok ? 'Réponse invalide du serveur.' : `Erreur ${res.status}`);
+  }
+  if (!res.ok) throw new ApiError(res.status, data?.error || `Erreur ${res.status}`);
+  return data;
+}
+
 async function request(method, path, body) {
   let res;
   try {
@@ -17,9 +32,7 @@ async function request(method, path, body) {
   } catch {
     throw new ApiError(0, 'Le serveur ne répond pas. Vérifie ta connexion.');
   }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error || `Erreur ${res.status}`);
-  return data;
+  return parseResponse(res);
 }
 
 /** Envoie un fichier brut (image) : le serveur lit le corps tel quel, selon son Content-Type. */
@@ -30,9 +43,7 @@ async function upload(method, path, blob) {
   } catch {
     throw new ApiError(0, 'Le serveur ne répond pas. Vérifie ta connexion.');
   }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error || `Erreur ${res.status}`);
-  return data;
+  return parseResponse(res);
 }
 
 export const api = {

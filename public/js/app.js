@@ -18,6 +18,8 @@ const brainstormView = () => import('./views/brainstorm.js');
 const app = document.getElementById('app');
 let cleanup = null;
 let routeSeq = 0;
+let sessionSeq = 0;
+let refreshEnginesSeq = 0;
 let stream = null;
 let streamRetryTimer = null;
 
@@ -261,9 +263,22 @@ const engineRows = (keyId) => [...(state.me.keys || []), ...(state.me.ownKeys ||
 
 /** Clés ou droits changés ailleurs : on relit l'état sans toucher à la page en cours, sauf si l'on n'a plus d'IA du tout. */
 async function refreshEngines() {
+  const seq = ++refreshEnginesSeq;
+  const session = sessionSeq;
+  const hostId = state.me?.bubble?.host?.id;
   try {
-    const had = !!state.me.ai;
-    state.me = await api.get('/auth/me');
+    const had = !!state.me?.ai;
+    const next = await api.get('/auth/me');
+    if (
+      seq !== refreshEnginesSeq ||
+      session !== sessionSeq ||
+      !state.me ||
+      state.me.bubble?.host?.id !== hostId ||
+      next?.bubble?.host?.id !== hostId
+    ) {
+      return;
+    }
+    state.me = next;
     if (had && !state.me.ai) return route();
     renderBudgetBanner();
     if (!state.me.keys.some((k) => k.status === 'error')) $$('[data-ai-banner]').forEach((b) => b.remove());
@@ -272,8 +287,11 @@ async function refreshEngines() {
 
 /** Recharge le profil (rôle changé, bulle quittée…) et redessine. */
 async function reloadMe() {
+  const seq = sessionSeq;
   try {
-    state.me = await api.get('/auth/me');
+    const next = await api.get('/auth/me');
+    if (seq !== sessionSeq || !state.me) return;
+    state.me = next;
     state.personas = [];
     clearLiveTimers();
     watchBudgetReset();
@@ -365,18 +383,20 @@ function connectStream() {
   clearTimeout(streamRetryTimer);
   streamRetryTimer = null;
   stream?.close();
-  stream = new EventSource('api/stream');
-  stream.onerror = () => {
-    if (stream?.readyState !== EventSource.CLOSED || !state.me || streamRetryTimer) return;
+  const current = new EventSource('api/stream');
+  stream = current;
+  current.onerror = () => {
+    if (current !== stream || current.readyState !== EventSource.CLOSED || !state.me || streamRetryTimer) return;
     streamRetryTimer = setTimeout(async () => {
       streamRetryTimer = null;
-      if (!state.me) return;
+      if (current !== stream || !state.me) return;
       try {
         await api.get('/auth/me');
-        connectStream();
+        if (current === stream && state.me) connectStream();
       } catch (err) {
+        if (current !== stream || !state.me) return;
         if (err?.status === 401) signedOut();
-        else if (state.me) connectStream();
+        else connectStream();
       }
     }, 8_000);
   };
@@ -461,6 +481,7 @@ function connectStream() {
     renderHumans();
   });
   on('bubble:left', () => {
+    clearOfflineArticles();
     toast('Tu n’es plus dans cette bulle. Tu as maintenant la tienne : choisis ton moteur IA pour la faire vivre.', { timeout: 8000 });
     reloadMe();
   });
@@ -724,10 +745,12 @@ document.addEventListener(
 
 // Qui est là parmi les proches : rafraîchi de temps en temps (une simple lecture, qui ne réveille pas la bulle).
 setInterval(() => {
-  if (!state.me?.bubble || !$('[data-humans]') || document.hidden) return;
+  const me = state.me;
+  if (!me?.bubble || !$('[data-humans]') || document.hidden) return;
   api
     .get('/bubble')
     .then((b) => {
+      if (me !== state.me || !state.me?.bubble) return;
       state.me.bubble.humans = b.humans.map(({ posts, followers, ...rest }) => rest);
       renderHumans();
     })
@@ -771,6 +794,7 @@ export function applyPublicConfig(cfg) {
 }
 
 export async function signedIn(me) {
+  sessionSeq++;
   state.me = me;
   syncAppearance();
   applyPublicConfig(me.config);
@@ -785,6 +809,7 @@ startKeyboard();
 onPresence((awake) => document.body.classList.toggle('is-asleep', !awake));
 
 export function signedOut() {
+  sessionSeq++;
   routeSeq++;
   cleanup?.();
   cleanup = null;

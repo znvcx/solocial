@@ -146,3 +146,51 @@ test('fetchFeed : tronque le titre du flux en base à 120 caractères', async ()
     srv.close();
   }
 });
+
+test('fetchFeed : une pièce jointe sans type MIME n’est prise pour une image que si son URL est une image', async () => {
+  const rss = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Podcast et photos</title>
+    <item>
+      <guid>ep-audio</guid>
+      <title>Épisode audio sans type</title>
+      <enclosure url="https://exemple.test/episode.mp3" length="1024" />
+    </item>
+    <item>
+      <guid>photo-jpg</guid>
+      <title>Photo sans type</title>
+      <enclosure url="https://exemple.test/photo.jpg?w=800" length="1024" />
+    </item>
+    <item>
+      <guid>photo-frag</guid>
+      <title>Photo sans type avec fragment</title>
+      <enclosure url="https://exemple.test/photo.jpg#preview" length="1024" />
+    </item>
+  </channel>
+</rss>`;
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8' });
+    res.end(rss);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const userId = q.run("INSERT INTO users (email, username, display_name, avatar_seed, password_hash) VALUES ('rss4@example.com', 'rssuser4', 'RSS4', 'seed', 'hash')").lastInsertRowid;
+    const url = `http://127.0.0.1:${srv.address().port}/rss.xml`;
+    const feedId = q.run('INSERT INTO feeds (user_id, url) VALUES (?, ?)', userId, url).lastInsertRowid;
+    const feed = q.one('SELECT * FROM feeds WHERE id = ?', feedId);
+    const res = await fetchFeed(feed);
+    assert.equal(res.error, undefined);
+    const audio = q.one("SELECT image_url, media_url FROM articles WHERE feed_id = ? AND guid = 'ep-audio'", feedId);
+    assert.equal(audio.image_url, null);
+    assert.equal(audio.media_url, 'https://exemple.test/episode.mp3');
+    const photo = q.one("SELECT image_url, media_url FROM articles WHERE feed_id = ? AND guid = 'photo-jpg'", feedId);
+    assert.equal(photo.image_url, 'https://exemple.test/photo.jpg?w=800');
+    assert.equal(photo.media_url, null);
+    const photoFrag = q.one("SELECT image_url, media_url FROM articles WHERE feed_id = ? AND guid = 'photo-frag'", feedId);
+    assert.equal(photoFrag.image_url, 'https://exemple.test/photo.jpg#preview');
+    assert.equal(photoFrag.media_url, null);
+  } finally {
+    srv.close();
+  }
+});

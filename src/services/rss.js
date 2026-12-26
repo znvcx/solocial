@@ -54,7 +54,8 @@ const parseFeedUrl = async (url) => parseFeed(await safeGet(url, { accept: FEED_
 // --- Lecture ---------------------------------------------------------------------------
 function imageOf(item) {
   const fromMedia = item.mediaContent?.find?.((m) => m?.$?.url && (!m.$.medium || m.$.medium === 'image'))?.$?.url;
-  const enclosure = item.enclosure?.url && /^image\//.test(item.enclosure.type || 'image/') ? item.enclosure.url : null;
+  const enc = item.enclosure;
+  const enclosure = enc?.url && (/^image\//i.test(enc.type || '') || (!enc.type && /\.(jpe?g|png|gif|webp|avif|svg)([?#]|$)/i.test(enc.url))) ? enc.url : null;
   const thumb = item.mediaThumbnail?.$?.url;
   const inline = (textOf(item.contentEncoded) || textOf(item.content)).match(/<img[^>]+src=["']([^"']+)["']/i)?.[1];
   const url = fromMedia || enclosure || thumb || inline;

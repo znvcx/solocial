@@ -299,6 +299,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Quelques retouches de confort au clavier et sur l’interface pour naviguer plus naturellement d’un bouton à l’autre.`,
   },
+  {
+    version: '0.5.21-rss-enclosure',
+    topics: ['solocial', 'rss'],
+    content: `On a affiné la lecture des pièces jointes de tes flux pour que les images et les médias trouvent toujours leur juste place.`,
+  },
 ];
 
 /**

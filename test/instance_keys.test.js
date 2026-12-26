@@ -19,6 +19,7 @@ const { router: bubble } = await import('../src/routes/bubble.js');
 const { router: posts } = await import('../src/routes/posts.js');
 const { updateConfig } = await import('../src/services/appConfig.js');
 const { engineSource, getContext, contextFor, hostHasAI, markKeyError, checkKeyEncryption } = await import('../src/services/settings.js');
+const brain = await import('../src/services/brain.js');
 const { recordUsage, usageSummary } = await import('../src/services/usage.js');
 const { budgetState, isBlocked, checkBudget } = await import('../src/services/budget.js');
 const { enqueue } = await import('../src/engine/jobs.js');
@@ -244,4 +245,43 @@ test('choisir un moteur par défaut seul conserve son état de panne', async () 
   const fixedKey = repaired.data.keys.find((k) => k.id === secondRow.uuid);
   assert.equal(fixedKey.status, 'ok');
   assert.equal(fixedKey.lastError, null);
+});
+
+test('un appel réussi remet au vert une clé d’instance ou la clé personnelle d’un proche', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ topics: ['tech'] }) }, finish_reason: 'stop' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  try {
+    // 1. Clé d'instance en erreur (seule clé disponible pour ana)
+    const ana = q.one("SELECT id FROM users WHERE email = 'ana@example.com'").id;
+    const instKey = q.one('SELECT id FROM ai_keys WHERE user_id IS NULL');
+    markKeyError(null, instKey.id, new Error('Erreur temporaire instance'));
+    assert.equal(q.one('SELECT status FROM ai_keys WHERE id = ?', instKey.id).status, 'error');
+    const instCtx = getContext(ana);
+    assert.equal(instCtx.owner, null);
+    assert.equal(instCtx.ai.status, 'error');
+    await brain.extractTopics(instCtx, 'Bonjour tech');
+    const afterInst = q.one('SELECT status, last_error FROM ai_keys WHERE id = ?', instKey.id);
+    assert.equal(afterInst.status, 'ok');
+    assert.equal(afterInst.last_error, null);
+
+    // 2. Clé personnelle d'un proche en erreur (dans la bulle de l'hôte)
+    const hostId = q.one("SELECT id FROM users WHERE email = 'hote@example.com'").id;
+    const kidId = q.one("SELECT id FROM users WHERE email = 'proche@example.com'").id;
+    const kidKey = q.one('SELECT id FROM ai_keys WHERE user_id = ?', kidId);
+    markKeyError(kidId, kidKey.id, new Error('Erreur temporaire proche'));
+    assert.equal(q.one('SELECT status FROM ai_keys WHERE id = ?', kidKey.id).status, 'error');
+    const kidCtx = runAs(kidId, () => getContext(hostId));
+    assert.equal(kidCtx.owner, kidId);
+    assert.equal(kidCtx.ai.status, 'error');
+    await brain.extractTopics(kidCtx, 'Bonjour tech');
+    const afterKid = q.one('SELECT status, last_error FROM ai_keys WHERE id = ?', kidKey.id);
+    assert.equal(afterKid.status, 'ok');
+    assert.equal(afterKid.last_error, null);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

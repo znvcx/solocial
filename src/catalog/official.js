@@ -304,6 +304,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'rss'],
     content: `On a affiné la lecture des pièces jointes de tes flux pour que les images et les médias trouvent toujours leur juste place.`,
   },
+  {
+    version: '0.5.21-reprise-cles-partagees',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a amélioré la remise en route automatique des moteurs IA lorsqu’ils sont partagés ou personnels dans une bulle.`,
+  },
 ];
 
 /**

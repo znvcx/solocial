@@ -37,7 +37,7 @@ async function call(ctx, { force = false, ...opts }) {
   if (!force) checkBudget(payer);
   try {
     const out = await completeJSON(ctx.ai, { ...opts, onUsage: (u) => recordUsage(payer, ctx.ai, u) });
-    if (ctx.ai.status === 'error') markKeyOk(ctx.user.id, ctx.ai.id);
+    if (ctx.ai.status === 'error') markKeyOk(ctx.owner !== undefined ? ctx.owner : ctx.user.id, ctx.ai.id);
     return out;
   } catch (err) {
     if (err instanceof LLMError) err.keyId = ctx.ai.id;

@@ -28,6 +28,7 @@ solocial/
 │   │   ├── net.js             # Requêtes sortantes sûres : SSRF, redirections, taille
 │   │   ├── events.js          # Bus SSE par utilisateur
 │   │   ├── bubble.js          # Bulle partagée : rôles, humains, diffusion à toute la bulle
+│   │   ├── actor.js           # Personne active (AsyncLocalStorage) pour le choix de clé IA
 │   │   ├── ids.js             # Identifiants publics UUID v4 et correspondance avec les clés internes
 │   │   └── util.js
 │   ├── llm/
@@ -64,6 +65,7 @@ solocial/
 │   │   ├── avatars.js         # Photos de profil : sharp recadre en 256 px, WebP, sans EXIF ; nom UUID dans data/uploads/avatars
 │   │   ├── mail.js            # Envoi d'e-mails par Mailgun (réglages « mail.* » du panneau d'administration, essai par l'hôte)
 │   │   ├── mail-notify.js     # Notifications par e-mail : choix par personne, double confirmation, file, résumé, désinscription
+│   │   ├── appConfig.js       # Configuration dynamique d'administration : schéma, cache, secrets et audit
 │   │   └── settings.js        # Moteurs IA (clés déchiffrées à la volée, répartition, pannes), profil d'intérêts
 │   ├── catalog/
 │   │   ├── feeds.json         # Annuaire de flux vérifiés, par thème
@@ -75,7 +77,7 @@ solocial/
 │   │   ├── life.js            # Vie autonome : battements périodiques
 │   │   ├── brainstorm.js      # L'atelier : un job par prise de parole
 │   │   └── scheduler.js       # Intervalles : jobs, flux, vie, nettoyage, avatars, @solocial
-│   └── routes/                # auth, settings (dont l'export), feeds (dont OPML et filtres), articles, posts, social (notifications, membres, intérêts, recherche), bubble (proches, invitations), brainstorms (ateliers), stream
+│   └── routes/                # auth, settings (dont l'export), adminConfig, aiKeys, instance, feeds (dont OPML et filtres), articles, posts, social (notifications, membres, intérêts, recherche), bubble (proches, invitations), brainstorms (ateliers), stream
 ├── public/
 │   ├── index.html
 │   ├── manifest.webmanifest, sw.js, favicon.svg, icons/
@@ -84,9 +86,9 @@ solocial/
 │       ├── app.js             # Routeur, coquille, temps réel, actions globales
 │       ├── keyboard.js        # Raccourcis clavier (j/k, o, m, s, v, g puis…, ?)
 │       ├── presence.js        # Présence réelle : onglet visible + interaction récente
-│       ├── api.js, state.js, ui.js, avatar.js, components.js
+│       ├── api.js, state.js, ui.js, avatar.js, components.js, contrast.js
 │       ├── bubble.js, offline.js, relation.js, theme.js, theme-boot.js
-│       └── views/             # about, aiform, articles, auth, brainstorm, budget, circle, discover, feed, members, memory, notifications, onboarding, post, profile, reader, search, settings, sources, usage
+│       └── views/             # about, adminConfig, aiform, articles, auth, brainstorm, budget, circle, discover, feed, members, memory, notifications, onboarding, post, profile, reader, search, settings, sources, usage
 ├── scripts/backup.mjs         # Sauvegarde horodatée de la base SQLite (npm run backup)
 └── deploy/                    # solocial.service (systemd), nginx.conf
 ```
@@ -134,7 +136,10 @@ users ─┬─ sessions           (users.active_at : dernier signe de présence
        ├─ post_bookmarks     (posts enregistrés, par personne)
        ├─ persona_memories   (par personne et par membre) · persona_links (entre deux membres)
        ├─ brainstorms        (+ brainstorm_seats, brainstorm_turns ; visibles de leur auteur seul)
+       ├─ mail_prefs         (préférences e-mail par personne, adresse confirmée) · mail_outbox (file d'envoi)
        └─ jobs               (type, payload JSON, run_at, status, attempts, actor_id)
+
+app_settings · app_settings_history   (configuration dynamique de l'administration et historique d'audit)
 ```
 
 Les compteurs (`like_count`, `comment_count`) sont dénormalisés pour que le fil se charge en une requête. Exclure un membre les recalcule, puisque ses likes et ses commentaires partent avec lui.

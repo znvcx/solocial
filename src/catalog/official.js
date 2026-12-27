@@ -329,6 +329,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Les réglages de tes moteurs vérifient désormais tous les champs avant d’enregistrer quoi que ce soit, pour ne rien modifier à moitié en cas d’erreur.`,
   },
+  {
+    version: '0.5.21-proches-lien-mdp',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a soigné la page Proches pour que les coups de pouce à tes invités s’affichent au bon endroit et restent bien lisibles.`,
+  },
 ];
 
 /**

@@ -197,12 +197,13 @@ export async function render(view) {
       if (act.dataset.act === 'reset-link') {
         const { token } = await api.post(`/bubble/members/${h.id}/reset-link`);
         const url = `${location.origin}${location.pathname}#/reinitialiser/${token}`;
-        const host = $('[data-new-link]', root) || $('[data-humans-list]', root);
+        const host = $('[data-humans-list]', root) || $('[data-new-link]', root);
         $('[data-reset-box]', root)?.remove();
         host.insertAdjacentHTML(
           'afterend',
-          `<div class="invite-created" data-reset-box><p>Lien de réinitialisation pour <b>${esc(h.name)}</b> (valable 24 h, usage unique) :</p><div class="invite-copy"><input class="input" readonly value="${esc(url)}" aria-label="Lien de réinitialisation" data-reset-url><button class="btn btn-primary btn-small" type="button" data-copy-reset>${icon.copy}Copier</button></div></div>`
+          `<div class="new-link" role="status" data-reset-box><p>Lien de réinitialisation pour <b>${esc(h.name)}</b> (valable 24 h, usage unique) :</p><div class="link-row"><input class="input" readonly value="${esc(url)}" aria-label="Lien de réinitialisation" data-reset-url><button class="btn btn-primary btn-small" type="button" data-copy-reset>${icon.copy}Copier</button></div></div>`
         );
+        $('[data-reset-url]', root)?.select();
         $('[data-copy-reset]', root)?.addEventListener('click', async () => {
           const inp = $('[data-reset-url]', root);
           try {

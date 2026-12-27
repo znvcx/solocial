@@ -163,8 +163,8 @@ test('résumé hebdomadaire : après l’heure choisie, une fois par semaine', a
   assert.equal(await N.flushMail({ at: new Date(2031, 1, 1, 9, 0) }), 1);
   assert.equal(sent[n].to, 'paul@test.fr');
   N.queueMail(id, { key: 'w2', title: 'Semaine 1 bis' });
-  assert.equal(await N.flushMail({ at: new Date(2031, 1, 5, 9, 0) }), 0, 'moins de 6 jours');
-  assert.equal(await N.flushMail({ at: new Date(2031, 1, 8, 9, 0) }), 1, 'la semaine suivante');
+  assert.equal(await N.flushMail({ at: new Date(2031, 1, 7, 9, 0) }), 0, 'six jours après : trop tôt');
+  assert.equal(await N.flushMail({ at: new Date(2031, 1, 8, 8, 0) }), 1, 'la semaine suivante, avec un peu de marge');
 });
 
 test('résumé mensuel : après l’heure choisie, une fois par mois, sans perte avant envoi', async () => {
@@ -176,11 +176,18 @@ test('résumé mensuel : après l’heure choisie, une fois par mois, sans perte
   assert.equal(await N.flushMail({ at: new Date(2031, 2, 1, 9, 0) }), 1);
   assert.equal(sent[n].to, 'lena@test.fr');
   N.queueMail(id, { key: 'm2', title: 'Mois 2' });
-  // Un message vieux de 20 jours doit rester en file jusqu'au résumé mensuel.
-  q.run("UPDATE mail_outbox SET created_at = datetime('now', '-20 days') WHERE user_id = ? AND key = 'm2'", id);
-  assert.equal(await N.flushMail({ at: new Date(2031, 2, 20, 9, 0) }), 0, 'moins de 27 jours');
-  assert.ok(q.one("SELECT 1 FROM mail_outbox WHERE user_id = ? AND key = 'm2' AND sent_at IS NULL", id), 'toujours en attente après 20 jours');
-  assert.equal(await N.flushMail({ at: new Date(2031, 3, 1, 9, 0) }), 1, 'le mois suivant');
+  // Un message resté d'un résumé trop plein dépasse 45 jours : il doit rester en file jusqu'au suivant.
+  q.run("UPDATE mail_outbox SET created_at = datetime('now', '-60 days') WHERE user_id = ? AND key = 'm2'", id);
+  assert.equal(await N.flushMail({ at: new Date(2031, 2, 20, 9, 0) }), 0, 'moins d’un mois');
+  assert.ok(q.one("SELECT 1 FROM mail_outbox WHERE user_id = ? AND key = 'm2' AND sent_at IS NULL", id), 'toujours en attente après 60 jours');
+  assert.equal(await N.flushMail({ at: new Date(2031, 2, 31, 9, 0) }), 0, 'la veille de l’échéance');
+  assert.equal(await N.flushMail({ at: new Date(2031, 3, 1, 8, 0) }), 1, 'le mois suivant, avec un peu de marge');
+
+  // Fin de mois : après le 31 janvier, l’échéance tombe le dernier jour de février.
+  q.run('UPDATE mail_prefs SET last_sent_at = ? WHERE user_id = ?', new Date(2033, 0, 31, 9, 0).toISOString(), id);
+  N.queueMail(id, { key: 'm3', title: 'Mois 3' });
+  assert.equal(await N.flushMail({ at: new Date(2033, 1, 27, 9, 0) }), 0, 'avant la fin de février');
+  assert.equal(await N.flushMail({ at: new Date(2033, 1, 28, 9, 0) }), 1, 'le dernier jour de février');
 });
 
 test('désinscription : un clic, plus rien ne part, et ce qui attendait est jeté', async () => {

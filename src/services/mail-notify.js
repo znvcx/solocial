@@ -20,6 +20,7 @@ import { mailEnabled, mailSettings, sendMail } from './mail.js';
 export const MAIL_MODES = ['off', 'instant', 'daily', 'weekly', 'monthly'];
 const HOUR = 3_600_000;
 const INSTANT_GAP_MS = 5 * 60_000; // des alertes proches partent ensemble, dans un seul message
+const DIGEST_MARGIN_MS = 4 * HOUR; // un résumé peut partir un peu avant son échéance, pour ne pas glisser d'une fois sur l'autre
 const MAX_TRIES = 5;
 const PER_RUN = 40; // messages au plus par passage
 // Attente après un échec : sans elle, une panne de quelques minutes épuisait tous les essais (un par passage).
@@ -129,6 +130,15 @@ function compose(items, userId) {
   return { subject, text, html, headers: { 'List-Unsubscribe': `<${unsub}>` } };
 }
 
+/** Même jour et même heure le mois suivant (ramené au dernier jour si ce mois est plus court). */
+function oneMonthAfter(iso) {
+  const d = new Date(iso);
+  const day = d.getDate();
+  d.setMonth(d.getMonth() + 1, 1);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return d.getTime();
+}
+
 /**
  * Envoie ce qui est dû : tout de suite (regroupé) pour « instant », après l'heure choisie pour les résumés
  * (« daily » chaque jour, « weekly » chaque semaine, « monthly » chaque mois).
@@ -150,9 +160,9 @@ export async function flushMail({ at = new Date(), max = PER_RUN } = {}) {
     }
     const since = prefs.last_sent_at ? at.getTime() - Date.parse(prefs.last_sent_at) : Infinity;
     if (prefs.mode === 'instant' && since < INSTANT_GAP_MS) continue;
-    if (prefs.mode === 'daily' && (since < 20 * HOUR || at.getHours() < digestHour)) continue;
-    if (prefs.mode === 'weekly' && (since < 6 * 24 * HOUR || at.getHours() < digestHour)) continue;
-    if (prefs.mode === 'monthly' && (since < 27 * 24 * HOUR || at.getHours() < digestHour)) continue;
+    if (prefs.mode === 'daily' && (since < 24 * HOUR - DIGEST_MARGIN_MS || at.getHours() < digestHour)) continue;
+    if (prefs.mode === 'weekly' && (since < 7 * 24 * HOUR - DIGEST_MARGIN_MS || at.getHours() < digestHour)) continue;
+    if (prefs.mode === 'monthly' && ((prefs.last_sent_at && at.getTime() < oneMonthAfter(prefs.last_sent_at) - DIGEST_MARGIN_MS) || at.getHours() < digestHour)) continue;
     const retry = retries.get(userId);
     if (retry && at.getTime() < retry.until) continue;
     const items = q.all('SELECT id, title, body, link FROM mail_outbox WHERE user_id = ? AND sent_at IS NULL AND tries < ? ORDER BY id LIMIT 30', userId, MAX_TRIES);
@@ -173,7 +183,13 @@ export async function flushMail({ at = new Date(), max = PER_RUN } = {}) {
     }
   }
   // Ménage : les messages envoyés ne servent plus qu'à éviter les doublons (45 jours pour couvrir le résumé mensuel).
-  q.run("DELETE FROM mail_outbox WHERE (sent_at IS NOT NULL AND sent_at < ?) OR created_at < datetime('now', '-45 days')", new Date(Date.now() - 45 * 24 * HOUR).toISOString());
+  // Exception : en mensuel, ce qui dépasse les 30 lignes d'un message attend le mois suivant, parfois au-delà de 45 jours.
+  q.run(
+    `DELETE FROM mail_outbox WHERE (sent_at IS NOT NULL AND sent_at < ?) OR (created_at < datetime('now', '-45 days')
+       AND NOT (sent_at IS NULL AND tries < ? AND user_id IN (SELECT user_id FROM mail_prefs WHERE mode = 'monthly')))`,
+    new Date(Date.now() - 45 * 24 * HOUR).toISOString(),
+    MAX_TRIES
+  );
   // Plus rien à réessayer (abandon, compte supprimé…) : inutile de garder l'attente en mémoire.
   for (const userId of retries.keys()) {
     if (!q.one('SELECT 1 FROM mail_outbox WHERE user_id = ? AND sent_at IS NULL AND tries < ?', userId, MAX_TRIES)) retries.delete(userId);

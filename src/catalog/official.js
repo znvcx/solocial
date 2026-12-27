@@ -339,6 +339,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Les courriers de ta bulle se montrent plus patients : quand l’envoi coince un moment, ils retentent leur chance un peu plus tard.`,
   },
+  {
+    version: '0.5.22-courriers-rythme',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a réaccordé l’horloge de tes résumés par courrier : ceux de la semaine et du mois prennent maintenant tout leur temps avant de repartir.`,
+  },
 ];
 
 /**

@@ -91,7 +91,7 @@ test('double confirmation : le mode ne change qu’au clic sur le lien, et un li
   const mail = sent.at(-1);
   assert.equal(mail.to, 'lea@test.fr');
   const url = linkIn(mail.text, '/api/mail/confirm');
-  assert.ok(url.startsWith(`${PUBLIC}/api/mail/confirm?u=${id}&m=instant&t=`));
+  assert.ok(url.startsWith(`${PUBLIC}/api/mail/confirm?u=${id}&m=instant&e=`));
   assert.equal(N.queueMail(id, { key: 'k1', title: 'Pas encore' }), false);
 
   assert.equal((await fetch(local(url).replace('m=instant', 'm=daily'))).status, 400, 'le mode fait partie du jeton');
@@ -102,6 +102,41 @@ test('double confirmation : le mode ne change qu’au clic sur le lien, et un li
   const again = await (await put('/api/me/mail', id, { mode: 'daily' })).json();
   assert.deepEqual({ mode: again.mode, pending: again.pending }, { mode: 'daily', pending: false });
   await put('/api/me/mail', id, { mode: 'instant' });
+});
+
+test('un lien de confirmation expire et ne réactive rien après une désinscription', async (t) => {
+  const id = addUser('zoe');
+  await put('/api/me/mail', id, { mode: 'instant' });
+  const url = local(linkIn(sent.at(-1).text, '/api/mail/confirm'));
+  assert.equal((await fetch(url.replace(/e=\d+/, 'e=9999999999999'))).status, 400, 'l’échéance est signée');
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 49 * 3600_000 });
+  assert.equal((await fetch(url)).status, 400, 'lien expiré');
+  t.mock.timers.reset();
+
+  assert.equal((await fetch(url)).status, 200);
+  assert.equal((await fetch(url)).status, 200, 'un second clic reste accepté');
+  assert.equal((await fetch(local(N.unsubscribeUrl(id)))).status, 200);
+  assert.equal((await fetch(url)).status, 400);
+  assert.equal(N.getMailPrefs(id).mode, 'off');
+
+  // Désinscription avant même d'avoir cliqué : le lien en attente ne vaut plus rien.
+  const other = addUser('noa');
+  await put('/api/me/mail', other, { mode: 'daily' });
+  const pending = local(linkIn(sent.at(-1).text, '/api/mail/confirm'));
+  await fetch(local(N.unsubscribeUrl(other)));
+  assert.equal((await fetch(pending)).status, 400);
+  assert.equal(N.getMailPrefs(other).mode, 'off');
+
+  // Deux « off » dans la même milliseconde : le lien émis entre les deux est tout de même invalidé.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const same = addUser('lou');
+  await put('/api/me/mail', same, { mode: 'off' });
+  await put('/api/me/mail', same, { mode: 'daily' });
+  const between = local(linkIn(sent.at(-1).text, '/api/mail/confirm'));
+  await fetch(local(N.unsubscribeUrl(same)));
+  assert.equal((await fetch(between)).status, 400);
+  assert.equal(N.getMailPrefs(same).mode, 'off');
 });
 
 test('envoi immédiat : regroupé, avec liens absolus et désinscription, sans doublon', async () => {

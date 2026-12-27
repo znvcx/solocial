@@ -41,6 +41,10 @@ const check = (given, expected) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 const lower = (s) => String(s || '').trim().toLowerCase();
+const CONFIRM_TTL_MS = 48 * HOUR;
+/** Change à chaque choix enregistré (dont la désinscription) : un lien de confirmation antérieur ne peut plus rien activer. */
+const prefsStamp = (userId) => Date.parse(q.one('SELECT updated_at FROM mail_prefs WHERE user_id = ?', userId)?.updated_at) || 0;
+const confirmToken = (userId, email, mode, expires, stamp) => sign('confirm', userId, lower(email), mode, expires, stamp);
 
 const link = (path) => `${mailSettings().publicUrl}${path}`;
 /** Adresse absolue d'un lien interne de l'application (« #/j/12 »). */
@@ -58,13 +62,15 @@ export function getMailPrefs(userId) {
 }
 
 function writePrefs(userId, mode, confirmedEmail = null) {
+  // Toujours au moins 1 ms après le choix précédent : deux écritures dans la même milliseconde restent distinctes pour prefsStamp.
+  const updatedAt = new Date(Math.max(Date.now(), prefsStamp(userId) + 1)).toISOString();
   q.run(
     `INSERT INTO mail_prefs (user_id, mode, confirmed_email, updated_at) VALUES (?, ?, COALESCE(?, ''), ?)
      ON CONFLICT (user_id) DO UPDATE SET mode = excluded.mode, confirmed_email = COALESCE(?, confirmed_email), updated_at = excluded.updated_at`,
     userId,
     mode,
     confirmedEmail,
-    nowIso(),
+    updatedAt,
     confirmedEmail
   );
 }
@@ -86,7 +92,9 @@ export async function requestMailMode(user, mode) {
     return { mode, pending: false };
   }
   const s = mailSettings();
-  const url = link(`/api/mail/confirm?u=${user.id}&m=${mode}&t=${sign('confirm', user.id, lower(user.email), mode)}`);
+  const expires = Date.now() + CONFIRM_TTL_MS;
+  const stamp = prefsStamp(user.id);
+  const url = link(`/api/mail/confirm?u=${user.id}&m=${mode}&e=${expires}&s=${stamp}&t=${confirmToken(user.id, user.email, mode, expires, stamp)}`);
   await sendMail({
     to: user.email,
     subject: `Confirme tes notifications par e-mail sur ${s.appName || 'l’application'}`,
@@ -260,10 +268,19 @@ mailPublicRouter.get('/confirm', (req, res) => {
   const id = Number(req.query.u);
   const mode = String(req.query.m);
   const u = Number.isInteger(id) ? userRow(id) : null;
-  if (!u || !['instant', 'daily', 'weekly', 'monthly'].includes(mode) || !check(req.query.t, sign('confirm', id, lower(u.email), mode))) {
-    return page(res, 400, 'Lien invalide', 'Ce lien de confirmation n’est plus valable (l’adresse du compte a peut-être changé). Demande-le de nouveau depuis tes réglages.');
+  const refuse = () => page(res, 400, 'Lien invalide', 'Ce lien de confirmation n’est plus valable (expiré, désinscription ou changement d’adresse depuis). Demande-le de nouveau depuis tes réglages.');
+  const expires = Number(req.query.e);
+  const stamp = Number(req.query.s);
+  if (!u || !['instant', 'daily', 'weekly', 'monthly'].includes(mode) || !(expires > Date.now()) || !check(req.query.t, confirmToken(id, u.email, mode, expires, stamp))) {
+    return refuse();
   }
-  writePrefs(id, mode, u.email);
+  if (prefsStamp(id) === stamp) {
+    writePrefs(id, mode, u.email);
+  } else {
+    // Lien rouvert (double clic, antivirus de messagerie) : on le dit confirmé seulement si c'est toujours le cas, sans rien réécrire.
+    const prefs = getMailPrefs(id);
+    if (prefs.mode !== mode || lower(prefs.confirmedEmail) !== lower(u.email)) return refuse();
+  }
   const CONFIRM_MESSAGES = {
     instant: 'Tu recevras les notifications par e-mail, regroupées si elles arrivent ensemble.',
     daily: 'Tu recevras un résumé par jour.',

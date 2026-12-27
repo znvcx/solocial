@@ -344,6 +344,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a réaccordé l’horloge de tes résumés par courrier : ceux de la semaine et du mois prennent maintenant tout leur temps avant de repartir.`,
   },
+  {
+    version: '0.5.22-courriers-parole',
+    topics: ['solocial', 'nouveautés'],
+    content: `Quand tu dis stop aux courriers de ta bulle, c’est stop : on a veillé à ce que les vieux messages ne reviennent pas sur ta décision.`,
+  },
 ];
 
 /**

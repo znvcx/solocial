@@ -152,6 +152,12 @@ test('lecteur RSS : non lus, lu, enregistré, texte intégral, filtres, lecture 
   assert.ok(full.blocks.some((b) => b.t === 'img' && b.src === `${siteUrl}/photo.jpg`));
   assert.ok(full.blocks.some((b) => b.x?.some((s) => s.h === `${siteUrl}/source`)));
 
+  // Pagination par curseur : un identifiant absent (supprimé ou d'une autre bulle) ne renvoie pas la première page.
+  const missingCursor = await call('GET', '/articles?view=all&before=00000000-0000-4000-8000-000000000000');
+  assert.equal(missingCursor.status, 200);
+  assert.deepEqual(missingCursor.data.articles, []);
+  assert.equal((await call('GET', '/articles?view=all&before=pas-un-uuid')).status, 400);
+
   // Texte intégral extrait de la page : le menu et le pied de page ne passent pas.
   const pageArt = all.find((a) => a.title === 'Page à extraire');
   const extracted = (await call('GET', `/articles/${pageArt.id}/full`)).data;

@@ -43,7 +43,11 @@ router.get('/', (req, res) => {
     const snapshot = typeof req.query.snapshot === 'string' ? req.query.snapshot : null;
     return res.json({ ...rankedArticles(viewer, scope, { snapshot, offset, limit }), at: now() });
   }
-  const before = req.query.before ? cursorRow(viewer, idOf('articles', String(req.query.before))) : null;
+  let before = null;
+  if (req.query.before) {
+    before = cursorRow(viewer, idOf('articles', String(req.query.before)));
+    if (!before) return res.json({ articles: [], at: now() });
+  }
   // at : heure du serveur, que « tout marquer comme lu » renvoie pour épargner les articles arrivés depuis.
   res.json({ articles: listArticles(viewer, scope, { before, limit }), at: now() });
 });

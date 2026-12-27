@@ -319,6 +319,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Quand tu modifies un commentaire pour y appeler un proche, il reçoit désormais bien sa notification.`,
   },
+  {
+    version: '0.5.21-articles-pagination',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a peaufiné le défilement de la liste des articles pour éviter les retours en arrière imprévus en bout de page.`,
+  },
 ];
 
 /**

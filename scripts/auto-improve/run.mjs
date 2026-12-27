@@ -19,7 +19,7 @@
 // AIM_BRANCH : branche de travail (variable d'environnement posée par le serveur, sinon « branch » de config.json, sinon main).
 //
 // Garde-fous : arbre git propre exigé, branche de travail, aucune modification des fichiers protégés,
-// taille limitée, lint + tests verts sinon retour arrière complet. Aucun push.
+// taille limitée, lint + tests verts sinon retour arrière. Seule la correction directe autorise un push sur main.
 
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -66,6 +66,22 @@ const MAX_RETRIES = process.env.AIM_MAX_RETRIES !== undefined && Number.isFinite
   ? Math.max(0, Math.min(4, Math.round(Number(process.env.AIM_MAX_RETRIES))))
   : (CONFIG.maxRetries ?? 1);
 const STRICT_REVIEW = process.env.AIM_STRICT_REVIEW === '1' || CONFIG.strictReview === true;
+const DIRECT_ISSUE_PROMPT = process.env.AIM_DIRECT_ISSUE_PROMPT || '';
+const stepCancellation = new AbortController();
+let stepCanBeCancelled = true;
+if (process.channel) {
+  process.on('message', (message) => {
+    if (message === 'passer-etape' && stepCanBeCancelled) stepCancellation.abort();
+  });
+  process.channel.unref();
+}
+
+function trackCancellableChild(child) {
+  const stop = () => killTree(child);
+  stepCancellation.signal.addEventListener('abort', stop, { once: true });
+  child.once('close', () => stepCancellation.signal.removeEventListener('abort', stop));
+}
+
 const BRANCH = process.env.AIM_BRANCH || CONFIG.branch || 'main';
 
 // Commandes shell que Claude peut lancer en plus des commandes du projet (config.json › allowedBash).
@@ -166,6 +182,33 @@ function loadState() {
 function saveState(state) {
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`);
+}
+
+function recordPassStat(stats, entry) {
+  if (!entry || typeof entry !== 'object') return;
+  const tok = Number(entry.tokens);
+  if (Number.isFinite(tok) && tok > 0) stats.tokens = (Number(stats.tokens) || 0) + Math.floor(tok);
+  if (entry.quota || entry.waiting) {
+    stats.quotaHits = (Number(stats.quotaHits) || 0) + 1;
+    return;
+  }
+  if (entry.interrupted) {
+    stats.interrupted = (Number(stats.interrupted) || 0) + 1;
+    return;
+  }
+  stats.totalPasses = (Number(stats.totalPasses) || 0) + 1;
+  if (String(entry.id || '').startsWith('issue-')) stats.issuePasses = (Number(stats.issuePasses) || 0) + 1;
+  else stats.catalogPasses = (Number(stats.catalogPasses) || 0) + 1;
+  const out = String(entry.outcome || '').trim().toLowerCase();
+  if (out === 'commit' || out === 'déployé') stats.commits = (Number(stats.commits) || 0) + 1;
+  else if (out === 'échec') stats.failed = (Number(stats.failed) || 0) + 1;
+  else if (out === 'rien à faire' || out === 'rien' || out === 'constat' || out === 'sans changement') {
+    stats.noChange = (Number(stats.noChange) || 0) + 1;
+  }
+  if (typeof entry.date === 'string' && entry.date) {
+    if (!stats.firstPassAt || entry.date < stats.firstPassAt) stats.firstPassAt = entry.date;
+    if (!stats.lastPassAt || entry.date > stats.lastPassAt) stats.lastPassAt = entry.date;
+  }
 }
 
 function printList(state) {
@@ -336,8 +379,10 @@ function runClaude(prompt, logPath, { readOnly = false, appendLog = readOnly, on
     let errText = '';
     let timedOut = false;
     let stdinError = null;
+    stepCancellation.signal.throwIfAborted();
     const out = fs.createWriteStream(logPath, { flags: appendLog ? 'a' : 'w' });
     const child = spawn(cmd, cliArgs, { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+    trackCancellableChild(child);
     const timer = setTimeout(() => {
       timedOut = true;
       say(`⏱ Délai dépassé : arrêt de ${PROVIDER_NAMES[PROVIDER]}.`);
@@ -443,7 +488,10 @@ function runClaude(prompt, logPath, { readOnly = false, appendLog = readOnly, on
 // Arrête un processus et tous ses descendants (une commande lancée par un shell en crée souvent).
 function killTree(child) {
   if (!child.pid) return;
-  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
+  if (process.platform === 'win32') {
+    const killed = spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, timeout: 3000 });
+    if (killed.status !== 0) child.kill('SIGKILL');
+  }
   else {
     try {
       process.kill(-child.pid, 'SIGKILL'); // groupe de processus (detached)
@@ -456,11 +504,13 @@ function killTree(child) {
 // Lance une vérification sans entrée standard, avec une échéance absolue : au-delà, toute l'arborescence est arrêtée.
 function spawnCheck(cmd, cmdArgs, { shell = false, deadline }) {
   return new Promise((resolve) => {
+    stepCancellation.signal.throwIfAborted();
     const remaining = deadline - Date.now();
     if (remaining <= 0) return resolve({ status: 1, timedOut: true, stdout: '', stderr: '' });
     const child = spawn(cmd, cmdArgs, {
       cwd: ROOT, shell, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
     });
+    trackCancellableChild(child);
     const chunks = { stdout: [], stderr: [] };
     let size = 0;
     let timedOut = false;
@@ -638,8 +688,8 @@ ${before.slice(0, 20000)}${before.length > 20000 ? '\n[diff tronqué : lis les f
       }
       // Le verdict qui compte est le dernier : un relecteur bavard (Codex) annonce parfois ses pistes en route.
       const verdict = [...answer.matchAll(/^\W*VERDICT\s*:\s*(OK|REJET)/gim)].at(-1)?.[1]?.toUpperCase();
-      if (code === 0 && verdict === 'OK') return { ok: true };
-      if (code === 0 && verdict === 'REJET') return { ok: false, reason: 'Refusé par la contre-expertise', output: answer, diff: before };
+      if (code === 0 && verdict === 'OK') return { ok: true, verdict: 'acceptée' };
+      if (code === 0 && verdict === 'REJET') return { ok: false, verdict: 'refusée', reason: 'Refusé par la contre-expertise', output: answer, diff: before };
     }
     // Relecteur muet deux fois : on ne bloque pas le travail sur sa panne, sauf en zone sensible.
     if (task.sensitive) return { ok: false, reason: 'Contre-expertise sans verdict', output: answer };
@@ -798,7 +848,11 @@ function parkedIssue(issue) {
 }
 
 async function pickIssue(number, state) {
-  const issues = JSON.parse(
+  let issues;
+  if (number && DIRECT_ISSUE_PROMPT) {
+    const target = JSON.parse(ghOrThrow(['issue', 'view', String(number), '--json', 'number,title,body,state,labels,comments']));
+    issues = target.state === 'OPEN' ? [target] : [];
+  } else issues = JSON.parse(
     ghOrThrow(['issue', 'list', '--state', 'open', '--label', ISSUE_SOURCE, '--limit', '200', '--json', 'number,title,body,labels,comments']),
   );
   let issue;
@@ -1285,7 +1339,7 @@ async function main() {
     if (!task) {
       return say(
         issueNumber
-          ? `Issue #${issueNumber} introuvable parmi les issues auto-improve ouvertes.`
+          ? `Issue #${issueNumber} introuvable parmi les issues ${DIRECT_ISSUE_PROMPT ? '' : 'auto-improve '}ouvertes.`
           : 'Aucune issue auto-improve à corriger (toutes ont déjà été tentées, ou attendent une réponse).',
       );
     }
@@ -1310,6 +1364,13 @@ async function main() {
   const objective = String(task.focus || '').replace(/\s+/g, ' ').trim();
   if (objective) say(`Objectif : ${objective.length > 220 ? `${objective.slice(0, 217)}…` : objective}`);
   say('');
+  if (issueMode && DIRECT_ISSUE_PROMPT && !flag('dry')) {
+    const comments = splitComments(task.ctx.comments);
+    if (comments.asked && !comments.answers.length) {
+      return say("=== Résultat : en attente ===\nUne réponse est attendue sur GitHub.");
+    }
+    if (comments.answers.length) setAiLabel(task.issue, 'ai:needs-info', false);
+  }
   if (flag('dry')) return say('(simulation : rien n\'est lancé)');
 
   // Contrôles préalables.
@@ -1355,11 +1416,31 @@ async function main() {
   let interrupted = false;
 
   const createdPatchIds = [];
+  let finalReviewVerdict = null;
 
   const attempt = async (previous, canRetry, isFirstAttempt = false) => {
+    finalReviewVerdict = null;
     fs.rmSync(SUMMARY_FILE, { force: true });
-    const prompt = buildPrompt(task, issueMode ? [] : knownFindings()) + (previous ? retryContext(previous) : '');
+    const direct = issueMode && DIRECT_ISSUE_PROMPT
+      ? `${DIRECT_ISSUE_PROMPT}
+
+Traite uniquement l’issue #${task.issue} dans cette étape. L’orchestrateur effectue les opérations Git après validation.
+Si une décision humaine est indispensable, écris « QUESTION: » suivi de la question dans le fichier de résumé prévu à la règle 9 et arrête-toi.
+
+` : '';
+    const prompt = direct + buildPrompt(task, issueMode ? [] : knownFindings()) + (previous ? retryContext(previous) : '');
     const code = await runClaude(prompt, logPath, { appendLog: !isFirstAttempt });
+    stepCancellation.signal.throwIfAborted();
+    if (direct && code === 0) {
+      const question = readSummary().match(/^QUESTION\s*:\s*(.+)/i)?.[1];
+      if (question) {
+        postComment(task.issue, `${QUESTION_HEADER}\nRéponds en commentaire pour reprendre la correction.\n\n1. **${clip(question, 1500)}**`);
+        setAiLabel(task.issue, 'ai:needs-info', true);
+        outcome = 'en attente';
+        detail = `Une décision est attendue sur l’issue #${task.issue}.`;
+        return;
+      }
+    }
     say('');
     // Garde le travail refusé. Si une nouvelle tentative est permise, conserve les fichiers en place (réparation rapide)
     // sauf si des fichiers protégés ont été touchés ou si la réparation sur place est désactivée.
@@ -1425,6 +1506,7 @@ async function main() {
           for (const check of CONFIG.checks) {
             say(`Vérification : ${check.label} …`);
             const r = await runCheck(check, files);
+            stepCancellation.signal.throwIfAborted();
             if (r.status !== 0) {
               failed = check.label;
               failOutput = `${r.stdout ?? ''}${r.stderr ?? ''}`;
@@ -1451,6 +1533,8 @@ ${failOutput}`);
             // Le résumé est lu avant la relecture, qui ne doit pas pouvoir l'influencer.
             const summary = readSummary();
             const review = REVIEWER ? await reviewDiff(task, logPath, previous) : { ok: true };
+            stepCancellation.signal.throwIfAborted();
+            finalReviewVerdict = review.verdict ?? null;
             if (review.quota) {
               interrupted = true;
               rollback(startHead);
@@ -1473,7 +1557,16 @@ ${failOutput}`);
             if (git('diff', '--cached', '--name-only', '--', '.auto-improve').trim()) {
               git('reset', '-q', '--', '.auto-improve');
             }
-            git('commit', '-m', message);
+            try {
+              git('commit', '-m', message);
+            } catch (err) {
+              if (!CHANGELOG && /changelog/i.test(err.message || '')) {
+                throw new Error(`${err.message}\n\nAstuce : ce projet exige un changelog à chaque commit. Passe "changelog": true dans scripts/auto-improve/config.json.`);
+              }
+              throw err;
+            }
+            stepCanBeCancelled = false;
+            if (process.connected) process.send('commit-termine');
             outcome = 'commit';
             detail = `${git('rev-parse', '--short', 'HEAD').trim()} ${subject} (${lines} lignes, ${files.length} fichier(s))`;
             }
@@ -1501,6 +1594,7 @@ ${failOutput}`);
         task.focus = `${task.focus}\n\nDiscussion et précisions sur l'issue :\n${discussion(humans)}`;
       }
     }
+    stepCancellation.signal.throwIfAborted();
     if (!stopped && !quotaHit) {
       let currentPatch = patch ?? autoPatch;
       for (let retryIdx = 0; retryIdx <= MAX_RETRIES; retryIdx++) {
@@ -1513,6 +1607,11 @@ ${failOutput}`);
       if (outcome !== 'commit') rollback(startHead);
     }
   } catch (err) {
+    if (stepCancellation.signal.aborted) {
+      rollback(startHead);
+      say('=== Résultat : étape passée ===');
+      return;
+    }
     detail = err instanceof Error ? err.message : String(err);
     try {
       savePatch(task, detail);
@@ -1579,25 +1678,62 @@ ${failOutput}`);
   const abandoned = !quotaHit && interrupted && cutsInRow + 1 >= 3;
   // Le pipeline raconte le résultat sur l'issue (sauf quota : la tâche sera refaite).
   if (pipelineMeta && !stopped && !quotaHit) postComment(task.issue, resultComment(outcome, detail));
-  state.history.push({
+  // Mise à jour du compteur cumulatif de passes (survit à la troncature à 300 entrées de history).
+  // Migration automatique et idempotente depuis history si state.stats n'existe pas encore.
+  if (!state.stats || typeof state.stats !== 'object' || !Number.isFinite(Number(state.stats.totalPasses))) {
+    state.stats = {
+      totalPasses: 0,
+      commits: 0,
+      noChange: 0,
+      failed: 0,
+      interrupted: 0,
+      quotaHits: 0,
+      tokens: 0,
+      catalogPasses: 0,
+      issuePasses: 0,
+      firstPassAt: null,
+      lastPassAt: null,
+    };
+    for (const h of state.history || []) {
+      recordPassStat(state.stats, h);
+    }
+  }
+  const entry = {
     id: task.id, date: new Date().toISOString(), outcome, detail, tokens: tokensUsed, interrupted,
     ...(quotaHit ? { quota: true } : {}),
-    ...(stopped?.waiting ? { waiting: true } : {}),
+    ...(outcome === 'en attente' || stopped?.waiting ? { waiting: true } : {}),
     ...(pipelineMeta ? { pipeline: pipelineMeta } : {}),
-  });
+  };
+  recordPassStat(state.stats, entry);
+  // Conserve l'historique intégral des passes au-delà de la fenêtre de 300 entrées de state.json.
+  try {
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.appendFileSync(path.join(DIR, 'pass-history.jsonl'), `${JSON.stringify(entry)}\n`, 'utf8');
+  } catch (err) {
+    say(`[avertissement] Historique détaillé non écrit : ${err instanceof Error ? err.message : String(err)}`);
+  }
+  state.history.push(entry);
   // 300 entrées au plus, mais les issues tentées restent : triedIssues s'en sert pour ne pas les reprendre.
   const keepFrom = state.history.length - 300;
   state.history = state.history.filter((h, i) => i >= keepFrom || String(h.id).startsWith('issue-'));
   if (!forced && ((outcome !== 'échec' && !quotaHit) || stuck || abandoned)) state.next = (index + 1) % TASKS.length;
   saveState(state);
 
-  say(`\n=== Résultat : ${outcome} ===`);
+  let pushError;
+  if (outcome === 'commit' && issueMode && DIRECT_ISSUE_PROMPT && BRANCH === 'main') {
+    const pushed = await spawnCheck('git', ['push', 'origin', 'HEAD:refs/heads/main'], { deadline: Date.now() + CHECK_TIMEOUT_MS });
+    if (pushed.status === 0) detail += ' · Poussé sur main';
+    else pushError = `Commit local créé. Échec du push : ${(pushed.stderr || pushed.stdout).trim()}`;
+  }
+
+  if (REVIEWER) say(`\nContre-expertise finale : ${finalReviewVerdict ?? 'sans verdict'}`);
+  say(`${REVIEWER ? '' : '\n'}=== Résultat : ${pushError ? 'échec' : outcome} ===`);
   if (stuck && !forced) say('Deuxième échec d\'affilée : le catalogue passe au sous-agent suivant.');
   if (abandoned && !forced) say('Troisième coupure d\'affilée : le catalogue passe au sous-agent suivant.');
-  if (detail) say(detail);
-  if (outcome === 'commit') say(`Commit créé sur ${BRANCH} (non poussé). Pour l'annuler : git revert HEAD`);
+  if (detail) say(pushError || detail);
+  if (outcome === 'commit') say(`Commit créé sur ${BRANCH}. Pour l'annuler : git revert HEAD`);
   say(`Journal : ${path.relative(ROOT, logPath)}`);
-  if (outcome === 'échec' || quotaHit) process.exitCode = 1;
+  if (outcome === 'échec' || quotaHit || pushError) process.exitCode = 1;
 }
 
 main().catch((err) => {

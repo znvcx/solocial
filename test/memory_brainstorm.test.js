@@ -94,6 +94,11 @@ test('atelier : la séance va jusqu’à la synthèse, se relance, et reste priv
   assert.equal(said.data.session.rounds, 3);
   assert.equal(said.data.session.synthesis, null);
   assert.equal((await me('POST', `/brainstorms/${id}/stop`)).data.session.status, 'stopped');
+  assert.equal((await me('POST', `/brainstorms/${id}/more`)).status, 400);
+  const resumedBySay = await me('POST', `/brainstorms/${id}/say`, { content: 'On reprend sans sauter de tour.' });
+  assert.equal(resumedBySay.data.session.status, 'running');
+  assert.equal(resumedBySay.data.session.round, 3);
+  assert.equal(resumedBySay.data.session.rounds, 3);
 
   const other = client();
   await signUp(other, 'curieux');

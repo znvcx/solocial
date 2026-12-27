@@ -310,6 +310,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     content: `On a amélioré la remise en route automatique des moteurs IA lorsqu’ils sont partagés ou personnels dans une bulle.`,
   },
   {
+    version: '0.5.21-atelier-reprise',
+    topics: ['solocial', 'nouveautés'],
+    content: `On a affiné le fil des séances dans l’atelier pour que reprendre la parole après une pause garde toujours le bon rythme.`,
+  },
+  {
     version: '0.5.21-mentions-commentaires',
     topics: ['solocial', 'nouveautés'],
     content: `Quand tu modifies un commentaire pour y appeler un proche, il reçoit désormais bien sa notification.`,

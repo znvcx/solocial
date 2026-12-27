@@ -68,7 +68,8 @@ router.post('/:id/say', (req, res) => {
   if (!content || content.length > 800) throw new HttpError(400, 'Ton intervention fait 1 à 800 caractères.');
   limitTalk(req);
   tx(() => {
-    if (s.status !== 'running') reopen(s);
+    if (s.status === 'done') reopen(s);
+    else if (s.status === 'stopped') q.run("UPDATE brainstorms SET status = 'running' WHERE id = ?", s.id);
     q.run('INSERT INTO brainstorm_turns (brainstorm_id, human, name, content, round) VALUES (?, 1, ?, ?, ?)', s.id, req.user.display_name, content, reload(s.id).round);
   });
   advance(reload(s.id));
@@ -79,7 +80,7 @@ router.post('/:id/say', (req, res) => {
 router.post('/:id/more', (req, res) => {
   requireAI(req);
   const s = mine(req);
-  if (s.status === 'running') throw new HttpError(400, 'La séance est déjà en cours.');
+  if (s.status !== 'done') throw new HttpError(400, s.status === 'running' ? 'La séance est déjà en cours.' : 'Reprends la séance avant de la prolonger.');
   limitTalk(req);
   reopen(s);
   advance(reload(s.id));

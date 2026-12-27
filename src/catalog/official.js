@@ -334,6 +334,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a soigné la page Proches pour que les coups de pouce à tes invités s’affichent au bon endroit et restent bien lisibles.`,
   },
+  {
+    version: '0.5.22-courriers-patience',
+    topics: ['solocial', 'nouveautés'],
+    content: `Les courriers de ta bulle se montrent plus patients : quand l’envoi coince un moment, ils retentent leur chance un peu plus tard.`,
+  },
 ];
 
 /**

@@ -22,6 +22,9 @@ const HOUR = 3_600_000;
 const INSTANT_GAP_MS = 5 * 60_000; // des alertes proches partent ensemble, dans un seul message
 const MAX_TRIES = 5;
 const PER_RUN = 40; // messages au plus par passage
+// Attente après un échec : sans elle, une panne de quelques minutes épuisait tous les essais (un par passage).
+const RETRY_DELAYS_MS = [5, 15, 60, 60].map((minutes) => minutes * 60_000);
+const retries = new Map(); // user_id → { failures, until } ; en mémoire, un redémarrage réessaie tout de suite
 const nowIso = () => new Date().toISOString();
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -150,6 +153,8 @@ export async function flushMail({ at = new Date(), max = PER_RUN } = {}) {
     if (prefs.mode === 'daily' && (since < 20 * HOUR || at.getHours() < digestHour)) continue;
     if (prefs.mode === 'weekly' && (since < 6 * 24 * HOUR || at.getHours() < digestHour)) continue;
     if (prefs.mode === 'monthly' && (since < 27 * 24 * HOUR || at.getHours() < digestHour)) continue;
+    const retry = retries.get(userId);
+    if (retry && at.getTime() < retry.until) continue;
     const items = q.all('SELECT id, title, body, link FROM mail_outbox WHERE user_id = ? AND sent_at IS NULL AND tries < ? ORDER BY id LIMIT 30', userId, MAX_TRIES);
     if (!items.length) continue;
     const ids = items.map((i) => i.id);
@@ -158,14 +163,21 @@ export async function flushMail({ at = new Date(), max = PER_RUN } = {}) {
       await sendMail({ to: u.email, ...compose(items, userId) });
       q.run(`UPDATE mail_outbox SET sent_at = ? WHERE id IN (${marks})`, at.toISOString(), ...ids);
       q.run('UPDATE mail_prefs SET last_sent_at = ? WHERE user_id = ?', at.toISOString(), userId);
+      retries.delete(userId);
       sent++;
     } catch (err) {
+      const failures = (retry?.failures || 0) + 1;
+      retries.set(userId, { failures, until: at.getTime() + RETRY_DELAYS_MS[Math.min(failures, RETRY_DELAYS_MS.length) - 1] });
       q.run(`UPDATE mail_outbox SET tries = tries + 1, last_error = ? WHERE id IN (${marks})`, String(err.message).slice(0, 300), ...ids);
       if (err.status === 429 || err.status === 502) break;
     }
   }
   // Ménage : les messages envoyés ne servent plus qu'à éviter les doublons (45 jours pour couvrir le résumé mensuel).
   q.run("DELETE FROM mail_outbox WHERE (sent_at IS NOT NULL AND sent_at < ?) OR created_at < datetime('now', '-45 days')", new Date(Date.now() - 45 * 24 * HOUR).toISOString());
+  // Plus rien à réessayer (abandon, compte supprimé…) : inutile de garder l'attente en mémoire.
+  for (const userId of retries.keys()) {
+    if (!q.one('SELECT 1 FROM mail_outbox WHERE user_id = ? AND sent_at IS NULL AND tries < ?', userId, MAX_TRIES)) retries.delete(userId);
+  }
   return sent;
 }
 

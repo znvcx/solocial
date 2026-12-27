@@ -219,6 +219,9 @@ test('une panne de Mailgun ne perd rien : réessai au passage suivant, abandon a
   const n = sent.length;
   assert.equal(await N.flushMail({ at: new Date(Date.now() + 300 * 3600_000) }), 0);
   assert.equal(q.one('SELECT tries FROM mail_outbox WHERE user_id = ? AND key = ?', id, 'p1').tries, 1);
+  // Le passage de la minute suivante n’use pas un nouvel essai.
+  assert.equal(await N.flushMail({ at: new Date(Date.now() + 300 * 3600_000 + 60_000) }), 0);
+  assert.equal(q.one('SELECT tries FROM mail_outbox WHERE user_id = ? AND key = ?', id, 'p1').tries, 1);
   reply = { status: 200, body: { id: '<x>', message: 'Queued' } };
   assert.equal(await N.flushMail({ at: new Date(Date.now() + 301 * 3600_000) }), 1);
   assert.equal(sent.length, n + 1);

@@ -252,6 +252,11 @@ test('serveur compatible OpenAI : clé seulement en HTTPS, et elle ne suit pas u
   const id = created.data.keyId;
   assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { baseUrl: 'https://93.184.215.15/v1' })).status, 400);
   assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { label: 'Renommé' })).status, 200);
+  assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { label: 'Invalide', model: 'autre', priceIn: '2' })).status, 400);
+  const afterFailedPatch = await call('GET', '/auth/me');
+  const unchanged = afterFailedPatch.data.keys.find((k) => k.id === id);
+  assert.equal(unchanged?.customLabel, 'Renommé');
+  assert.equal(unchanged?.model, 'm');
   assert.equal((await call('PATCH', `/settings/ai/keys/${id}`, { baseUrl: 'https://93.184.215.15/v1', apiKey: 'sk-secret-5678' })).status, 200);
 });
 

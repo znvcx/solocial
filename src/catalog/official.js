@@ -324,6 +324,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `On a peaufiné le défilement de la liste des articles pour éviter les retours en arrière imprévus en bout de page.`,
   },
+  {
+    version: '0.5.21-moteurs-validation-tarif',
+    topics: ['solocial', 'nouveautés'],
+    content: `Les réglages de tes moteurs vérifient désormais tous les champs avant d’enregistrer quoi que ce soit, pour ne rien modifier à moitié en cas d’erreur.`,
+  },
 ];
 
 /**

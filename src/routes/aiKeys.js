@@ -1,6 +1,6 @@
 // Gestion des clés IA. Les mêmes routes servent aux clés personnelles (Réglages) et à celles de l'instance (Admin) :
 // seul change leur propriétaire, l'id d'une personne ou null pour l'instance.
-import { q, now } from '../db/index.js';
+import { q, tx, now } from '../db/index.js';
 import { config } from '../config.js';
 import { apiKeyContext, decrypt, encrypt } from '../lib/crypto.js';
 import { HttpError } from '../lib/util.js';
@@ -194,31 +194,35 @@ export function mountKeyRoutes(router, { ownerOf, payload }) {
   router.patch('/ai/keys/:id', async (req, res) => {
     const owner = ownerOf(req);
     const key = ownKey(owner, req.params.id);
-    const bodyKeys = Object.keys(req.body || {});
+    const body = req.body || {};
+    const bodyKeys = Object.keys(body);
     if (bodyKeys.length === 1 && bodyKeys[0] === 'isDefault') {
-      if (req.body.isDefault) {
+      if (body.isDefault) {
         q.run('UPDATE ai_keys SET is_default = (id = ?) WHERE user_id IS ?', key.id, owner);
       }
       return res.json(payload(req));
     }
-    const f = await readKeyFields(owner, req.body, key);
+    const f = await readKeyFields(owner, body, key);
+    const hasPrice = 'priceIn' in body || 'priceOut' in body;
+    const price = hasPrice ? readPrice(body) : null;
     const wasBlocked = owner !== null && budgetState(owner).blocked;
-    q.run(
-      "UPDATE ai_keys SET model = ?, label = ?, api_key_enc = ?, key_hint = ?, base_url = ?, status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ?",
-      f.model,
-      f.label,
-      f.keyEnc,
-      f.keyHint,
-      f.baseUrl,
-      key.id
-    );
-    if (req.body.isDefault) {
-      q.run('UPDATE ai_keys SET is_default = (id = ?) WHERE user_id IS ?', key.id, owner);
-    }
-    if ('priceIn' in req.body || 'priceOut' in req.body) {
-      const [pin, pout] = readPrice(req.body);
-      q.run('UPDATE ai_keys SET price_in = ?, price_out = ? WHERE id = ?', pin, pout, key.id);
-    }
+    tx(() => {
+      q.run(
+        "UPDATE ai_keys SET model = ?, label = ?, api_key_enc = ?, key_hint = ?, base_url = ?, status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = ?",
+        f.model,
+        f.label,
+        f.keyEnc,
+        f.keyHint,
+        f.baseUrl,
+        key.id
+      );
+      if (body.isDefault) {
+        q.run('UPDATE ai_keys SET is_default = (id = ?) WHERE user_id IS ?', key.id, owner);
+      }
+      if (hasPrice) {
+        q.run('UPDATE ai_keys SET price_in = ?, price_out = ? WHERE id = ?', price[0], price[1], key.id);
+      }
+    });
     // Un tarif ou un modèle changé recalcule la dépense : un budget débloqué libère les jobs qui l'attendaient.
     const state = budgetMoved(owner);
     if (state && state.blocked !== wasBlocked) emitBudget(owner, state);

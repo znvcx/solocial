@@ -27,6 +27,12 @@ const rss = () => `<?xml version="1.0" encoding="UTF-8"?>
   <description>Un épisode sur l'économie de jetons et les architectures légères.</description>
   <enclosure url="${siteUrl}/audio.mp3" type="audio/mpeg" length="12345" />
 </item>
+<item>
+  <title>Titre seul</title>
+  <link>${siteUrl}/vide</link>
+  <guid>vide</guid>
+  <pubDate>${new Date(Date.now() - 7200_000).toUTCString()}</pubDate>
+</item>
 </channel></rss>`;
 
 function client() {
@@ -189,6 +195,13 @@ test('nouvelles fonctionnalités économes en jetons de bout en bout', async () 
   assert.equal(sum2.status, 200);
   assert.equal(sum2.json.cached, true);
   assert.equal(sum2.json.summary, sum1.json.summary);
+
+  // Page illisible et aucun texte dans le flux : refus, rien n'est mis en cache.
+  const bare = arts.json.articles.find((a) => a.title === 'Titre seul');
+  assert.equal((await host('POST', `/articles/${bare.id}/summary`)).status, 422);
+  assert.equal((await host('GET', `/articles/${bare.id}`)).json.article.aiSummary, null);
+  // Page illisible, texte du flux seul : le résumé n'est pas enregistré en base.
+  assert.equal((await host('GET', `/articles/${ep.id}`)).json.article.aiSummary, null);
 
   const dig = await host('POST', '/articles/digest', {});
   assert.equal(dig.status, 200);

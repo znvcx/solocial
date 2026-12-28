@@ -149,11 +149,15 @@ function requireAiContext(bubbleId, msg) {
 
 const summaryInFlight = new Map();
 const digestCache = new Map();
+// Résumés faits sans la page (illisible) : gardés un moment en mémoire seulement.
+const partialSummaries = new Map();
 
 /** Résumé IA en 3 points, mis en cache en base pour toute la bulle (0 jeton ensuite). */
 router.post('/:id/summary', async (req, res) => {
   const row = bubbleArticle(req, req.params.id);
   if (row.ai_summary) return res.json({ summary: row.ai_summary, cached: true });
+  const partial = partialSummaries.get(row.uuid);
+  if (partial && partial.expires > Date.now()) return res.json({ summary: partial.summary, cached: true });
   const ctx = requireAiContext(req.bubbleId, 'pour résumer cet article');
   rateLimit(`summary:${req.user.id}`, 30, 3600_000);
 
@@ -162,6 +166,7 @@ router.post('/:id/summary', async (req, res) => {
     job = (async () => {
       let text = row.summary || '';
       const cached = cachedFullText(row.id);
+      let pageFailed = false;
       if (cached?.blocks?.length) {
         text = blocksText(cached.blocks) || text;
       } else if (row.link && text.length < 400) {
@@ -170,11 +175,20 @@ router.post('/:id/summary', async (req, res) => {
           q.run('UPDATE articles SET full_text = ? WHERE id = ?', JSON.stringify({ source: 'page', blocks }), row.id);
           text = blocksText(blocks) || text;
         } catch (err) {
-          console.warn(`[articles] Page de l'article ${row.id} illisible, résumé fait sur le texte du flux : ${err.message}`);
+          console.warn(`[articles] Page de l'article ${row.id} illisible : ${err.message}`);
+          // Résumer le seul titre n'apporterait rien : on refuse avant tout appel facturé.
+          if (!text) throw new HttpError(422, "La page de l'article est illisible et le flux ne fournit aucun texte : rien à résumer.");
+          pageFailed = true;
         }
       }
       const summary = await summarizeArticle(ctx, row.title, text || row.title);
-      q.run('UPDATE articles SET ai_summary = ? WHERE id = ?', summary, row.id);
+      // La panne peut être passagère : ce résumé ne devient pas définitif, la page sera retentée plus tard.
+      if (pageFailed) {
+        if (partialSummaries.size >= 200) partialSummaries.delete(partialSummaries.keys().next().value);
+        partialSummaries.set(row.uuid, { summary, expires: Date.now() + 15 * 60_000 });
+      } else {
+        q.run('UPDATE articles SET ai_summary = ? WHERE id = ?', summary, row.id);
+      }
       return summary;
     })().finally(() => summaryInFlight.delete(row.id));
     summaryInFlight.set(row.id, job);

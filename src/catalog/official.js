@@ -359,6 +359,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Quand tu fais le grand ménage dans les réglages, ta bulle garde maintenant son petit trousseau bien au chaud.`,
   },
+  {
+    version: '0.5.23-resume',
+    topics: ['solocial', 'nouveautés'],
+    content: `Quand un article fait le timide, ta bulle ne s’arrête plus à sa première impression : elle saura retenter sa chance un peu plus tard.`,
+  },
 ];
 
 /**

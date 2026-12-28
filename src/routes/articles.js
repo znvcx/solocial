@@ -169,7 +169,9 @@ router.post('/:id/summary', async (req, res) => {
           const blocks = await extractPage(row.link);
           q.run('UPDATE articles SET full_text = ? WHERE id = ?', JSON.stringify({ source: 'page', blocks }), row.id);
           text = blocksText(blocks) || text;
-        } catch {}
+        } catch (err) {
+          console.warn(`[articles] Page de l'article ${row.id} illisible, résumé fait sur le texte du flux : ${err.message}`);
+        }
       }
       const summary = await summarizeArticle(ctx, row.title, text || row.title);
       q.run('UPDATE articles SET ai_summary = ? WHERE id = ?', summary, row.id);

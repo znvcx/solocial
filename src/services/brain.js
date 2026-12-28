@@ -426,6 +426,9 @@ Format : {"topics":[{"topic":"…","weight":1}]}`,
     return list.slice(0, 4).map((t) => ({ topic: t.topic, weight: Math.min(1, Math.max(0.2, Number(t.weight) || 0.6)) }));
   } catch (err) {
     if (err instanceof LLMError && err.fatal) throw err;
+    // Le repli local évite de bloquer la vague de réactions, mais la panne doit rester visible. Budget atteint : attendu.
+    // JSON.stringify : le message peut venir du fournisseur, ses retours à la ligne ne doivent pas forger d'entrées.
+    if (!err?.budget) console.warn(`[ia] Sujets analysés sans le moteur : ${JSON.stringify(String(err?.message ?? err))}`);
     return demo.extractTopics(text);
   }
 }

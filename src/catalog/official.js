@@ -354,6 +354,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Dans les coulisses, une case laissée vide ne passe plus pour un zéro : les réglages de ta bulle attendent que tu aies vraiment choisi.`,
   },
+  {
+    version: '0.5.23-trousseau',
+    topics: ['solocial', 'nouveautés'],
+    content: `Quand tu fais le grand ménage dans les réglages, ta bulle garde maintenant son petit trousseau bien au chaud.`,
+  },
 ];
 
 /**

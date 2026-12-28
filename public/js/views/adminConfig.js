@@ -802,7 +802,7 @@ export async function render(view, initialTab = null) {
         const section = payload.sections.find((s) => s.id === sectionId);
         const ok = await confirmDialog(
           `Rétablir « ${section?.label || sectionId} » ?`,
-          'Tous les paramètres de cette section retrouveront leur valeur par défaut immédiatement.',
+          'Tous les paramètres de cette section retrouveront leur valeur par défaut immédiatement. Les clés et jetons secrets sont conservés.',
           'Rétablir la section',
           { danger: true }
         );
@@ -828,7 +828,7 @@ export async function render(view, initialTab = null) {
     $('[data-reset-global]', view)?.addEventListener('click', async () => {
       const ok = await confirmDialog(
         'Tout rétablir aux valeurs par défaut ?',
-        'L’ensemble de la configuration reviendra à ses valeurs d’origine (une sauvegarde reste accessible dans l’historique).',
+        'L’ensemble de la configuration reviendra à ses valeurs d’origine (une sauvegarde reste accessible dans l’historique). Les clés et jetons secrets sont conservés.',
         'Tout rétablir',
         { danger: true }
       );

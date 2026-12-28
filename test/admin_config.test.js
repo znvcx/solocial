@@ -131,7 +131,12 @@ test('appConfig : persistance, secrets chiffrés, repli sur valeur corrompue, au
   // Le secret existant n'a pas été effacé par le rollback
   assert.equal(getRuntimeConfig('integrations.webhookSecret'), 'super-secret-value-1234');
 
+  // Réinitialiser (section ou tout) conserve les secrets, absents de l'historique
+  resetConfig({ section: 'integrations' });
+  assert.equal(getRuntimeConfig('integrations.webhookSecret'), 'super-secret-value-1234');
   resetConfig();
+  assert.equal(getRuntimeConfig('content.appName'), 'Solocial');
+  assert.equal(getRuntimeConfig('integrations.webhookSecret'), 'super-secret-value-1234');
 });
 
 test('API /api/admin/config : contrôle d’accès strict (401/403/200), import/export et mode d’inscription en direct', async () => {

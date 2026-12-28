@@ -934,6 +934,8 @@ export function resetConfig({ section = null, actor = null, note = null } = {}) 
   const targets = section ? CONFIG_SCHEMA.filter((d) => d.section === section) : CONFIG_SCHEMA;
   const values = {};
   for (const def of targets) {
+    // Les secrets ne sont pas conservés dans l'historique : seul « Effacer » peut les supprimer.
+    if (def.secret) continue;
     values[def.key] = Array.isArray(def.default) ? [...def.default] : def.default;
   }
   const label = section ? `Réinitialisation de la section « ${CONFIG_SECTIONS.find((s) => s.id === section)?.label || section} »` : 'Réinitialisation globale aux valeurs par défaut';

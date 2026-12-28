@@ -349,6 +349,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Quand tu dis stop aux courriers de ta bulle, c’est stop : on a veillé à ce que les vieux messages ne reviennent pas sur ta décision.`,
   },
+  {
+    version: '0.5.23-reglages-vides',
+    topics: ['solocial', 'nouveautés'],
+    content: `Dans les coulisses, une case laissée vide ne passe plus pour un zéro : les réglages de ta bulle attendent que tu aies vraiment choisi.`,
+  },
 ];
 
 /**

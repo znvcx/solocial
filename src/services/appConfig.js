@@ -611,7 +611,8 @@ function validateOne(def, raw) {
       return { value: raw };
     }
     case 'number': {
-      const n = typeof raw === 'number' ? raw : Number(raw);
+      // Number() lirait null, « » ou false comme 0 : un champ vidé lèverait un plafond.
+      const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw) : NaN;
       if (!Number.isFinite(n)) return { error: 'Doit être un nombre valide.' };
       const step = def.step ?? 1;
       if (Number.isInteger(step) && !Number.isInteger(n)) return { error: 'Doit être un nombre entier.' };

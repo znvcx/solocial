@@ -83,6 +83,10 @@ test('validateConfigPatch : types, bornes, URLs, couleurs, listes et clés incon
   assert.equal(validateConfigPatch({ 'unknown.key': true }).ok, false);
   assert.equal(validateConfigPatch({ 'behavior.idleMinutes': 999 }).ok, false);
   assert.equal(validateConfigPatch({ 'behavior.idleMinutes': 2.5 }).ok, false);
+  // Un champ vidé arrive en null (NaN en JSON) : il ne doit pas devenir 0, c'est-à-dire « aucun plafond ».
+  for (const empty of [null, '', ' ', false, []]) {
+    assert.equal(validateConfigPatch({ 'integrations.instanceMonthlyBudget': empty }).ok, false, JSON.stringify(empty));
+  }
   assert.equal(validateConfigPatch({ 'appearance.defaultAccent': 'red' }).ok, false);
   assert.equal(validateConfigPatch({ 'appearance.defaultAccent': '#112233' }).ok, true);
   assert.equal(validateConfigPatch({ 'integrations.pricesUrl': 'ftp://bad.example' }).ok, false);

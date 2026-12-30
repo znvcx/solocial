@@ -18,6 +18,7 @@ const SHELL = [
   'js/presence.js',
   'js/relation.js',
   'js/state.js',
+  'js/telemetry.js',
   'js/theme.js',
   'js/ui.js',
   'js/views/about.js',

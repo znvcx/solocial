@@ -14,6 +14,7 @@ import { enqueue } from '../engine/jobs.js';
 import { avatarUrl } from '../services/avatars.js';
 import { syncOfficialChangelog, welcomeHumanOfficial } from '../services/official.js';
 import { getPublicConfig, getRuntimeConfig } from '../services/appConfig.js';
+import { askTelemetry } from '../services/telemetry.js';
 
 export const router = Router();
 
@@ -34,6 +35,7 @@ export function mePayload(userId) {
   const viewer = { id: u.id, bubble: bubbleId };
   const humans = q.all('SELECT * FROM users WHERE bubble_id = ? ORDER BY joined_at, id', bubbleId).map(publicHuman);
   return {
+    telemetryAsk: askTelemetry(isInstanceAdmin(u)),
     user: {
       id: u.uuid,
       email: u.email,

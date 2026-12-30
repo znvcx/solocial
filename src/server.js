@@ -15,6 +15,7 @@ import { router as streamRoutes } from './routes/stream.js';
 import { router as bubbleRoutes } from './routes/bubble.js';
 import { router as brainstormRoutes } from './routes/brainstorms.js';
 import { router as adminConfigRoutes } from './routes/adminConfig.js';
+import { startTelemetry } from './services/telemetry.js';
 import { instanceHasKeys } from './services/settings.js';
 import { router as instanceRoutes } from './routes/instance.js';
 import { startScheduler, stopScheduler } from './engine/scheduler.js';
@@ -165,6 +166,9 @@ const server = app.listen(config.port, config.host, () => {
 // les jobs en cours finissent leur appel IA, puis la base est fermée proprement.
 // Envoi des notifications par e-mail (seulement pour qui l'a demandé).
 startMailScheduler();
+
+// Statistiques communes : une fois par semaine, seulement si l'administrateur a dit oui.
+startTelemetry();
 
 let stopping = false;
 async function shutdown(signal) {

@@ -6,6 +6,7 @@ import { applyPublicConfig } from '../app.js';
 import { avatar } from '../avatar.js';
 import { mountEngines, instanceScope } from './aiform.js';
 import { mountUsage, money } from './usage.js';
+import { mountTelemetryCard } from '../telemetry.js';
 
 const REDACTED = '__REDACTED__';
 const ACTION_LABELS = {
@@ -173,7 +174,7 @@ function renderControl(def, val, hasSecretDraft) {
 }
 
 // Onglets réservés à l'administrateur de l'instance (les co-hôtes de sa bulle n'ont que la configuration).
-const ADMIN_TABS = ['ia', 'comptes'];
+const ADMIN_TABS = ['ia', 'comptes', 'participation'];
 
 function accountRow(u) {
   const keys = u.ownKeys ? `${u.ownKeys} clé${u.ownKeys > 1 ? 's' : ''} personnelle${u.ownKeys > 1 ? 's' : ''}` : 'pas de clé personnelle';
@@ -466,7 +467,8 @@ export async function render(view, initialTab = null) {
 
       <nav class="cfg-tabs" role="tablist" aria-label="Domaines de configuration">
         ${admin ? `<button type="button" role="tab" class="cfg-tab" data-tab="ia" aria-selected="${activeTab === 'ia'}">${icon.spark}<span>Clés de l’instance</span></button>
-        <button type="button" role="tab" class="cfg-tab" data-tab="comptes" aria-selected="${activeTab === 'comptes'}">${icon.people}<span>Comptes</span></button>` : ''}
+        <button type="button" role="tab" class="cfg-tab" data-tab="comptes" aria-selected="${activeTab === 'comptes'}">${icon.people}<span>Comptes</span></button>
+        <button type="button" role="tab" class="cfg-tab" data-tab="participation" aria-selected="${activeTab === 'participation'}">${icon.check || ''}<span>Participation</span></button>` : ''}
         ${payload.sections
           .map(
             (s) => `<button type="button" role="tab" class="cfg-tab" data-tab="${esc(s.id)}" aria-selected="${activeTab === s.id}">
@@ -500,6 +502,11 @@ export async function render(view, initialTab = null) {
                 <h2>Comptes</h2>
                 <p class="lead">Choisis qui peut utiliser les clés de l’instance. Une clé personnelle passe toujours en premier.</p>
                 <div data-accounts></div>
+              </section>`
+            : activeTab === 'participation' && admin
+              ? `<section class="section">
+                <h2>Participation aux statistiques</h2>
+                <div data-telemetry></div>
               </section>`
             : activeTab === 'history'
               ? renderHistory()
@@ -547,6 +554,7 @@ export async function render(view, initialTab = null) {
         .catch((err) => toastError(err));
     }
     if (activeTab === 'comptes' && admin) mountAccounts($('[data-accounts]', view));
+    if (activeTab === 'participation' && admin) mountTelemetryCard($('[data-telemetry]', view));
   }
 
   function openDiffAndPublish() {

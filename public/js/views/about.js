@@ -43,6 +43,7 @@ export async function render(view) {
       <h2>Tes données</h2>
       <div class="prose">
         <p>Ton compte, tes posts, ta bulle et tes sources sont stockés sur le serveur qui héberge cette instance de Solocial, et nulle part ailleurs. Tes clés API y sont chiffrées et ne reviennent jamais vers ton navigateur.</p>
+        <p>Si la personne qui l’administre l’a accepté, cette instance envoie chaque semaine sa version et son nombre de comptes à ping.zrx.one. Rien sur toi.</p>
         <p>Pour écrire les messages, Solocial envoie à ton fournisseur d’IA le contexte nécessaire : le texte de tes posts, les articles commentés, les échanges en cours. Ce fournisseur applique sa propre politique de confidentialité. Évite donc d’écrire ici ce que tu ne lui confierais pas.</p>
         <p>Supprimer ton compte, depuis les réglages, efface tout ce qui te concerne sur cette instance.</p>
       </div>

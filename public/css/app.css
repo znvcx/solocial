@@ -1898,3 +1898,19 @@ html[data-no-anim] *, html[data-no-anim] *::before, html[data-no-anim] *::after 
   .cfg-row { grid-template-columns: 1fr; gap: 10px; }
   .cfg-save-bar { bottom: 68px; }
 }
+
+/* ---------------------------------------------------------------- participation aux statistiques communes */
+.tele { max-width: 40rem; margin: 0 auto; padding: 28px; display: grid; gap: 1.1rem; }
+.tele h1 { margin: 0; text-wrap: balance; }
+.tele h1:focus, .tele h1:focus-visible { outline: none; box-shadow: none; }
+.tele p, .tele-card p { margin: 0; text-wrap: pretty; }
+.tele [role='alert']:empty, .tele-card [role='alert']:empty { display: none; }
+.tele-card { display: grid; gap: 1rem; max-width: 40rem; }
+.tele-data { margin: 0; border-top: 1px solid var(--filet); }
+.tele-data > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.1rem 1.5rem; padding: 0.6rem 0; border-bottom: 1px solid var(--filet); }
+.tele-data dt { color: var(--ardoise); }
+.tele-data dd { margin: 0; font-weight: 600; }
+.tele-do { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.tele-do > * { flex: 0 1 15rem; }
+.tele-note { color: var(--ardoise); font-size: 0.875rem; }
+.tele-note a { color: inherit; text-decoration: underline; }

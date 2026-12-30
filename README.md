@@ -69,6 +69,12 @@ Pour envoyer des e-mails, ouvre l'administration, section « E-mail (Mailgun) »
 
 Une fois l'envoi configuré, renseigne aussi **l'adresse publique** de l'application (champ du même panneau) : elle sert aux liens des e-mails. Chaque personne peut alors demander ses notifications par e-mail dans ses réglages (aucun envoi par défaut, confirmation par lien, désinscription en un clic).
 
+### Participation aux statistiques
+
+À sa première visite, l'administrateur voit un écran qui lui demande si son instance peut être comptée. Sans son accord, rien n'est envoyé. S'il accepte, l'instance envoie une fois par semaine à [ping.zrx.one](https://ping.zrx.one/) : un numéro tiré au hasard, le nom et la version de l'application, le nombre de comptes et le nombre de comptes actifs depuis 30 jours. Aucun nom, aucune adresse, aucun contenu.
+
+Le choix se change à tout moment dans **Administration**, onglet « Participation » ; l'instance est alors retirée des chiffres. `TELEMETRY_URL=` (vide) supprime la question et tout envoi.
+
 ## Installation sur YunoHost
 
 Un paquet YunoHost est disponible : [znvcx/solocial_ynh](https://github.com/znvcx/solocial_ynh). Dans l'administration, **Applications → Installer → Installer une application personnalisée**, avec l'adresse `https://github.com/znvcx/solocial_ynh`, ou :

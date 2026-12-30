@@ -9,6 +9,7 @@ import { applyAppearance, DEFAULT as DEFAULT_APPEARANCE } from './theme.js';
 import * as authView from './views/auth.js';
 import { startKeyboard } from './keyboard.js';
 import { clearOfflineArticles } from './offline.js';
+import { mountTelemetryAsk } from './telemetry.js';
 
 const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
 const feedView = () => import('./views/feed.js');
@@ -70,6 +71,18 @@ async function route() {
   if (hash.startsWith('#/rejoindre/')) {
     app.innerHTML = '';
     cleanup = authView.renderSignedInInvite(app);
+    return;
+  }
+  // Question à l'administrateur, seule à l'écran, tant qu'il n'a pas répondu.
+  if (state.me.telemetryAsk) {
+    app.innerHTML = `<div class="onboard"><div class="onboard-top">${wordmark('div')}</div><main class="onboard-card"></main></div>`;
+    window.scrollTo(0, 0);
+    await mountTelemetryAsk($('main', app), async (answered) => {
+      if (answered) state.me = await api.get('/auth/me').catch(() => ({ ...state.me, telemetryAsk: false }));
+      else state.me.telemetryAsk = false;
+      app.innerHTML = '';
+      route();
+    });
     return;
   }
   // Seul l'hôte configure un moteur ; un proche entre même si la bulle est momentanément sans moteur (le bandeau le dit).

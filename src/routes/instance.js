@@ -9,9 +9,18 @@ import { publicKeys, resumeJobs } from '../services/settings.js';
 import { instanceSpending } from '../services/usage.js';
 import { avatarUrl } from '../services/avatars.js';
 import { mountKeyRoutes } from './aiKeys.js';
+import { telemetryStatus, setTelemetry } from '../services/telemetry.js';
 
 export const router = Router();
 router.use(requireInstanceAdmin);
+
+// ---------------------------------------------------------------- participation aux statistiques communes
+
+router.get('/telemetry', (_req, res) => res.json(telemetryStatus()));
+router.post('/telemetry', (req, res) => {
+  if (typeof req.body.enabled !== 'boolean') throw new HttpError(400, 'Réponds par oui ou par non.');
+  res.json(setTelemetry(req.body.enabled));
+});
 
 const payload = () => ({ keys: publicKeys(null) });
 router.get('/ai/keys', (_req, res) => res.json(payload()));

@@ -104,6 +104,11 @@ before(async () => {
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
     localStorage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) },
     EventSource: FakeEventSource,
+    IntersectionObserver: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
     confirm: () => true,
     fetch: async (url, { method, body }) => {
       const key = `${method} ${url.slice('api'.length)}`;
@@ -236,11 +241,14 @@ test('un sujet de la bulle mène à ses posts, au clavier comme à la souris', a
   assert.deepEqual(state.me.interests.map((i) => i.topic), ['vélo', 'jazz']);
   assert.deepEqual($$('[data-cloud] .bub.grew').map((b) => b.dataset.topic), ['jazz'], 'seul le sujet qui a grossi est animé');
 
+  answers[`GET /posts?topic=${encodeURIComponent('vélo')}`] = { posts: [post('v1')] };
   const velo = $$('[data-cloud] .bub').find((b) => b.dataset.topic === 'vélo');
   assert.equal(fire(velo, 'keydown', { key: 'a' }).defaultPrevented, false);
   assert.equal(hash, '#/moi');
   assert.equal(fire(velo, 'keydown', { key: 'Enter' }).defaultPrevented, true);
   assert.equal(hash, `#/sujet/${encodeURIComponent('vélo')}`);
+  await until(() => ready() && $('#view [data-list] [data-post-id="v1"]'), 'les posts du sujet');
+  assert.match($('#view h1').textContent, /Sujet : vélo/);
   await openProfile();
 });
 

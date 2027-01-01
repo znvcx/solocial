@@ -85,4 +85,19 @@ test('une rafale de nouveaux membres ne relit la liste des membres qu’une fois
   streams[0].emit('persona:new', member(11));
   mock.timers.tick(1500);
   await until(() => reads === 2, 'relecture après une arrivée isolée');
+
+  // Un commentaire par seconde ne repousse pas sans fin l'affichage d'un nouveau membre.
+  const late = member(12);
+  members.unshift(late);
+  streams[0].emit('persona:new', late);
+  mock.timers.tick(1000);
+  streams[0].emit('comment:new', { postId: 'p1', commentCount: 2 });
+  mock.timers.tick(1000);
+  for (let i = 0; i < 20; i++) await flush();
+  assert.equal(reads, 3, 'la relecture a lieu malgré les commentaires');
+  assert.ok(dom.document.querySelector('[data-online] a[href="#/@membre12"]'), 'le nouveau membre est dans le panneau');
+  // Le commentaire suivant programme bien une nouvelle relecture.
+  streams[0].emit('comment:new', { postId: 'p1', commentCount: 3 });
+  mock.timers.tick(1500);
+  await until(() => reads === 4, 'relecture après le commentaire suivant');
 });

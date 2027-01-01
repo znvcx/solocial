@@ -372,10 +372,12 @@ let likeToastAt = 0;
 let personasRefreshTimer = null;
 const typingTimers = new Map();
 
-/** Une rafale d'événements (casting de dix membres, vague de commentaires) ne relit la liste qu'une fois. */
+/** Une rafale d'événements (casting de dix membres, vague de commentaires) ne relit la liste qu'une fois. Un événement ne repousse pas la relecture déjà prévue. */
 function refreshPersonasSoon() {
-  clearTimeout(personasRefreshTimer);
-  personasRefreshTimer = setTimeout(refreshPersonas, 1500);
+  personasRefreshTimer ??= setTimeout(() => {
+    personasRefreshTimer = null;
+    refreshPersonas();
+  }, 1500);
 }
 
 function showTyping(postId, persona) {

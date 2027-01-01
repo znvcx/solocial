@@ -372,6 +372,12 @@ let likeToastAt = 0;
 let personasRefreshTimer = null;
 const typingTimers = new Map();
 
+/** Une rafale d'événements (casting de dix membres, vague de commentaires) ne relit la liste qu'une fois. */
+function refreshPersonasSoon() {
+  clearTimeout(personasRefreshTimer);
+  personasRefreshTimer = setTimeout(refreshPersonas, 1500);
+}
+
 function showTyping(postId, persona) {
   $$(`[data-post-id="${postId}"] [data-typing]`).forEach((el) => {
     el.innerHTML = typingHtml(persona);
@@ -428,8 +434,7 @@ function connectStream() {
   on('comment:new', (d) => {
     hideTyping(d.postId);
     $$(`[data-post-id="${d.postId}"] [data-comment-count]`).forEach((el) => bump(el, d.commentCount));
-    clearTimeout(personasRefreshTimer);
-    personasRefreshTimer = setTimeout(refreshPersonas, 1500);
+    refreshPersonasSoon();
   });
   on('notification', ({ notification: n, unread }) => {
     setBadge(location.hash === '#/notifications' ? 0 : unread);
@@ -453,7 +458,7 @@ function connectStream() {
   });
   on('persona:new', (p) => {
     state.personas = [p, ...state.personas.filter((x) => x.id !== p.id)];
-    refreshPersonas();
+    refreshPersonasSoon();
   });
   on('me', (d) => {
     if (d.followerCount !== undefined) state.me.user.followerCount = d.followerCount;

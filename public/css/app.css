@@ -33,8 +33,8 @@
   --doux: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   /* Couleurs stables d'un thème à l'autre (état en ligne, avertissement). */
-  --menthe: #1f8a70;
-  --ambre: #b7791f;
+  --menthe: #16705a;
+  --ambre: #8a560b;
   --ombre: 0 1px 0 rgba(29, 26, 68, 0.04), 0 12px 32px -18px rgba(29, 26, 68, 0.28);
   color-scheme: light;
 }
@@ -102,6 +102,10 @@ html[data-custom-surface][data-theme][data-scheme] {
   --ardoise: color-mix(in srgb, var(--encre) 68%, var(--papier));
   --ardoise-2: color-mix(in srgb, var(--encre) 45%, var(--papier));
   --filet: color-mix(in srgb, var(--encre) 14%, var(--papier));
+}
+[data-scheme='light'][data-custom-surface] {
+  --menthe: #1f8a70;
+  --ambre: #b7791f;
 }
 
 /* Sans JavaScript, le sombre suit le système. */

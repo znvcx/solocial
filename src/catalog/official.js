@@ -364,6 +364,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Quand un article fait le timide, ta bulle ne s’arrête plus à sa première impression : elle saura retenter sa chance un peu plus tard.`,
   },
+  {
+    version: '0.5.23-contrastes-etat',
+    topics: ['solocial', 'nouveautés'],
+    content: `Un peu plus de contraste sur les pastilles et les couleurs d’état en mode clair : c’est plus reposant à lire, quel que soit ton thème.`,
+  },
 ];
 
 /**

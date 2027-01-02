@@ -97,6 +97,8 @@ const ANSWER_REVIEW = (process.env.AIM_ESSAI_APRES_RELECTURE ?? (CONFIG.essaiApr
 const RETOUCH = (process.env.AIM_RETOUCHE ?? (CONFIG.retouche === false ? '0' : '1')) !== '0';
 // Un travail coupé par le quota est terminé par la passe suivante du même sous-agent.
 const RESUME = (process.env.AIM_REPRISE ?? (CONFIG.reprise === false ? '0' : '1')) !== '0';
+// Deux refus du relecteur sur le même travail : la partie contestée est retirée, le reste est gardé.
+const WITHDRAW = (process.env.AIM_RETRAIT ?? (CONFIG.retrait === false ? '0' : '1')) !== '0';
 const DIRECT_ISSUE_PROMPT = process.env.AIM_DIRECT_ISSUE_PROMPT || '';
 const stepCancellation = new AbortController();
 let stepCanBeCancelled = true;
@@ -299,7 +301,7 @@ function buildPrompt(task, known = [], memory = '') {
   const precision = profile?.taches[task.id]?.precision;
   const checks = activeChecks();
   const verify = checks.length
-    ? `Vérifie avec : ${checks.map((c) => c.label).join(', puis ')}. Si une vérification échoue à cause de ton changement, corrige-le ou annule-le.${PROVIDER === 'agy' && ISOLATION ? ' Dans ton bac à sable, lance seulement les tests des fichiers concernés, jamais la suite complète : l\'outil la relance ensuite lui-même. Écris le résumé (règle 9) avant ta dernière vérification et ne laisse aucune commande en arrière-plan.' : ''}${nodeTestProject() ? ` Lance toujours tes tests avec « ${ownTestCommand()} » : un test bloqué est alors nommé en 30 secondes au lieu de t'arrêter.` : ''}`
+    ? `Vérifie avec : ${checks.map((c) => c.label).join(', puis ')}. Si une vérification échoue à cause de ton changement, corrige-le ou annule-le.${PROVIDER === 'agy' && ISOLATION ? ' Dans ton bac à sable, lance seulement les tests des fichiers concernés, jamais la suite complète : l\'outil la relance ensuite lui-même. Une commande qui n\'y marche pas ne se relance pas en dehors : la demande serait refusée et couperait ton travail. L\'outil fera cette vérification. Écris le résumé (règle 9) avant ta dernière vérification et ne laisse aucune commande en arrière-plan.' : ''}${nodeTestProject() ? ` Lance toujours tes tests avec « ${ownTestCommand()} » : un test bloqué est alors nommé en 30 secondes au lieu de t'arrêter.` : ''}`
     : 'Aucune vérification automatique n\'existe ici : relis attentivement ton diff.';
   const idle = task.scope === 'report' ? [] : idleTests();
   const idleRule = idle.length
@@ -982,6 +984,11 @@ const rethink = (patch) => (patch.passes >= 2 && refusalsOf(patch).length
   ? `\nCe travail a déjà échoué au cours de ${patch.passes} passes. Ne corrige pas seulement le dernier refus. Cherche d'abord si les refus viennent d'un même mécanisme ajouté par ton correctif : si oui, retire-le et remplace-le par une solution nettement plus simple, même s'il faut effacer une partie du travail. Garde ce que le relecteur a confirmé.\n`
   : '');
 
+/** Deux refus dans la même passe : un point secondaire ne doit pas emporter tout le reste du travail. */
+const withdraw = (patch) => (WITHDRAW && refusalsOf(patch).length >= 2 && !rethink(patch)
+  ? `\nLe relecteur a déjà refusé ce travail ${refusalsOf(patch).length} fois. Ne complique pas davantage la partie contestée. Si l'objectif tient sans elle, retire-la, sans lui écrire de test : remets ces lignes, et les tests qui ne servent qu'à elle, comme avant ton travail, puis mets le résumé à jour. Décris le problème retiré dans ${PENDING_REL} si la règle 10 autorise les constats, sinon dans le résumé. Si l'objectif dépend d'elle, remplace-la par la solution la plus simple qui répond à tous les refus.\n`
+  : '');
+
 /** Remet un correctif refusé dans les fichiers : l'auteur repart de tout son travail, pas d'un extrait du diff. */
 function applyPatch(patch) {
   const file = patch.file ?? path.join(PATCH_DIR, `${patch.id}.patch`);
@@ -1004,12 +1011,12 @@ ${patch.diff.slice(0, 14000)}${TEST_FIRST}`;
   if (patch.inPlace) {
     return `\n\nRÉPARATION RAPIDE SUR PLACE : tes modifications précédentes sont DÉJÀ présentes dans les fichiers du dépôt. Ne recommence PAS tout depuis zéro !
 La tentative précédente a été refusée : ${patch.reason}
-${patch.output ? `Sortie de la vérification ou de la relecture (fin) :\n${patch.output.slice(-4000)}\n` : ''}${olderRefusals(patch)}${rethink(patch)}Corrige uniquement ${refusalsOf(patch).length ? 'les causes précises de ces refus' : 'la cause précise de ce refus'} directement dans les fichiers déjà modifiés, mets à jour ${path.relative(ROOT, SUMMARY_FILE).replaceAll('\\', '/')}, puis termine sans élargir le périmètre.
+${patch.output ? `Sortie de la vérification ou de la relecture (fin) :\n${patch.output.slice(-4000)}\n` : ''}${olderRefusals(patch)}${rethink(patch)}${withdraw(patch)}Corrige uniquement ${refusalsOf(patch).length ? 'les causes précises de ces refus' : 'la cause précise de ce refus'} directement dans les fichiers déjà modifiés, mets à jour ${path.relative(ROOT, SUMMARY_FILE).replaceAll('\\', '/')}, puis termine sans élargir le périmètre.
 Diff actuellement appliqué dans le dépôt (pour repère immédiat) :
 ${patch.diff.slice(0, 14000)}${TEST_FIRST}`;
   }
   return `\n\nUne tentative précédente a été refusée : ${patch.reason}
-${patch.output ? `Sortie de la vérification ou de la relecture (fin) :\n${patch.output.slice(-4000)}\n` : ''}${olderRefusals(patch)}${rethink(patch)}Diff refusé (il n'est PAS appliqué ; reprends ce qui est juste et corrige la cause du refus) :
+${patch.output ? `Sortie de la vérification ou de la relecture (fin) :\n${patch.output.slice(-4000)}\n` : ''}${olderRefusals(patch)}${rethink(patch)}${withdraw(patch)}Diff refusé (il n'est PAS appliqué ; reprends ce qui est juste et corrige la cause du refus) :
 ${patch.diff.slice(0, 14000)}${TEST_FIRST}`;
 }
 
@@ -1040,7 +1047,7 @@ async function reviewDiff(task, logPath, previous = null, proof = null, lastTry 
       : '';
   const details = clip(task.focus, 3500);
   const retryNote = previous?.reason
-    ? `\nCeci est une NOUVELLE TENTATIVE après un refus précédent : ${previous.reason}${previous.output ? `\nMotif du refus précédent :\n${verdictText(previous.output) || previous.output.slice(-1200)}` : ''}${olderRefusals(previous)}\nVérifie d'abord si chaque problème signalé est corrigé. S'ils sont résolus et qu'aucun bug grave ou faille de sécurité n'a été introduit, réponds « VERDICT: OK » sans ajouter de nouvelles exigences. Un autre problème ne justifie un rejet que si une personne le rencontrerait en usage courant, ou s'il perd des données ou ouvre une faille. Sinon, accepte et signale-le dans l'explication.`
+    ? `\nCeci est une NOUVELLE TENTATIVE après un refus précédent : ${previous.reason}${previous.output ? `\nMotif du refus précédent :\n${verdictText(previous.output) || previous.output.slice(-1200)}` : ''}${olderRefusals(previous)}\nVérifie d'abord si chaque problème signalé est corrigé. S'ils sont résolus et qu'aucun bug grave ou faille de sécurité n'a été introduit, réponds « VERDICT: OK » sans ajouter de nouvelles exigences. Un autre problème ne justifie un rejet que si une personne le rencontrerait en usage courant, ou s'il perd des données ou ouvre une faille. Sinon, accepte et signale-le dans l'explication.${withdraw(previous) ? ' L\'auteur peut avoir retiré la partie contestée : c\'est une réponse valable, ne lui reproche pas son absence.' : ''}`
     : '';
   const policy = STRICT_REVIEW
     ? "Refuse seulement pour un problème réel et vérifié introduit par le diff : bug, régression, faille de sécurité, perte de données, ou changement contraire à l'objectif. Ne refuse pas pour du style, des espaces, un cas préexistant hors périmètre (sauf si l'objectif demande de le corriger), ni une hypothèse purement théorique sans impact concret."

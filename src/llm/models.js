@@ -3,9 +3,10 @@ import { PROVIDERS } from './index.js';
 import { LLMError, httpError, redactSecret } from './errors.js';
 import { knownPrice, learnPrices, perMillion, refreshPrices, vendorOf } from './pricing.js';
 import { safeRequest } from '../lib/net.js';
+import { BASE_URLS } from './providers/openai.js';
 
 // Ni du texte, ni une conversation : images, voix, vecteurs, modération…
-const NOT_CHAT = /embed|whisper|tts|dall-e|image|imagen|veo|lyria|banana|audio|realtime|live|moderation|transcri|sora|babbage|davinci|instruct|search|guard|ocr|voxtral|robotics|computer-use|deep-research|aqa|playai|orpheus/i;
+const NOT_CHAT = /embed|whisper|tts|dall-e|image|imagen|veo|lyria|banana|audio|realtime|live|moderation|transcri|sora|babbage|davinci|instruct|search|guard|ocr|voxtral|robotics|computer-use|deep-research|imagine|video|voice|multi-agent|aqa|playai|orpheus/i;
 // Chez OpenAI, ceux-là ne répondent pas à l'adresse « chat/completions » utilisée ici.
 const NOT_OPENAI_CHAT = /codex|-pro(-|$)|^(?!gpt-|o\d|chatgpt-)/i;
 
@@ -30,12 +31,13 @@ async function gemini(apiKey) {
 }
 
 async function openai(provider, vendor, apiKey, baseUrl) {
-  const url = `${(baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/models`;
+  const url = `${(baseUrl || BASE_URLS[provider] || BASE_URLS.openai).replace(/\/+$/, '')}/models`;
   const body = await getJSON(provider, url, apiKey ? { authorization: `Bearer ${apiKey}` } : {}, apiKey);
   return (Array.isArray(body) ? body : body.data || [])
     .filter((m) => typeof m?.id === 'string')
     .filter((m) => {
       if (vendor === 'openai_compatible') return !/embed|whisper/i.test(m.id);
+      if (vendor === 'infomaniak') return !/embed|whisper|flux|photomaker|rerank|bge|minilm/i.test(m.id);
       if (vendor === 'openrouter') return !m.id.endsWith(':batch') && (m.architecture?.output_modalities || ['text']).join() === 'text';
       if (vendor === 'mistral') return m.capabilities?.completion_chat !== false && !NOT_CHAT.test(m.id);
       return m.active !== false && !NOT_CHAT.test(m.id) && !(vendor === 'openai' && NOT_OPENAI_CHAT.test(m.id));

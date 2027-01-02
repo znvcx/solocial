@@ -9,6 +9,7 @@ const DESCRIPTIONS = {
   openai: 'Modèles GPT. Payant à l’usage.',
   anthropic: 'Modèles Claude. Payant à l’usage.',
   gemini: 'Modèles Gemini. Niveau gratuit limité.',
+  xai: 'Modèles Grok. Payant à l’usage.',
   openai_compatible: 'Mistral, OpenRouter, Ollama… via une URL compatible OpenAI.',
 };
 
@@ -46,10 +47,20 @@ const KEY_HELP = {
     ],
     note: 'Gemini propose un niveau gratuit, limité en nombre de requêtes par minute et par jour. Sur ce niveau, Google peut utiliser les échanges pour améliorer ses modèles. Active la facturation du projet pour lever les limites.',
   },
+  xai: {
+    steps: [
+      `Connecte-toi (ou crée un compte) sur la ${ext('https://console.x.ai', 'console xAI')}.`,
+      'Dans la facturation de ton équipe, ajoute du crédit : sans crédit, l’API refuse les requêtes.',
+      'Ouvre la page des clés API et crée une clé, avec un nom qui te parle (« Solocial »).',
+      'Copie-la tout de suite (elle commence par <code>xai-</code>).',
+    ],
+    note: 'Un abonnement à Grok ou à X ne donne pas accès à l’API : la facturation est séparée.',
+  },
   openai_compatible: {
     steps: [
       `<b>Mistral</b> : crée une clé dans ${ext('https://console.mistral.ai/api-keys', 'console.mistral.ai')} (rubrique API Keys). URL de base : <code>https://api.mistral.ai/v1</code>.`,
       `<b>OpenRouter</b> : crée une clé sur ${ext('https://openrouter.ai/settings/keys', 'openrouter.ai')} et ajoute du crédit. URL de base : <code>https://openrouter.ai/api/v1</code>. Le modèle s’écrit avec son fournisseur, par exemple <code>mistralai/mistral-small</code>.`,
+      `<b>Infomaniak</b>, hébergé en Suisse : dans le ${ext('https://manager.infomaniak.com', 'Manager')}, crée un jeton API de portée <code>ai-tools</code>. URL de base : <code>https://api.infomaniak.com/2/ai/IDENTIFIANT/openai/v1</code>, avec l’identifiant de ton produit AI Tools.`,
       `<b>Ollama</b>, sur ta machine : pas de clé. URL de base : <code>http://localhost:11434/v1</code>, et le nom d’un modèle installé (<code>ollama list</code>).`,
     ],
     note: 'Pour Ollama ou tout serveur du réseau local, l’instance Solocial doit autoriser ces adresses (variable ALLOW_PRIVATE_URLS=true). Sinon la connexion est refusée.',

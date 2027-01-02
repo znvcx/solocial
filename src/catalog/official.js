@@ -369,6 +369,11 @@ Ta bulle avait parfois la langue un peu nouée, on l’a aidée à la retrouver.
     topics: ['solocial', 'nouveautés'],
     content: `Un peu plus de contraste sur les pastilles et les couleurs d’état en mode clair : c’est plus reposant à lire, quel que soit ton thème.`,
   },
+  {
+    version: '0.5.24-grok',
+    topics: ['solocial', 'ia'],
+    content: `Une nouvelle voix peut s’inviter dans ta bulle : Grok rejoint la liste des moteurs à brancher dans tes Réglages. Infomaniak, hébergé en Suisse, s’y branche aussi, par son adresse.`,
+  },
 ];
 
 /**

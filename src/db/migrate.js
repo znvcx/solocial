@@ -88,13 +88,18 @@ function rebuildUsage(db) {
 }
 
 /**
- * v0.5.18 : une clé sans propriétaire (user_id NULL) appartient à l'instance. SQLite ne sait pas lever un NOT NULL :
- * la table est reconstruite, clés étrangères suspendues pour que les membres IA gardent leur moteur.
+ * v0.5.18 : une clé sans propriétaire (user_id NULL) appartient à l'instance. v0.5.25 : le fournisseur « xai » (Grok) est admis.
+ * SQLite ne sait ni lever un NOT NULL ni élargir un CHECK : la table est reconstruite, clés étrangères suspendues
+ * pour que les membres IA gardent leur moteur.
  */
-function allowInstanceKeys(db) {
-  if (!db.prepare('PRAGMA table_info(ai_keys)').all().find((c) => c.name === 'user_id').notnull) return;
+function widenKeys(db) {
   const ddl = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ai_keys'").get().sql;
-  const next = ddl.replace(/^CREATE TABLE\s+"?ai_keys"?/i, 'CREATE TABLE ai_keys_next').replace(/(\buser_id\s+INTEGER)\s+NOT NULL/i, '$1');
+  const owned = db.prepare('PRAGMA table_info(ai_keys)').all().find((c) => c.name === 'user_id').notnull;
+  if (!owned && ddl.includes("'xai'")) return;
+  const next = ddl
+    .replace(/^CREATE TABLE\s+"?ai_keys"?/i, 'CREATE TABLE ai_keys_next')
+    .replace(/(\buser_id\s+INTEGER)\s+NOT NULL/i, '$1')
+    .replace(/(\bprovider\s+IN\s*\()(?![^)]*'xai')/i, "$1'xai',");
   const cols = columns(db, 'ai_keys').join(', ');
   const fk = db.prepare('PRAGMA foreign_keys').get().foreign_keys;
   db.exec('PRAGMA foreign_keys = OFF');
@@ -145,7 +150,7 @@ export function migrate(db) {
   // v0.3 : suivi des coûts, avec un tarif personnalisable par moteur.
   add('ai_keys', 'price_in', 'REAL');
   add('ai_keys', 'price_out', 'REAL');
-  allowInstanceKeys(db);
+  widenKeys(db);
   // v0.4 : thème de couleurs choisi par l'utilisateur.
   add('users', 'appearance', 'TEXT');
 

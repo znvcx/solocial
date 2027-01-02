@@ -107,7 +107,7 @@ export async function render(root) {
           : reg
             ? signup === 'open' && about?.instanceKeys
               ? '<p class="fine">Cette instance fournit l’IA : tu peux commencer tout de suite. Tu pourras aussi ajouter ta propre clé, chiffrée sur le serveur.</p>'
-              : '<p class="fine">Ensuite, tu choisiras ton fournisseur d’IA (OpenAI, Anthropic, Gemini…) et ta clé. Elle est chiffrée sur le serveur et sert uniquement à animer ta bulle. Un mode démo sans clé existe pour essayer.</p>'
+              : '<p class="fine">Ensuite, tu choisiras ton fournisseur d’IA (OpenAI, Anthropic, Gemini, Grok…) et ta clé. Elle est chiffrée sur le serveur et sert uniquement à animer ta bulle. Un mode démo sans clé existe pour essayer.</p>'
             : ''
       }`;
     card.querySelector('input')?.focus();

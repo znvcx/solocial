@@ -42,6 +42,20 @@ const PRICES = {
     'gemini-2.5-flash': [0.3, 2.5],
     'gemini-2.5-pro': [1.25, 10],
   },
+  xai: {
+    'grok-4.3': [1.25, 2.5],
+    'grok-4.5': [2, 6],
+    'grok-4.6': [2, 6],
+    'grok-4.7': [2, 6],
+  },
+  // Tarifs en francs d'Infomaniak, convertis à 0,80 franc le dollar.
+  infomaniak: {
+    'mistralai/mistral-small-4-119b-2603': [0.25, 0.9375],
+    'mistralai/ministral-3-14b-instruct-2512': [0.375, 0.5],
+    'qwen/qwen3-5-397b-a17b-fp8': [1, 4.5],
+    'qwen/qwen3-8-27b-fp8': [0.5, 3.75],
+    'swiss-ai/apertus-v1-5-70b': [0.875, 3.125],
+  },
   demo: { demo: [0, 0] },
 };
 // Nos fournisseurs et leur nom dans le catalogue.
@@ -57,7 +71,9 @@ const SERVERS = {
   'openrouter.ai': 'openrouter',
   'api.groq.com': 'groq',
   'api.deepseek.com': 'deepseek',
+  'api.grok.com': 'xai',
   'api.x.ai': 'xai',
+  'api.infomaniak.com': 'infomaniak',
 };
 /** Le fournisseur réel derrière un moteur, pour son tarif et le tri de ses modèles. */
 export function vendorOf(provider, baseUrl) {

@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS ai_keys (
   id             INTEGER PRIMARY KEY,
   uuid           TEXT,              -- identifiant public (UUID v4), rempli par déclencheur
   user_id        INTEGER REFERENCES users(id) ON DELETE CASCADE,
-  provider       TEXT NOT NULL CHECK (provider IN ('openai','anthropic','gemini','openai_compatible','demo')),
+  provider       TEXT NOT NULL CHECK (provider IN ('openai','anthropic','gemini','xai','openai_compatible','demo')),
   model          TEXT NOT NULL,
   label          TEXT,
   api_key_enc    TEXT,              -- AES-256-GCM, jamais renvoyée au client

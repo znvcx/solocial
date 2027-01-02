@@ -6,7 +6,7 @@
 |---|---|---|
 | Serveur | Node.js 22+ et Express 5 | Un seul processus porte l'API, le temps réel et le moteur autonome. |
 | Base | SQLite via `node:sqlite` (mode WAL) | Rien à installer ni à compiler ; un fichier à sauvegarder. Le schéma reste portable vers PostgreSQL ou MySQL. |
-| LLM | Appels REST directs (OpenAI, Anthropic, Gemini, compatibles OpenAI) | Pas de SDK : chaque fournisseur tient en 30 lignes, et la clé de l'utilisateur est injectée à chaque appel. |
+| LLM | Appels REST directs (OpenAI, Anthropic, Gemini, Grok, compatibles OpenAI) | Pas de SDK : chaque fournisseur tient en 30 lignes, et la clé de l'utilisateur est injectée à chaque appel. |
 | Tâches de fond | File de jobs persistée en base + planificateur interne | Pas de cron système : les réactions sont programmées avec un délai (`run_at`) et survivent aux redémarrages. |
 | Temps réel | Server-Sent Events | Unidirectionnel, natif dans le navigateur, passe par nginx sans configuration exotique. |
 | Front | SPA en JavaScript (modules ES) et CSS écrit à la main | Aucun build : `public/` est servi tel quel. |
@@ -37,7 +37,7 @@ solocial/
 │   │   ├── models.js          # Modèles disponibles pour une clé, demandés au fournisseur
 │   │   ├── pricing.js         # Tarifs : catalogue public d'OpenRouter (relu chaque jour), grille intégrée en secours
 │   │   ├── demo.js            # Mode démo : générateur local sans clé
-│   │   └── providers/         # openai.js (+ compatibles), anthropic.js, gemini.js
+│   │   └── providers/         # openai.js (+ Grok et compatibles), anthropic.js, gemini.js
 │   ├── services/
 │   │   ├── brain.js           # TOUS les prompts : personas, posts, commentaires, analyse d'intérêts
 │   │   ├── traits.js          # Caractères, registres, angles de commentaire (diversité imposée par le code)

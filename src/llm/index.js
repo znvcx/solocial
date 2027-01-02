@@ -5,7 +5,7 @@ import { LLMError, redactSecret } from './errors.js';
 
 export { LLMError };
 
-const providers = { openai, openai_compatible: openai, anthropic, gemini };
+const providers = { openai, openai_compatible: openai, xai: openai, anthropic, gemini };
 
 export const PROVIDERS = {
   demo: { label: 'Mode démo', models: ['demo'], needsKey: false },
@@ -13,6 +13,7 @@ export const PROVIDERS = {
   openai: { label: 'OpenAI', models: ['gpt-6-luna', 'gpt-5-mini', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra'], needsKey: true },
   anthropic: { label: 'Anthropic', models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'], needsKey: true },
   gemini: { label: 'Google Gemini', models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'], needsKey: true },
+  xai: { label: 'Grok (xAI)', models: ['grok-4.3', 'grok-4.7'], needsKey: true },
   openai_compatible: { label: 'Compatible OpenAI', models: [], needsKey: false },
 };
 

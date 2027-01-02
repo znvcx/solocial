@@ -13,7 +13,7 @@ export class LLMError extends Error {
   }
 }
 
-const NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openai_compatible: 'ton serveur compatible OpenAI' };
+const NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', xai: 'Grok', openai_compatible: 'ton serveur compatible OpenAI' };
 
 export function redactSecret(text, apiKey) {
   let out = String(text || '');
@@ -21,6 +21,7 @@ export function redactSecret(text, apiKey) {
   return out
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer ***')
     .replace(/\bsk-(?:proj-|ant-[a-z0-9-]+-)?[A-Za-z0-9_-]{8,}/g, 'sk-***')
+    .replace(/\bxai-[A-Za-z0-9_-]{8,}/g, 'xai-***')
     .replace(/\bAIza[0-9A-Za-z_-]{16,}/g, 'AIza***');
 }
 
@@ -28,13 +29,14 @@ export async function httpError(provider, res, apiKey = '') {
   let detail = '';
   try {
     const body = await res.json();
-    detail = body?.error?.message || body?.message || JSON.stringify(body).slice(0, 200);
+    detail = body?.error?.message || body?.message || (typeof body?.error === 'string' && body.error) || JSON.stringify(body).slice(0, 200);
   } catch {
     detail = res.statusText;
   }
   detail = redactSecret(detail, apiKey);
   const who = NAMES[provider] || provider;
-  const s = res.status;
+  // xAI signale une clé fausse par un 400 : même message et même suite qu'un 401.
+  const s = res.status === 400 && /incorrect api key/i.test(detail) ? 401 : res.status;
   let message;
   if (s === 401 || s === 403) message = `${who} a refusé la clé API (${s}). Vérifie-la dans Réglages.`;
   else if (s === 404) message = `${who} ne connaît pas ce modèle (${s}). Vérifie son nom dans Réglages.`;
